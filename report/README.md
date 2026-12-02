@@ -24,3 +24,20 @@ python scripts/check_evidence.py
 
 The PDF is tracked as repository documentation and omitted from the source
 distribution.
+
+## Overview report
+
+`ltpred_overview.pdf` is a six-page overview for prospective users: what the
+package computes, installation, speed against the R implementations, a worked
+register analysis and the main simulation results. Every number comes from
+`tables/overview_numbers.tex`, which `overview_figures.py` writes from the
+committed benchmark CSVs and the two files in `evidence/`. Rebuild from the
+repository root:
+
+```bash
+sh report/overview_install.sh python3        # evidence/overview_install.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  NUMBA_NUM_THREADS=4 python report/overview_demo.py   # needs ltpred[fast,sim]
+python report/overview_figures.py            # figures/overview_*.pdf, tables/overview_numbers.tex
+cd report && tectonic -X compile ltpred_overview.tex
+```
