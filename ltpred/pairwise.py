@@ -1,8 +1,8 @@
 """Single-trait A/C/M fitting by binary-pair composite likelihood.
 
 Jointly observed relative pairs are aggregated into weighted 2x2 tables keyed
-by their covariance-kernel row. SLSQP maximises the bivariate-normal composite
-likelihood with analytic derivatives and non-negativity/residual constraints.
+by their covariance-kernel row. The fit uses a bracketed score root for a
+single row and parameter, and SLSQP with analytic derivatives otherwise.
 A family-cluster sandwich estimates sampling covariance at identifiable
 interior optima; it is withheld at boundaries or with insufficient information.
 
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy.integrate import quad
-from scipy.optimize import minimize
+from scipy.optimize import brentq, minimize
 from scipy.special import ndtr
 
 from .estimate import _assert_nonempty_families, _check_unique_roles, _group_by_structure
@@ -145,11 +145,14 @@ def _prepare_pairs(families, components, weights):
     return float(threshold), design, np.asarray(counts), groups, n_pairs
 
 
-def _criterion(values, threshold, design, counts):
+def _criterion(values, threshold, design, counts, *, independence=None):
     """Negative composite log likelihood, gradient and observed sensitivity.
 
     The sensitivity is the exact Hessian ``sum n_ab (s^2 - p''/p) x x'`` with
-    ``s = p'/p``; ``cell_scores[k, ab] = s_ab x_k`` is ``d log p_ab / d theta``."""
+    ``s = p'/p``; ``cell_scores[k, ab] = s_ab x_k`` is ``d log p_ab / d theta``.
+    When given the cell probabilities at independence, return the change
+    in negative log likelihood from independence.
+    """
     value = 0.
     gradient = np.zeros(len(values))
     hessian = np.zeros((len(values), len(values)))
@@ -157,7 +160,21 @@ def _criterion(values, threshold, design, counts):
     for row, cells in zip(design, counts):
         prob, derivative, second = _pair_probabilities(threshold, float(row @ values))
         score = derivative / prob
-        value -= float(cells @ np.log(prob))
+        if independence is None:
+            log_prob = np.log(prob)
+        else:
+            # Correlation adds the same mass to both concordant cells. Read
+            # it from the smaller cell so it survives even when the larger
+            # cell rounds to one. Use the directly integrated discordant
+            # probability when cancellation would distort its ratio.
+            rare = 0 if threshold >= 0 else 3
+            extra = prob[rare] - independence[rare]
+            fraction = extra / independence[1]
+            discordant = (math.log1p(-fraction) if fraction < .5
+                          else math.log(prob[1]) - math.log(independence[1]))
+            log_prob = np.array([math.log1p(extra / independence[0]), discordant,
+                                 discordant, math.log1p(extra / independence[3])])
+        value -= float(cells @ log_prob)
         gradient -= float(cells @ score) * row
         hessian += float(cells @ (score * score - second / prob)) * np.outer(row, row)
         cell_scores.append(score[:, None] * row)
@@ -208,6 +225,70 @@ def _cluster_sandwich(hessian, groups, cell_scores, weights, at_boundary):
     return covariance, inference_status
 
 
+def _fit_single_row(threshold, coefficient, cells, cap, maxiter, tol):
+    """Solve the constrained one-row likelihood in the component fraction."""
+    def score(fraction):
+        prob, _, _ = _pair_probabilities(threshold, coefficient * fraction)
+        # Negative log likelihood is convex in the joint case probability,
+        # which increases with the fraction. Multiply its derivative by the
+        # positive discordant-cell probability to avoid dividing by its tail.
+        return (cells[1] + cells[2] - cells[0] * (prob[1] / prob[0])
+                - cells[3] * (prob[1] / prob[3]))
+
+    if score(0.) >= 0.:
+        return np.zeros(1), 0
+    if score(cap) <= 0.:
+        return np.array([cap]), 0
+    fraction, result = brentq(score, 0., cap, xtol=tol, maxiter=maxiter,
+                              full_output=True, disp=False)
+    if not result.converged:
+        raise RuntimeError(f"pairwise optimization failed: {result.flag}")
+    return np.array([fraction]), int(result.iterations)
+
+
+def _fit_simplex(threshold, design, counts, cap, maxiter, tol):
+    """Minimise the scaled composite loss on the component simplex."""
+    p = design.shape[1]
+    initial = np.full(p, cap / (2 * p))
+    independence = _pair_probabilities(threshold, 0.)[0]
+    _, initial_score, initial_hessian, _ = _criterion(initial, threshold, design, counts)
+    # SLSQP stops on absolute objective changes. Scale by local likelihood
+    # sensitivity so rare outcomes and families with no pairs cannot shrink
+    # a material change in component fractions below its tolerance.
+    scale = max(np.linalg.norm(initial_score, ord=np.inf),
+                np.linalg.norm(initial_hessian, ord=np.inf))
+    if not np.isfinite(scale) or scale <= 0:
+        raise RuntimeError("pairwise optimization failed: likelihood sensitivity is numerically zero or non-finite")
+
+    # Give weak contrasts proportionate steps in the component fractions.
+    # The floor keeps the coordinate transform finite at near-zero curvature.
+    curvature = np.abs(np.diag(initial_hessian)) / scale
+    step_scale = 1 / np.sqrt(np.maximum(curvature, np.finfo(float).eps))
+
+    def objective(z):
+        value, gradient, _, _ = _criterion(
+            z * step_scale, threshold, design, counts, independence=independence)
+        return value / scale, (gradient / scale) * step_scale
+
+    result = minimize(objective, initial / step_scale, jac=True, method="SLSQP",
+                      bounds=[(0, cap / s) for s in step_scale],
+                      constraints={"type": "ineq", "fun": lambda z: cap - z @ step_scale,
+                                   "jac": lambda z: -step_scale},
+                      options={"maxiter": maxiter, "ftol": tol})
+    z = np.asarray(result.x)
+    if (not result.success or z.shape != (p,) or not np.all(np.isfinite(z))
+            or not np.isfinite(result.fun)):
+        raise RuntimeError(f"pairwise optimization failed or returned an invalid result: {result.message}")
+    values = z * step_scale
+    if np.min(values) < -1e-10 or values.sum() > cap + 1e-10:
+        raise RuntimeError(f"pairwise optimization failed or returned an invalid result: {result.message}")
+    # Remove solver roundoff at a constraint.
+    values = np.maximum(values, 0)
+    if values.sum() > cap:
+        values *= cap / values.sum()
+    return values, int(result.nit), scale, step_scale
+
+
 def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
                  sampling: str | None = None, weights: ArrayLike | None = None,
                  eps: float = 1e-6, maxiter: int = 200,
@@ -220,9 +301,10 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
     bounds, pins and two-sided intervals are rejected.
 
     Fractions are nonnegative and sum to at most ``1 - eps``. ``maxiter`` and
-    ``tol`` control SLSQP and its stationarity check; failures raise. Interior
-    fits return family-cluster sandwich SEs; boundaries and insufficient
-    information withhold them with a warning.
+    ``tol`` control the bracketed root solver for a single relationship contrast
+    and parameter, or SLSQP and its stationarity check otherwise. Failures
+    raise. Interior fits return family-cluster sandwich SEs. Boundaries and
+    insufficient information withhold them with a warning.
     """
     components = tuple(_validate_components(components))
     eps = _validate_eps(eps)
@@ -244,42 +326,28 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
                                  member_bounds=member_bounds)
     threshold, design, counts, groups, n_pairs = _prepare_pairs(
         families, components, normalized_weights)
-    n, p = len(families), len(components)
     cap = 1 - eps
-
-    def objective(values):
-        """Per-family criterion and gradient for SLSQP."""
-        value, gradient, _hessian, _scores = _criterion(values, threshold, design, counts)
-        return value / n, gradient / n
-
-    result = minimize(objective, np.full(p, cap / (2 * p)), jac=True,
-                      method="SLSQP", bounds=[(0, cap)] * p,
-                      constraints={"type": "ineq", "fun": lambda x: cap - x.sum(),
-                                   "jac": lambda x: -np.ones(p)},
-                      options={"maxiter": maxiter, "ftol": tol})
-    values = np.asarray(result.x)
-    if (not result.success or values.shape != (p,) or not np.all(np.isfinite(values))
-            or not np.isfinite(result.fun) or np.min(values) < -1e-10
-            or values.sum() > cap + 1e-10):
-        raise RuntimeError(f"pairwise optimization failed or returned an invalid result: {result.message}")
-    # Remove only solver roundoff at a constraint, then evaluate that exact state.
-    values = np.maximum(values, 0)
-    if values.sum() > cap:
-        values *= cap / values.sum()
+    scale = None
+    if design.shape == (1, 1):
+        values, n_iter = _fit_single_row(threshold, design[0, 0], counts[0], cap, maxiter, tol)
+    else:
+        values, n_iter, scale, step_scale = _fit_simplex(threshold, design, counts, cap, maxiter, tol)
     value, gradient, hessian, cell_scores = _criterion(values, threshold, design, counts)
     boundary_tol = max(1e-7, 10 * tol)
     at_boundary = bool(np.any(values <= boundary_tol) or cap - values.sum() <= boundary_tol)
     # Solver success alone is not a numerical certificate. Check the simplex
-    # KKT equations, on the same per-family scale used in optimization.
-    gradient /= n
-    positive = values > boundary_tol
-    multiplier = (max(0., -float(gradient[positive].mean()))
-                  if cap - values.sum() <= boundary_tol and np.any(positive) else 0.)
-    reduced = gradient + multiplier
-    violation = max(float(np.max(np.abs(reduced[positive]))) if np.any(positive) else 0.,
-                    float(np.max(np.maximum(-reduced[~positive], 0))) if np.any(~positive) else 0.)
-    if not np.isfinite(value) or violation > max(1e-5, 10 * math.sqrt(tol)):
-        raise RuntimeError("pairwise optimization failed its constrained score check")
+    # KKT equations for the SLSQP fit using the same sensitivity scale.
+    if scale is not None:
+        gradient /= scale
+        positive = values > boundary_tol
+        multiplier = (max(0., -float(gradient[positive].mean()))
+                      if cap - values.sum() <= boundary_tol and np.any(positive) else 0.)
+        reduced = (gradient + multiplier) * step_scale
+        violation = np.max(np.where(positive, np.abs(reduced), np.maximum(-reduced, 0.)))
+        if not np.isfinite(violation) or violation > max(1e-5, 10 * math.sqrt(tol)):
+            raise RuntimeError("pairwise optimization failed its constrained score check")
+    if not np.isfinite(value):
+        raise RuntimeError("pairwise optimization returned a non-finite likelihood")
     covariance, inference_status = _cluster_sandwich(
         hessian, groups, cell_scores, normalized_weights, at_boundary)
     if inference_status != "interior_cluster_sandwich":
@@ -291,5 +359,5 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
         residual=float(1 - values.sum()), component_order=components,
         covariance=covariance, se=dict(zip(components, map(float, np.sqrt(np.diag(covariance))))),
         at_boundary=at_boundary, inference_status=inference_status,
-        composite_loglik=float(-value), n_families=n, n_pairs=n_pairs,
-        n_iter=int(result.nit))
+        composite_loglik=float(-value), n_families=len(families), n_pairs=n_pairs,
+        n_iter=n_iter)

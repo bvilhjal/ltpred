@@ -286,6 +286,41 @@ def test_stratified_cips_route_each_record_to_its_own_curve():
     assert np.all(np.abs(moved.est - single.est) > 1e-6)
 
 
+@pytest.mark.parametrize("keys,as_array", [
+    ((1, "1"), False),
+    ((("F", 1970), ("M", 1980)), False),
+    ((("F", 1970), ("M", 1980)), True),
+])
+def test_cip_stratum_keys_preserve_types_and_tuples(keys, as_array):
+    from scipy.special import ndtri
+
+    labels = [keys[0], keys[1], keys[0]]
+    if as_array:
+        strata = np.empty(3, dtype=object)
+        strata[:] = labels
+    else:
+        strata = labels
+    curves = {key: ([0., 80.], [k, k], k) for key, k in zip(keys, [.01, .20])}
+    result = estimate_liabilities(
+        [0, 1, 2], [None] * 3, [None] * 3, probands=[0, 1, 2],
+        status=[1] * 3, age=[40.] * 3, use="gwas", h2=.5,
+        strata=strata, cip_by_stratum=curves)
+    np.testing.assert_allclose(result.est, -.5 * ndtri([.01, .20, .01]))
+
+
+def test_numpy_date_strata_accept_numpy_and_python_date_keys():
+    from scipy.special import ndtri
+
+    strata = np.array(["1970-01-01", "1980-01-01"], dtype="datetime64[D]")
+    for keys in (strata, strata.tolist()):
+        curves = {key: ([0., 80.], [k, k], k) for key, k in zip(keys, [.01, .20])}
+        result = estimate_liabilities(
+            [0, 1], [None] * 2, [None] * 2, probands=[0, 1],
+            status=[1] * 2, age=[40.] * 2, use="gwas", h2=.5,
+            strata=strata, cip_by_stratum=curves)
+        np.testing.assert_allclose(result.est, -.5 * ndtri([.01, .20]))
+
+
 def test_each_cip_curve_is_validated_once_not_per_proband(monkeypatch):
     import ltpred.pipeline as pipeline_module
     calls = []

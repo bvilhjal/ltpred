@@ -18,13 +18,14 @@ available, go to [Scoring](estimation.md). Unsupported prototypes stay in
     assumes population sampling. No weight can reconstruct a stratum with zero
     inclusion probability, and `bootstrap_fit` does not repair selection bias.
 
-    Under population sampling, each role's case rate is screened for gross
-    inconsistency with the threshold's prevalence. A mismatch can mean
-    ascertainment **or the wrong prevalence**. The screen is not a certificate:
-    at K = 0.05 its detectable
-    enrichment is about 1.67× at N = 1,500 and 1.26× at N = 10,000, with a
-    1.15× floor binding at large N. The benchmark shows 1.51× enrichment
-    already inflates h² by +0.48.
+    Under population sampling, each role and trait with at least 30 observed
+    families is screened for gross inconsistency with the threshold's
+    prevalence. The screen requires a case-rate ratio outside
+    `[1/1.15, 1.15]` and an exact binomial tail in the observed direction of
+    at most 9.87e-10. At K = 0.05 it flags enrichment from 1.76× at N = 1,500
+    and 1.274× at N = 10,000. A mismatch can mean ascertainment **or the wrong
+    prevalence**. The benchmark shows 1.51× enrichment already inflates h²
+    by +0.48.
 
     Under IPW, a large weighted mismatch only warns. Its trigger uses Kish
     effective sample size as an uncalibrated heuristic, not a binomial test:
@@ -116,6 +117,10 @@ pw.se, pw.inference_status
 
 Components need independent identifying contrasts among **observed** pairs.
 Fractions are nonnegative and sum to at most `1 - eps` (`1e-6` by default).
+For one component and one relationship contrast, the likelihood score
+determines the appropriate endpoint or brackets an interior solution.
+Other fits scale the objective and component steps by local likelihood
+sensitivity.
 Failed, infeasible or nonstationary optimization raises. IPW weights are
 normalised to mean one; the weighted marginal screen does not prove joint
 positivity or weight correctness.

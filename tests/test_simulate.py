@@ -546,6 +546,34 @@ def test_simulate_followup_records_without_mortality_has_no_deaths():
     assert np.all(np.isinf(rec.death_age))
 
 
+@pytest.mark.parametrize("gompertz_b", [0., 1e-20, -.085])
+def test_followup_mortality_respects_the_cumulative_hazard(gompertz_b):
+    seed, n, prevalence, midpoint, slope = 99, 1000, .1, 60., .1
+    log_rate = -4.
+    rec = simulate_followup_records(
+        np.random.default_rng(seed), n, pop_prev=prevalence, mid_point=midpoint,
+        slope=slope, mortality=True, gompertz_log_a=log_rate, gompertz_b=gompertz_b)
+    rng = np.random.default_rng(seed)
+    rng.uniform(1900., 2000., n)
+    cases = rng.random(n) < prevalence
+    u = rng.random(cases.sum())
+    starts_after_birth = np.ones(n, dtype=bool)
+    starts_after_birth[cases] = midpoint + np.log(u / (1 - u)) / slope > 0.
+    # Positive mortality and administrative times cannot cause a drop when
+    # entry is at birth. Draw the independent unit-exponential hazard targets.
+    targets = -np.log(rng.random(n))[starts_after_birth]
+    assert rec.n_dropped == n - len(targets)
+    rate = np.exp(log_rate)
+    if gompertz_b >= 0.:
+        np.testing.assert_allclose(rec.death_age, targets / rate, rtol=1e-14)
+    else:
+        finite = np.isfinite(rec.death_age)
+        np.testing.assert_array_equal(finite, targets < rate / -gompertz_b)
+        np.testing.assert_allclose(
+            rate * np.expm1(gompertz_b * rec.death_age[finite]) / gompertz_b,
+            targets[finite], rtol=1e-14)
+
+
 def test_simulate_followup_records_left_truncates_on_delayed_entry():
     rng_a, rng_b = np.random.default_rng(4), np.random.default_rng(4)
     full = simulate_followup_records(rng_a, 20_000, pop_prev=_CIP_K,

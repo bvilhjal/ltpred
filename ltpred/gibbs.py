@@ -535,6 +535,8 @@ def _as_bounds(a):
     internal state and accumulators stay float64 regardless, so only the big
     ``(F, d)`` inputs shrink; the covariance / conditional-regression factors are
     unaffected. Boolean, string and complex input is refused."""
+    if isinstance(a, (list, tuple)):
+        reject_non_real(a)
     a = np.ascontiguousarray(a)
     if a.dtype.kind not in "fiu":
         reject_non_real(a)

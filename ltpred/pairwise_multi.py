@@ -454,6 +454,20 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
             mats[ci] = (vectors * np.maximum(values, 0.0)) @ vectors.T
         x = np.array([mats[len(components) if c == "E" else components.index(c), i, j]
                       for c, i, j in order])
+    mats = matrices(x)
+    eigenvalues = np.linalg.eigvalsh(mats)
+    max_correlation = np.max(np.abs(design @ x))
+    margin = 8 * p * np.finfo(float).eps
+    if eigenvalues[-1, 0] < eps or max_correlation > 1 - eps:
+        # Moving toward x=0 scales A/C/M down, moves E toward identity,
+        # and shrinks every fitted pair correlation by the same factor.
+        x = x * ((1 - eps - margin) / max(1 - eigenvalues[-1, 0], max_correlation))
+        mats = matrices(x)
+        eigenvalues = np.linalg.eigvalsh(mats)
+        max_correlation = np.max(np.abs(design @ x))
+    if (eigenvalues[-1, 0] < eps or eigenvalues[:-1].min() < -margin
+            or max_correlation > 1 - eps):
+        raise RuntimeError("joint pairwise optimization failed to restore covariance feasibility")
     try:
         value, gradient, hessian, cell_scores = _multi_criterion(x, thresholds, design, counts)
     except (FloatingPointError, ZeroDivisionError) as exc:
@@ -475,12 +489,11 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
     # An objective tolerance bounds squared parameter error locally. Use its
     # square root when deciding whether an eigenvalue is numerically interior.
     boundary_tol = max(1e-7, 10*math.sqrt(tol))
-    boundary = bool(np.min(cone(x)) <= boundary_tol)
+    boundary = bool(min(eigenvalues[:-1].min(), eigenvalues[-1, 0] - eps) <= boundary_tol)
     covariance, status = _cluster_sandwich(hessian, groups, cell_scores, w, boundary)
     if status != "interior_cluster_sandwich":
         warnings.warn("joint pairwise sampling SEs unavailable: " + status,
                       RuntimeWarning, stacklevel=2)
-    mats = matrices(x)
     se = _derived_se(mats, basis, covariance, components.index("A"))
     return MultiTraitPairwiseResult(
         components=dict(zip((*components, "E"), mats)), parameter_order=order,

@@ -202,6 +202,22 @@ def test_loose_tolerance_boundary_fit_is_accepted_and_psd(tol):
         assert np.linalg.eigvalsh(matrix).min() >= -1e-15, name
 
 
+def test_loose_tolerance_joint_fit_respects_the_residual_floor():
+    from ltpred import construct_covmat_multi, simulate_under_LTM_multi
+
+    zero = np.zeros((2, 2))
+    sim = simulate_under_LTM_multi(
+        75, seed=2, h2=(.75, .6), rg=-.6, residual_re=1.,
+        pop_prev=(.3, .25), sib_shared=zero, couple_shared=zero)
+    eps = 1e-6
+    with pytest.warns(RuntimeWarning, match="unavailable_boundary"):
+        result = fit_pairwise_multi(sim.families, sampling="population", tol=1e-4, eps=eps)
+    assert np.linalg.eigvalsh(result.env_cov).min() >= eps
+    covariance = construct_covmat_multi(
+        ["o", "m"], h2_vec=result.h2, genetic_corrmat=result.rg, full_corrmat=result.rp)
+    assert np.linalg.eigvalsh(covariance.matrix).min() > 0.
+
+
 def test_trait_without_affected_members_is_rejected_before_fitting():
     # Three families where trait 1 has no cases: the fit ran to the
     # correlation boundary and raised FloatingPointError there.

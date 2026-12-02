@@ -83,6 +83,70 @@ def test_exact_table_mle_and_independent_binomial_sandwich_oracle():
     assert result.n_families == result.n_pairs == 1000
 
 
+def test_default_rare_disease_fit_finds_the_boundary_mle():
+    prevalence = .0005
+    families = table_families([0, 10, 10, 19980], threshold=norm.isf(prevalence))
+    with pytest.warns(RuntimeWarning, match="unavailable_boundary"):
+        result = fit_pairwise(families, sampling="population")
+    # Each role's observed margin equals K. With no concordant affected pairs,
+    # the likelihood decreases as the joint case probability rises above K².
+    assert result.components["A"] == 0.
+    assert np.isnan(result.se["A"])
+    expected_loglik = 20 * math.log(prevalence) + 39980 * math.log1p(-prevalence)
+    assert result.composite_loglik == pytest.approx(expected_loglik, abs=1e-10)
+
+
+def test_adding_families_without_pairs_leaves_the_pairwise_fit_unchanged():
+    families = table_families([3, 2, 2, 3])
+    singletons = [Family(i, [Member("o", 0., np.inf) if i % 2 else Member("o", -np.inf, 0.)])
+                  for i in range(len(families), len(families) + 5000)]
+    reference = fit_pairwise(families, sampling="population")
+    actual = fit_pairwise(families + singletons, sampling="population")
+    assert actual.components["A"] == pytest.approx(2 * math.sin(.1 * math.pi), abs=1e-8)
+    assert actual.components == reference.components
+    assert actual.composite_loglik == reference.composite_loglik
+    assert actual.n_pairs == reference.n_pairs
+
+
+def test_joint_single_trait_fit_scales_rare_pair_information():
+    t = norm.isf(.0005)
+    families = table_families([0, 1, 1, 1], threshold=t)
+    families += table_families([0, 1, 1, 1], roles=("o", "s1"), threshold=t, start=3)
+    # Both weighted tables have (0, 10, 10, 19980) counts and prefer
+    # independence. Two relationship contrasts jointly identify A and C.
+    with pytest.warns(RuntimeWarning, match="unavailable_boundary"):
+        result = fit_pairwise(families, components=("A", "C"), sampling="ipw",
+                              weights=[10, 10, 19980] * 2)
+    assert result.components == pytest.approx({"A": 0., "C": 0.}, abs=1e-7)
+
+
+def test_joint_fit_recovers_a_sparsely_observed_mate_component():
+    # Supply exact probability tables at an identifiable interior point.
+    # The mate table carries 1/10000 of the weight of each other table.
+    threshold = norm.isf(.0005)
+    families, weights = [], []
+    for roles, rho, weight in [(("o", "mgm"), .1, 1.), (("o", "m"), .2, 1.),
+                               (("o", "s1"), .4, 1.), (("m", "f"), .15, 1e-4)]:
+        families += table_families([1, 1, 1, 1], roles, threshold, start=len(families))
+        weights.extend(weight * _pair_probabilities(threshold, rho)[0])
+    result = fit_pairwise(families, components=("A", "C", "M"),
+                          sampling="ipw", weights=weights)
+    assert result.components == pytest.approx({"A": .4, "C": .2, "M": .15}, abs=3e-5)
+
+
+def test_population_screen_accepts_plausible_counts_at_rare_prevalence():
+    threshold = norm.isf(.0005)
+    # Under the stated population prevalence, one or more proband cases
+    # occur with probability 0.0247 even though the normal score exceeds 6.
+    with pytest.warns(RuntimeWarning, match="unavailable_boundary"):
+        accepted = fit_pairwise(table_families([0, 1, 0, 49], threshold=threshold),
+                                sampling="population")
+    assert accepted.n_families == 50
+    with pytest.raises(ValueError, match="exact binomial tail"):
+        fit_pairwise(table_families([0, 6, 0, 44], threshold=threshold),
+                     sampling="population")
+
+
 def test_sandwich_keeps_dependence_of_pairs_within_families():
     # Siblings share exactly the mother's status in these deliberately dependent
     # synthetic observations. Naive pairwise Hessian-only SEs must not be used.
@@ -174,6 +238,30 @@ def test_population_screen_and_overlap_are_not_bypassed():
         fit_pairwise(families, sampling="population")
 
 
+def test_pids_can_repeat_only_in_bootstrap_resamples():
+    from ltpred import bootstrap_fit
+
+    families = table_families([30, 20, 20, 30], roles=("o", "s1"))
+    for family in families:
+        for member in family.members:
+            member.pid = (family.fam_id, member.role)
+    first, second = families[0].members
+    reversed_roles = Family(families[0].fam_id, [
+        Member("s1", first.lower, first.upper, pid=first.pid),
+        Member("o", second.lower, second.upper, pid=second.pid),
+    ])
+
+    def estimator(sample):
+        return fit_pairwise(sample, sampling="population").components["A"]
+
+    with pytest.raises(ValueError, match="appears in families"):
+        estimator(families + [reversed_roles])
+    result = bootstrap_fit(families, estimator, n_boot=2, seed=3)
+    assert np.all(np.isfinite(result.samples))
+    with pytest.raises(ValueError, match="appears in families"):
+        estimator(families + [families[0]])
+
+
 @pytest.mark.parametrize("lo,hi,match", [(0., 0., "onset-pinned"), (-1., 1., "two-sided"),
                                          (-np.inf, .3, "differ between"), (np.nan, np.inf, "NaN")])
 def test_rejects_unsupported_or_invalid_bounds(lo, hi, match):
@@ -202,6 +290,7 @@ def test_identifiability_uses_observed_pairs_only():
 def test_failed_and_invalid_optimizer_results_are_rejected(monkeypatch):
     import ltpred.pairwise as pairwise
     families = table_families([3, 2, 2, 3])
+    families += table_families([3, 2, 2, 3], roles=("o", "mgm"), start=len(families))
     for success, values in [(False, [.5]), (True, [np.nan]), (True, [1.2]), (True, [-.2])]:
         monkeypatch.setattr(pairwise, "minimize", lambda *a, **k: SimpleNamespace(
             success=success, x=np.asarray(values), fun=1., message="test failure", nit=1))
@@ -216,10 +305,12 @@ def test_iteration_failure_does_not_return_a_candidate():
 
 def test_success_flag_does_not_hide_nonstationary_candidate(monkeypatch):
     import ltpred.pairwise as pairwise
+    families = table_families([30, 20, 20, 30])
+    families += table_families([30, 20, 20, 30], roles=("o", "mgm"), start=len(families))
     monkeypatch.setattr(pairwise, "minimize", lambda *a, **k: SimpleNamespace(
         success=True, x=np.array([.1]), fun=1., message="success", nit=1))
     with pytest.raises(RuntimeError, match="constrained score check"):
-        fit_pairwise(table_families([30, 20, 20, 30]), sampling="population")
+        fit_pairwise(families, sampling="population")
 
 
 @pytest.mark.parametrize("kwargs", [{"components": ()}, {"components": ("A", "A")},

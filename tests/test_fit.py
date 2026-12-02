@@ -948,9 +948,6 @@ def test_reused_fam_id_over_different_people_still_overlaps():
             Family(0, [Member("o", t, np.inf, pid="p1"), Member("m", -np.inf, t, pid="mom")])]
     with pytest.raises(ValueError, match="appears in families"):
         fit_heritability(fams, n_iter=10, burn_in=4, sampling="population")
-    dup = [fams[0], fams[0]]      # a bootstrap duplicate is one cluster, not an overlap
-    from ltpred.fit import _assert_nonoverlapping_pids
-    _assert_nonoverlapping_pids(dup, "test")
 
 
 def test_wholly_unobserved_families_do_not_change_the_fit():
@@ -982,8 +979,8 @@ def test_unseeded_fit_reseeds_the_persistent_chain_stream():
 
 
 def test_bootstrap_resamples_skip_the_population_case_rate_screen():
-    # The full cohort passes the screen, but resample seed 0 draws a role rate
-    # past |z| >= 6: resampling noise, which used to abort the bootstrap.
+    # The full cohort passes. Seed 0 produces a resample with 135 of 1500
+    # affected in one role, an exact lower tail of 2.64e-12 at K=.15.
     from ltpred import bootstrap_fit, fit_pairwise
     sim = simulate_under_LTM_single(fam_vec=["m", "f", "s1", "s2"], h2=0.5,
                                     n_sim=1500, pop_prev=0.15, seed=516)

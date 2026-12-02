@@ -1236,6 +1236,10 @@ def test_boolean_string_and_complex_bounds_are_refused():
         lambda: estimate_liability_pa_arrays(["o", "m"], status, status, h2=.5),
         lambda: estimate_liability_gibbs_arrays(["o", "m"], status, status, h2=.5,
                                                 n_sim=100, seed=1),
+        lambda: estimate_liability_pa_arrays(["o", "m"], [[True, -np.inf]],
+                                             [[True, np.inf]], h2=.5),
+        lambda: estimate_liability_gibbs_arrays(["o", "m"], [[True, -np.inf]],
+                                                [[True, np.inf]], h2=.5, n_sim=100, seed=1),
         lambda: estimate_liability([Family("f", [Member("o", True, True)])], h2=.5),
         lambda: estimate_liability_pa_arrays(["o"], np.array([["1.645"]]),
                                              np.array([["inf"]]), h2=.5),
@@ -1252,6 +1256,14 @@ def test_boolean_string_and_complex_bounds_are_refused():
             call()
     est = estimate_liability_pa_arrays(["o"], np.array([[1]]), np.array([[np.inf]]), h2=.5)[0]
     assert np.all(np.isfinite(est))      # integer bounds remain valid
+
+
+@pytest.mark.parametrize("dtype", [bool, "boolean"])
+def test_families_from_columns_rejects_boolean_series(dtype):
+    pd = pytest.importorskip("pandas")
+    status = pd.Series([True, False], dtype=dtype)
+    with pytest.raises(TypeError, match="real-valued"):
+        families_from_columns([0, 1], ["o", "o"], status, status)
 
 
 def test_unconverged_warning_also_reports_nonfinite_standard_errors():

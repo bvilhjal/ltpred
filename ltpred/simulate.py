@@ -651,11 +651,15 @@ def simulate_followup_records(rng: np.random.Generator, n: int, *,
     Birth years, delayed register entry and administrative censoring use the
     supplied calendar arguments. Lifetime cases draw onset from the curve.
     ``mortality=True`` adds independent Gompertz death as a competing event.
+    A zero ``gompertz_b`` gives constant mortality hazard. With a negative
+    slope, draws beyond the limiting cumulative hazard have infinite death age.
     Events use 0=censored, 1=diagnosis, 2=death. Records without positive
     follow-up are dropped and counted in ``n_dropped``.
     """
     pop_prev = float(_validate_pop_prev(pop_prev))
     _validate_age_curve(mid_point, slope)
+    if mortality and not (np.isfinite(gompertz_log_a) and np.isfinite(gompertz_b)):
+        raise ValueError("gompertz_log_a and gompertz_b must be finite")
     birth_year = rng.uniform(birth_year_range[0], birth_year_range[1], n)
     entry_age = np.zeros(n)
     if register_start_year is not None:
@@ -670,8 +674,16 @@ def simulate_followup_records(rng: np.random.Generator, n: int, *,
 
     if mortality:
         w = rng.uniform(size=n)
-        death_age = (np.log(1.0 + gompertz_b * (-np.log(w))
-                            / np.exp(gompertz_log_a)) / gompertz_b)
+        waiting = -np.log(w) / np.exp(gompertz_log_a)
+        if gompertz_b == 0.0:
+            death_age = waiting
+        elif gompertz_b > 0.0:
+            death_age = np.log1p(gompertz_b * waiting) / gompertz_b
+        else:
+            scaled = gompertz_b * waiting
+            death_age = np.full_like(waiting, -np.inf)
+            np.log1p(scaled, out=death_age, where=scaled > -1.0)
+            death_age /= gompertz_b
     else:
         death_age = np.full(n, np.inf)
 

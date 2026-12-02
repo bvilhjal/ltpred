@@ -13,10 +13,29 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
-Fixes from the 16 November review; each has a test that fails without it.
-Apart from the changes listed, valid inputs reproduce 0.8.2 bit for bit (PA,
-seeded Gibbs, register scores, fitters, bootstrap samples, kinship and
-simulators checked).
+Fixes from the 2 December review.
+
+- `fit_pairwise` solves one-contrast, one-component fits by a bracketed
+  likelihood score. Other single-trait pairwise fits scale the objective and
+  component steps by local likelihood sensitivity. The rare-disease fit
+  that stopped at h² = 0.5 now finds its boundary maximum at zero.
+- Fitters reject overlapping people even when two records share the same
+  family ID and member IDs. `bootstrap_fit` can still resample a family
+  with replacement.
+- `estimate_liabilities` preserves CIP stratum keys, including distinct
+  numeric and string labels and composite tuple labels.
+- Boolean pandas bounds and mixed Boolean/numeric bound lists raise
+  `TypeError` before conversion to floats.
+- `fit_pairwise_multi` enforces the residual eigenvalue floor on its
+  returned covariance, including at a loose solver tolerance.
+- The population case-rate screen uses exact binomial tails for unweighted
+  counts, so it accommodates sparse case counts.
+- `simulate_followup_records` draws exponential death times at zero
+  Gompertz slope and uses a stable inverse hazard near zero.
+
+Fixes from the 16 November review. Its verification reproduced 0.8.2 bit for
+bit on the unaffected cases it checked (PA, seeded Gibbs, register scores,
+fitters, bootstrap samples, kinship and simulators).
 
 - `bootstrap_fit` no longer aborts on valid population cohorts. The case-rate
   screen runs on the full data only; a resample redraws the same cohort, and

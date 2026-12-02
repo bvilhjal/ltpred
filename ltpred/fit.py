@@ -22,8 +22,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
-
 from numpy.typing import ArrayLike
+from scipy.stats import binom
 
 from ._mathfun import norm_cdf
 from ._validation import reject_non_real, validate_bounds
@@ -102,22 +102,22 @@ def _validate_weights(weights, n_families, context):
     return w
 
 
+#: The full-data fit validates the clusters and screens their prevalence.
+#: Resamples may repeat those clusters and fluctuate around the cohort rate.
+_BOOTSTRAP_RESAMPLE = contextvars.ContextVar("_BOOTSTRAP_RESAMPLE", default=False)
+
+
 def _assert_nonoverlapping_pids(families, context):
     """Reject a person (by ``pid``) who appears in more than one family.
 
     The moment fitters treat families as iid clusters. A register extraction
     that places the same parent in many probands' families is the intended
-    *prediction* design and an invalid *fitting* design. Members without a
-    ``pid`` cannot be checked, so a pid-less input is unchanged. Two copies of
-    the same ``fam_id`` and members (bootstrap resampling with replacement)
-    are one cluster, not two overlapping pedigrees.
+    *prediction* design and an invalid *fitting* design. Check members with
+    a supplied ``pid``. Only a bootstrap resample can repeat a family object.
     """
+    resampling = _BOOTSTRAP_RESAMPLE.get()
     seen = {}
     for family in families:
-        # A repeated cluster is the same fam_id *and* the same people; a reused
-        # label over different pedigrees that share a person still overlaps.
-        signature = frozenset(k for k in map(_member_pid_key, family.members)
-                              if k is not None)
         local = set()
         for member in family.members:
             key = _member_pid_key(member)
@@ -129,36 +129,21 @@ def _assert_nonoverlapping_pids(families, context):
                     f"family {family.fam_id!r}")
             local.add(key)
             previous = seen.get(key)
-            if previous is not None and previous != (family.fam_id, signature):
-                previous = previous[0]
+            if previous is not None and not (resampling and previous is family):
                 raise ValueError(
                     f"{context}: pid {member.pid!r} appears in families "
-                    f"{previous!r} and {family.fam_id!r}; the moment fitters "
+                    f"{previous.fam_id!r} and {family.fam_id!r}; the fitters "
                     "require non-overlapping families. Use estimate_liability "
                     "for per-proband scores on overlapping register pedigrees.")
-            seen[key] = (family.fam_id, signature)
+            seen[key] = family
 
 
-#: Thresholds for the case-rate check. Sensitivity: in the dose-response of
-#: ``benchmarks/bench_ascertainment.py`` (RESULTS §29) a case share 1.51x the
-#: assumed prevalence already inflates h2 by +0.48, and every ascertainment
-#: scheme fires at z >= +67 on the N = 10,000 grid. Specificity matters more,
-#: since a false positive refuses a legitimate analysis: the check runs once
-#: per role, and `bootstrap_fit` resamples centre on the cohort's rate rather
-#: than on K. A legitimate 1,500-family cohort produced a resample at z = 4.4,
-#: hence a bar of 6 (normal-reference null tail ~1e-9 under population sampling).
-#: Under IPW the same trigger is only a descriptive heuristic: Kish effective
-#: n does not supply a valid binomial variance when weights depend on status.
-#: A weighted discrepancy warns rather than refusing a legitimate realization.
+#: The population screen uses the exact binomial tail in the observed
+#: direction, with the original 6-sigma normal tail as its cutoff. Under
+#: IPW the Kish-based z trigger remains a descriptive warning heuristic.
 _CASE_RATE_RATIO_TOL = 1.15
 _CASE_RATE_Z_TOL = 6.0
-
-#: Set by `bootstrap_fit` while it refits resamples. The full data already
-#: passed the case-rate screen; a resample redraws that same cohort, so its
-#: rate scatters around the cohort's own rate and crossing the bar there is
-#: resampling noise (about 1-4% of population cohorts aborted), not evidence
-#: about the design.
-_SKIP_CASE_RATE_SCREEN = contextvars.ContextVar("_SKIP_CASE_RATE_SCREEN", default=False)
+_CASE_RATE_TAIL_TOL = math.erfc(_CASE_RATE_Z_TOL / math.sqrt(2.0)) / 2.0
 
 
 def _member_bounds(families, n_pheno):
@@ -195,23 +180,21 @@ def _assert_population_case_rate(families, n_pheno, *, context, weights=None,
                                  member_bounds=None):
     """Screen marginal case-rate/prevalence discrepancies.
 
-    For population sampling, ``|z| >= 6`` and a case-rate ratio outside
-    ``[1/1.15, 1.15]`` raises, skipping role/trait cells with n < 30. Under IPW
-    the same trigger with Kish effective n is an uncalibrated heuristic and
-    only warns: outcome-dependent weights invalidate its binomial variance.
+    For population sampling, a case-rate ratio outside ``[1/1.15, 1.15]`` and
+    an exact binomial tail below the one-sided 6-sigma cutoff raises. Skip
+    role/trait cells with n < 30. Under IPW, the Kish-based z trigger only
+    warns: outcome-dependent weights invalidate its binomial variance.
     Equal sampled weights do not certify equal inclusion either: a stratum
     with a different weight may be absent from the sample. `bootstrap_fit`
-    skips the screen inside resamples (``_SKIP_CASE_RATE_SCREEN``); the full
-    data was screened.
+    screens the full data once before drawing resamples.
     Sampled weights cannot certify joint positivity or falsify the design;
     even a positive-probability stratum may be absent from a finite sample.
     """
-    if _SKIP_CASE_RATE_SCREEN.get():
+    if _BOOTSTRAP_RESAMPLE.get():
         return
     lo_all, hi_all, roles, fam_index = (member_bounds if member_bounds is not None
                                         else _member_bounds(families, n_pheno))
-    w = (np.ones(len(roles)) if weights is None
-         else np.asarray(weights, dtype=float)[fam_index])
+    w = None if weights is None else np.asarray(weights, dtype=float)[fam_index]
     # after _assert_common_thresholds: finite lower => case, finite upper =>
     # control, and the finite end IS the threshold. An UNINFORMATIVE member --
     # (-inf, inf), which the prediction path uses routinely to unbind a
@@ -221,38 +204,50 @@ def _assert_population_case_rate(families, n_pheno, *, context, weights=None,
     informative = is_case | np.isfinite(hi_all)
     thr_all = np.where(is_case, lo_all, hi_all)
     per_role = {}
-    for role in set(roles):
+    for role in sorted(set(roles)):
         rows = np.fromiter((r == role for r in roles), dtype=bool, count=len(roles))
         for p in range(n_pheno):
             use = rows & informative[:, p]
-            if use.any():
+            if not use.any():
+                continue
+            cases = is_case[use, p]
+            if w is None:
+                total = n = cases.size
+                k = int(cases.sum())
+            else:
                 wr = w[use]
-                per_role[(role, p)] = (wr.sum(), (wr * wr).sum(),
-                                       (wr * is_case[use, p]).sum(),
-                                       thr_all[use, p][0])
+                total, squares = wr.sum(), (wr * wr).sum()
+                n = total * total / squares if squares > 0 else 0.0
+                k = (wr * cases).sum()
+            per_role[role, p] = total, n, k, thr_all[use, p][0]
 
     worst = None
-    for (role, pheno), (sw, sw2, k, thr) in sorted(per_role.items()):
-        n = sw * sw / sw2 if sw2 > 0 else 0.0        # Kish effective sample size
+    for (role, pheno), (total, n, k, thr) in per_role.items():
         if n < 30:                       # too little information for this screen
             continue
         expected = float(norm_cdf(-thr))     # = 1 - Phi(thr), exact by symmetry
         if not 0.0 < expected < 1.0:
             continue
-        observed = k / sw
-        se = math.sqrt(expected * (1.0 - expected) / n)
-        # A binomial z only for population sampling; under IPW this scale is
-        # a warning trigger, not an estimated sampling SD.
-        screen_score = (observed - expected) / se if se > 0 else 0.0
+        observed = k / total
         ratio = observed / expected
-        if abs(screen_score) >= _CASE_RATE_Z_TOL and not (
-                1.0 / _CASE_RATE_RATIO_TOL <= ratio <= _CASE_RATE_RATIO_TOL):
-            if worst is None or abs(screen_score) > abs(worst[3]):
-                worst = (role, pheno, ratio, screen_score, observed, expected, int(round(n)))
+        if 1.0 / _CASE_RATE_RATIO_TOL <= ratio <= _CASE_RATE_RATIO_TOL:
+            continue
+        if w is None:
+            score = (binom.sf(k - 1, n, expected) if observed > expected
+                     else binom.cdf(k, n, expected))
+            if score > _CASE_RATE_TAIL_TOL:
+                continue
+        else:
+            se = math.sqrt(expected * (1.0 - expected) / n)
+            score = -abs(observed - expected) / se if se > 0 else 0.0
+            if score > -_CASE_RATE_Z_TOL:
+                continue
+        if worst is None or score < worst[3]:
+            worst = (role, pheno, ratio, score, observed, expected, int(round(n)))
 
     if worst is None:
         return
-    role, pheno, ratio, z, observed, expected, n = worst
+    role, pheno, ratio, score, observed, expected, n = worst
     trait = "" if n_pheno == 1 else f" (trait {pheno})"
     if weights is not None:
         warnings.warn(
@@ -271,8 +266,8 @@ def _assert_population_case_rate(families, n_pheno, *, context, weights=None,
         f"sampling='population'. Role {role!r}{trait} is affected in "
         f"{observed:.4f} of {n} families, but the threshold supplied for it "
         f"asserts a population prevalence of {expected:.4f} -- a factor of "
-        f"{ratio:.2f} ({z:+.1f} SD). The pooled Haseman-Elston fixed point "
-        "assumes every member is a draw from that same population, so this "
+        f"{ratio:.2f} (exact binomial tail p={score:.2g}). The pooled "
+        "Haseman-Elston fixed point assumes every member is a draw from that same population, so this "
         "mismatch biases it hard and in a direction that looks like real "
         "heritability: in the repository benchmark a 1.51x enrichment inflates "
         "h2 by +0.48 and 2x pins it at the boundary, and on ascertained data "
@@ -850,7 +845,7 @@ def bootstrap_fit(families: Sequence, estimator: Callable, *,
                    else estimator(families, weights))
     point = np.asarray(point_value, dtype=float)
     samples = np.empty((n_boot,) + point.shape, dtype=float)
-    token = _SKIP_CASE_RATE_SCREEN.set(True)
+    token = _BOOTSTRAP_RESAMPLE.set(True)
     try:
         for b in range(n_boot):
             idx = rng.integers(0, n, size=n)
@@ -864,7 +859,7 @@ def bootstrap_fit(families: Sequence, estimator: Callable, *,
                     f"{b}; expected stable shape {point.shape}")
             samples[b] = sample
     finally:
-        _SKIP_CASE_RATE_SCREEN.reset(token)
+        _BOOTSTRAP_RESAMPLE.reset(token)
     alpha = (1.0 - ci_level) / 2.0
     return BootstrapResult(
         estimate=point,

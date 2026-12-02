@@ -29,15 +29,18 @@ _NON_REAL_SCALARS = (bool, np.bool_, str, bytes, complex, np.complexfloating)
 
 
 def is_non_real(value):
-    """True for a Boolean, string or complex scalar, or an array of them."""
+    """True if a bound or its elements are Boolean, string or complex."""
     if isinstance(value, _NON_REAL_SCALARS):
         return True
-    if isinstance(value, np.ndarray):
-        if value.dtype.kind in _NON_REAL_KINDS:
-            return True
-        return value.dtype == object and any(is_non_real(v) for v in value.flat)
     # NumPy would promote ``[1.5, True]`` to float, so inspect list elements.
-    return isinstance(value, (list, tuple)) and any(is_non_real(v) for v in value)
+    if isinstance(value, (list, tuple)):
+        return any(is_non_real(v) for v in value)
+    if not isinstance(value, np.ndarray):
+        if not hasattr(value, "__array__"):
+            return False
+        value = np.asarray(value)
+    return (value.dtype.kind in _NON_REAL_KINDS
+            or (value.dtype == object and any(is_non_real(v) for v in value.flat)))
 
 
 def reject_non_real(*values, context="bounds"):

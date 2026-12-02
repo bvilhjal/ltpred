@@ -109,8 +109,8 @@ def _validate_cip_inputs(n: int, *, cip_ages: ArrayLike | None,
                          cip_values: ArrayLike | None, k_pop: float | None,
                          strata: ArrayLike | None,
                          cip_by_stratum: Mapping | None
-                         ) -> np.ndarray | None:
-    """Validate the single-curve versus stratified-curve routing contract."""
+                         ) -> tuple[np.ndarray | None, tuple]:
+    """Validate CIP routing and encode stratum labels in first-seen order."""
     stratified = strata is not None or cip_by_stratum is not None
     if stratified:
         if strata is None or cip_by_stratum is None:
@@ -120,23 +120,35 @@ def _validate_cip_inputs(n: int, *, cip_ages: ArrayLike | None,
                 "single-CIP inputs and strata + cip_by_stratum are mutually exclusive")
         if not isinstance(cip_by_stratum, Mapping):
             raise TypeError("cip_by_stratum must be a mapping")
-        strata_array = np.asarray(strata)
-        if strata_array.shape != (n,):
-            raise ValueError("strata must be one-dimensional and aligned to ids")
         try:
-            missing = {value for value in strata_array.tolist()
-                       if value not in cip_by_stratum}
+            aligned = (getattr(strata, "ndim", 1) == 1
+                       and not isinstance(strata, (str, bytes, Mapping))
+                       and len(strata) == n)
+        except TypeError:
+            aligned = False
+        if not aligned:
+            raise ValueError("strata must be one-dimensional and aligned to ids")
+        # Preserve Python key identity. NumPy can stringify mixed labels or
+        # interpret a sequence of tuple labels as a two-dimensional array.
+        index_by_label = {}
+        try:
+            codes = np.fromiter((index_by_label.setdefault(label, len(index_by_label))
+                                 for label in strata), dtype=np.intp, count=n)
         except TypeError:
             raise TypeError("strata labels must be hashable") from None
+        # Also accept Python scalar keys produced by ndarray.tolist(), which
+        # the previous implementation used for curve lookup.
+        labels = tuple(label.item() if isinstance(label, np.generic) and label not in cip_by_stratum
+                       else label for label in index_by_label)
+        missing = [label for label in labels if label not in cip_by_stratum]
         if missing:
-            labels = sorted((repr(value) for value in missing))
-            raise ValueError(f"no CIP supplied for strata: {labels}")
-        return strata_array
+            raise ValueError(f"no CIP supplied for strata: {sorted(map(repr, missing))}")
+        return codes, labels
 
     if cip_ages is None or cip_values is None:
         raise ValueError(
             "supply either cip_ages + cip_values or strata + cip_by_stratum")
-    return None
+    return None, ()
 
 
 def estimate_liabilities(
@@ -165,7 +177,8 @@ def estimate_liabilities(
     ``status`` and ``age`` align to ``ids``; age is onset for cases and last
     follow-up for controls. Supply liability-scale ``h2``, unique ``probands``,
     ``max_degree`` and either one ``(cip_ages, cip_values, k_pop)`` curve or
-    ``strata`` with ``cip_by_stratum``.
+    ``strata`` with ``cip_by_stratum``. Stratum labels are hashable keys aligned
+    to ``ids`` and can be tuples such as ``(sex, birth_cohort)``.
 
     ``use="gwas"`` includes the proband's diagnosis. ``use="prediction"``
     leaves it uninformative and requires aligned ``birth_time`` plus one
@@ -213,16 +226,16 @@ def estimate_liabilities(
     if not np.all(np.isfinite(age_array)) or np.any(age_array < 0.0):
         raise ValueError("age must contain only finite, nonnegative values")
 
-    strata_array = _validate_cip_inputs(
+    stratum_codes, stratum_labels = _validate_cip_inputs(
         n, cip_ages=cip_ages, cip_values=cip_values, k_pop=k_pop,
         strata=strata, cip_by_stratum=cip_by_stratum)
     # Validate each curve once, not once per proband: an empirical CIP can
     # carry one point per event age.
-    if strata_array is None:
-        curves = {None: _validate_cip_curve(cip_ages, cip_values, k_pop)}
+    if stratum_codes is None:
+        curves = [_validate_cip_curve(cip_ages, cip_values, k_pop)]
     else:
-        curves = {}
-        for label in set(strata_array.tolist()):
+        curves = []
+        for label in stratum_labels:
             try:
                 curve = cip_by_stratum[label]
                 if len(curve) != 3:
@@ -232,18 +245,18 @@ def estimate_liabilities(
                 raise ValueError(
                     "each cip_by_stratum value must be "
                     "(cip_ages, cip_values, k_pop)") from None
-            curves[label] = _validate_cip_curve(curve_ages, curve_values, curve_k_pop)
+            curves.append(_validate_cip_curve(curve_ages, curve_values, curve_k_pop))
 
     def bounds(member_status, member_age, member_strata):
         """Pinned-onset ``(lower, upper)`` from each row's validated CIP."""
         if member_strata is None:
-            return _cip_bounds(member_status, member_age, curves[None])[:2]
+            return _cip_bounds(member_status, member_age, curves[0])[:2]
         lower = np.empty(member_status.shape[0])
         upper = np.empty(member_status.shape[0])
-        for label in set(member_strata.tolist()):
-            selected = member_strata == label
+        for code in set(member_strata.tolist()):
+            selected = member_strata == code
             lower[selected], upper[selected] = _cip_bounds(
-                member_status[selected], member_age[selected], curves[label])[:2]
+                member_status[selected], member_age[selected], curves[code])[:2]
         return lower, upper
 
     birth_array = None
@@ -361,7 +374,7 @@ def estimate_liabilities(
     degree_max = np.empty(n_probands, dtype=int)
 
     if use == "gwas":            # every record enters unchanged: bounds once
-        gwas_lower, gwas_upper = bounds(status_array, age_array, strata_array)
+        gwas_lower, gwas_upper = bounds(status_array, age_array, stratum_codes)
 
     for k, proband in enumerate(probands):
         ped = extract_pedigree(graph, proband, max_degree=max_degree)
@@ -390,8 +403,8 @@ def estimate_liabilities(
 
         if use == "prediction":
             lower, upper = bounds(member_status, member_age,
-                                  None if strata_array is None
-                                  else strata_array[member_index])
+                                  None if stratum_codes is None
+                                  else stratum_codes[member_index])
         else:
             lower = gwas_lower[member_index]
             upper = gwas_upper[member_index]
