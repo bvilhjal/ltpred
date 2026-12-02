@@ -5164,7 +5164,8 @@ boundary from a broken parent-id join.</p>
 <p><code>status</code> and <code>age</code> align to <code>ids</code>; age is onset for cases and last
 follow-up for controls. Supply liability-scale <code>h2</code>, unique <code>probands</code>,
 <code>max_degree</code> and either one <code>(cip_ages, cip_values, k_pop)</code> curve or
-<code>strata</code> with <code>cip_by_stratum</code>.</p>
+<code>strata</code> with <code>cip_by_stratum</code>. Stratum labels are hashable keys aligned
+to <code>ids</code> and can be tuples such as <code>(sex, birth_cohort)</code>.</p>
 <p><code>use="gwas"</code> includes the proband's diagnosis. <code>use="prediction"</code>
 leaves it uninformative and requires aligned <code>birth_time</code> plus one
 <code>index_time</code> per proband. Every relative is censored at their own age
@@ -6419,8 +6420,8 @@ for the sampling contract and distinction from the existing stochastic fitters.<
 
         <p>Single-trait A/C/M fitting by binary-pair composite likelihood.</p>
 <p>Jointly observed relative pairs are aggregated into weighted 2x2 tables keyed
-by their covariance-kernel row. SLSQP maximises the bivariate-normal composite
-likelihood with analytic derivatives and non-negativity/residual constraints.
+by their covariance-kernel row. The fit uses a bracketed score root for a
+single row and parameter, and SLSQP with analytic derivatives otherwise.
 A family-cluster sandwich estimates sampling covariance at identifiable
 interior optima; it is withheld at boundaries or with insufficient information.</p>
 <p>The input and sampling contracts match <code>ltpred.fit</code>. Thresholds and weights
@@ -6520,9 +6521,10 @@ thresholds and identifying relationship contrasts. <code>sampling</code> follows
 <code>fit_heritability</code>; IPW weights are normalised to mean one. Personalised
 bounds, pins and two-sided intervals are rejected.</p>
 <p>Fractions are nonnegative and sum to at most <code>1 - eps</code>. <code>maxiter</code> and
-<code>tol</code> control SLSQP and its stationarity check; failures raise. Interior
-fits return family-cluster sandwich SEs; boundaries and insufficient
-information withhold them with a warning.</p>
+<code>tol</code> control the bracketed root solver for a single relationship contrast
+and parameter, or SLSQP and its stationarity check otherwise. Failures
+raise. Interior fits return family-cluster sandwich SEs. Boundaries and
+insufficient information withhold them with a warning.</p>
 
 
     </div>
@@ -7489,6 +7491,8 @@ Returns register columns, true genetic values and residual variances.</p>
 <p>Birth years, delayed register entry and administrative censoring use the
 supplied calendar arguments. Lifetime cases draw onset from the curve.
 <code>mortality=True</code> adds independent Gompertz death as a competing event.
+A zero <code>gompertz_b</code> gives constant mortality hazard. With a negative
+slope, draws beyond the limiting cumulative hazard have infinite death age.
 Events use 0=censored, 1=diagnosis, 2=death. Records without positive
 follow-up are dropped and counted in <code>n_dropped</code>.</p>
 
