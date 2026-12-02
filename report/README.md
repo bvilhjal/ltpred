@@ -27,17 +27,37 @@ distribution.
 
 ## Overview report
 
-`ltpred_overview.pdf` is a six-page overview for prospective users: what the
-package computes, installation, speed against the R implementations, a worked
-register analysis and the main simulation results. Every number comes from
-`tables/overview_numbers.tex`, which `overview_figures.py` writes from the
-committed benchmark CSVs and the two files in `evidence/`. Rebuild from the
-repository root:
+[From family records to genetic liability](ltpred_overview.pdf) (revision 2)
+introduces the liability score, the register workflow, and the timing and
+association evidence. The [LaTeX source](ltpred_overview.tex) uses figures
+and numbers generated from the saved evidence. Rebuild from the repository
+root with NumPy, SciPy, Matplotlib and Tectonic installed.
 
 ```bash
-sh report/overview_install.sh python3        # evidence/overview_install.json
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  NUMBA_NUM_THREADS=4 python report/overview_demo.py   # needs ltpred[fast,sim]
-python report/overview_figures.py            # figures/overview_*.pdf, tables/overview_numbers.tex
-cd report && tectonic -X compile ltpred_overview.tex
+python report/overview_figures.py
+(cd report && tectonic -X compile ltpred_overview.tex)
 ```
+
+Use the `[fast,sim]` environment to rerun the worked example. The incidence
+curve comes from independent simulated follow-up that ends before the target
+register begins. The JSON records the run ID, source commit, script hash,
+seed, versions and thread settings.
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  NUMBA_NUM_THREADS=4 PYTHONPATH=. python report/overview_demo.py \
+  --output /tmp/ltpred-overview-demo.json
+```
+
+Omitting `--output` updates `evidence/overview_demo.json`. To repeat the
+installation measurement and write `evidence/overview_install.json`, run
+`sh report/overview_install.sh python3` with access to the dependency index.
+It installs a `git archive HEAD` snapshot in two fresh environments. The
+test suite runs from the archived source.
+
+The retained benchmark CSVs are described in [RESULTS.md](../benchmarks/RESULTS.md).
+The integrated association panel and the two-generation register timing have
+run IDs `20260914T082836.218513Z-bench_ltfhpp_personalization-47698` and
+`20260928T185631.367726Z-bench_population_scale-95599` in the
+[run manifest](../benchmarks/run_manifest.jsonl). Earlier campaigns are
+identified by the versions in the ledger and the stored CSVs.

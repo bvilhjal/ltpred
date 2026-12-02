@@ -61,7 +61,9 @@ Each page has one job:
 - [Model](docs/algorithm.md), [API](docs/api.md) and [assumptions](docs/assumptions.md):
   definitions and reference details.
 
-The [methods PDF](report/ltpred_methods.pdf) supplies the detailed derivation.
+The [software overview](report/ltpred_overview.pdf) shows the workflow and the
+measured speed and association results. The [methods PDF](report/ltpred_methods.pdf)
+supplies the detailed derivation.
 [Numerical checks](docs/validation.md) explains reproducible simulation examples;
 [benchmark results](benchmarks/RESULTS.md) owns dated accuracy, runtime and memory
 measurements. `python scripts/check_evidence.py` checks the release-defining

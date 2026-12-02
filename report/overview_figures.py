@@ -1,25 +1,21 @@
-"""Draw the figures and number macros for report/ltpred_overview.tex.
+"""Build the overview's figures and LaTeX numbers from retained evidence.
 
-Reads the committed benchmark CSVs in benchmarks/ and the two evidence files
-written by overview_demo.py and overview_install.sh. Writes
-report/figures/overview_*.pdf and report/tables/overview_numbers.tex.
-Deterministic: rerunning on unchanged inputs gives byte-identical output.
-
-    python report/overview_figures.py
+Run from the checkout with NumPy, SciPy and Matplotlib installed. On the
+same plotting stack, unchanged inputs produce byte-identical figures.
 """
 
 from __future__ import annotations
 
 import csv
 import json
-import statistics as st
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("pdf")
 import matplotlib.pyplot as plt  # noqa: E402
-import matplotlib.ticker  # noqa: E402,F401
+from matplotlib.ticker import FixedLocator, FuncFormatter, MultipleLocator  # noqa: E402
 import numpy as np  # noqa: E402
+from scipy.stats import t  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 BENCH = HERE.parent / "benchmarks"
@@ -27,40 +23,29 @@ EVID = HERE / "evidence"
 FIG = HERE / "figures"
 TAB = HERE / "tables"
 
-INK = "#1B4F72"       # the methods report's ltink: ltpred
-INK_LIGHT = "#7FA7C4"
-GREY = "#8C8C8C"
-GREY_LIGHT = "#C8C8C8"
-TEXT = "#191919"
-SERIES = ["#257de0", "#f47230", "#00b894"]   # validated categorical slots 1-3
+BLUE = "#1B4F72"
+ORANGE = "#A64927"
+GREY = "#687984"
+MUTED_BLUE = "#8EADBF"
+GRID = "#DCE5EB"
+TEXT = "#222D35"
 
 plt.rcParams.update({
-    "font.family": "serif", "font.serif": ["cmr10"], "mathtext.fontset": "cm",
-    "axes.formatter.use_mathtext": True, "axes.unicode_minus": False,
-    "font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8,
-    "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7,
+    "font.family": "DejaVu Sans", "mathtext.fontset": "dejavusans",
+    "font.size": 8.5, "axes.titlesize": 9, "axes.titleweight": "bold",
+    "axes.labelsize": 8.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
+    "legend.fontsize": 7.5, "text.color": TEXT, "axes.labelcolor": TEXT,
     "axes.spines.top": False, "axes.spines.right": False,
-    "axes.edgecolor": "#555555", "axes.linewidth": 0.6,
-    "xtick.color": "#555555", "ytick.color": "#555555",
-    "xtick.major.width": 0.6, "ytick.major.width": 0.6,
-    "axes.labelcolor": TEXT, "text.color": TEXT,
+    "axes.edgecolor": GREY, "axes.linewidth": 0.6,
+    "xtick.color": TEXT, "ytick.color": TEXT,
+    "xtick.major.size": 2.5, "ytick.major.size": 2.5, "axes.unicode_minus": False,
     "legend.frameon": False, "pdf.fonttype": 42,
 })
 
 
 def rows(name):
-    with open(BENCH / name, newline="") as fh:
+    with (BENCH / name).open(newline="") as fh:
         return list(csv.DictReader(fh))
-
-
-def mean_se(v):
-    v = [float(x) for x in v]
-    return st.mean(v), (st.stdev(v) / len(v) ** 0.5 if len(v) > 1 else 0.0)
-
-
-def panel_label(ax, s):
-    ax.text(-0.02, 1.04, s, transform=ax.transAxes, fontfamily="cmb10", fontsize=9,
-            ha="right", va="bottom")
 
 
 def save(fig, name):
@@ -69,306 +54,222 @@ def save(fig, name):
     plt.close(fig)
 
 
-def fmt_int(x):
-    return f"{int(round(x)):,}".replace(",", "{,}")
+def fmt_int(value):
+    return f"{int(round(value)):,}".replace(",", "{,}")
 
 
-# ---------------------------------------------------------------- speed
-def fig_speed(num):
-    four = rows("bench_ltfhplus_compare.csv")
+def category_axis(ax, positions, labels):
+    ax.set_yticks(positions, labels)
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    for pos in positions:
+        ax.axhline(pos, color=GRID, lw=0.6, zorder=0)
+
+
+def fig_speed(num, demo):
     one = rows("bench_ltfhplus_compare_1thread.csv")
-    arms = [("ltfhplus", "LTFHPlus 2.2.0 Gibbs (R)", False),
-            ("ltfgrs_pa", "LTFGRS 1.0.1 PA (R)", False),
-            ("ltpred_gibbs", "ltpred Gibbs", True),
-            ("ltpred_pa", "ltpred PA", True)]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(6.2, 2.45),
-                               gridspec_kw={"width_ratios": [1.25, 1]})
-    fig.subplots_adjust(left=0.215, right=0.985, bottom=0.18, top=0.86, wspace=0.42)
-    y = np.arange(len(arms))[::-1]
-    h = 0.36
-    for i, (key, label, ours) in enumerate(arms):
-        m4, _ = mean_se(r[f"ms_per_fam_{key}"] for r in four)
-        m1, _ = mean_se(r[f"ms_per_fam_{key}"] for r in one)
-        c4, c1 = (INK, INK_LIGHT) if ours else (GREY, GREY_LIGHT)
-        a.barh(y[i] + h / 2, m4, h * 0.92, color=c4, log=True, left=1e-3)
-        a.barh(y[i] - h / 2, m1, h * 0.92, color=c1, log=True, left=1e-3)
-        for val, yy in ((m4, y[i] + h / 2), (m1, y[i] - h / 2)):
-            a.text(val * 1.25, yy, f"{val:.3g}", va="center", fontsize=6.5, color=TEXT)
-        num[f"ms{key.replace('_', '')}four"] = f"{m4:.3g}"
-        num[f"ms{key.replace('_', '')}one"] = f"{m1:.3g}"
-    a.set_yticks(y)
-    a.set_yticklabels([lab for _, lab, _ in arms])
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.55, 2.1), layout="constrained")
+    arms = [
+        ("ltfgrs_pa", "LTFGRS PA", GREY, 3.4),
+        ("ltpred_pa", "LTpred PA", BLUE, 2.4),
+        ("ltfhplus", "LTFHPlus Gibbs", GREY, 1),
+        ("ltpred_gibbs", "LTpred Gibbs", BLUE, 0),
+    ]
+    category_axis(a, [y for _, _, _, y in arms], [label for _, label, _, _ in arms])
+    for key, _, color, y in arms:
+        ms = np.array([float(r[f"ms_per_fam_{key}"]) for r in one])
+        a.hlines(y, ms.min(), ms.max(), color=color, lw=1.2)
+        a.plot(ms.mean(), y, "o", ms=4.5, color=color, mec="white", mew=0.4)
+        a.annotate(f"{ms.mean():.3g}", (ms.max(), y), xytext=(5, 0),
+                   textcoords="offset points", va="center", fontsize=7.5)
     a.set_xscale("log")
-    a.set_xlim(1e-3, 400)
-    a.set_xlabel("milliseconds per family (log scale)")
-    a.tick_params(axis="y", length=0)
-    a.spines["left"].set_visible(False)
-    a.text(0.98, 0.02, "dark: 4 Numba threads\nlight: 1 thread\nR packages: 1 worker",
-           transform=a.transAxes, ha="right", va="bottom", fontsize=6.5, color="#555555")
-    panel_label(a, "a")
-    a.set_title("Same 200 families, same bounds", loc="left")
+    a.set(xlim=(0.003, 150), ylim=(-0.5, 3.9), xlabel="Milliseconds per family (log scale)")
+    a.xaxis.set_major_locator(FixedLocator([0.01, 0.1, 1, 10, 100]))
+    a.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
+    a.xaxis.set_minor_locator(FixedLocator([]))
+    a.set_title("a   Same bounds, one thread", loc="left")
 
-    fold_pa = mean_se(float(r["seconds_ltfgrs_pa"]) / float(r["seconds_ltpred_pa"]) for r in one)
-    fold_g1 = mean_se(float(r["seconds_ltfhplus"]) / float(r["seconds_ltpred_gibbs"]) for r in one)
-    fold_g4 = mean_se(float(r["seconds_ltfhplus"]) / float(r["seconds_ltpred_gibbs"]) for r in four)
-    num["foldpaone"] = fmt_int(fold_pa[0])
-    num["lockgibbs"] = f"{min(float(r['corr_gibbs_ltfhplus']) for r in four):.4f}"
-    num["lockpa"] = f"{min(float(r['corr_pa_ltfgrs']) for r in four):.4f}"
-    num["lockparmse"] = f"{max(float(r['rmse_pa_ltfgrs']) for r in four):.5f}"
-    pc = rows("bench_personalised_compare.csv")
-    num["lockpersgibbs"] = f"{min(float(r['corr_with_truth']) for r in pc if r['estimator'] == 'lock_gibbs_ltfhplus'):.4f}"
-    mant, ex = f"{max(float(r['rmse']) for r in pc if r['estimator'] == 'lock_pa_mixture_ltfgrs'):.0e}".split("e")
-    num["lockmixrmse"] = f"{mant}\\times10^{{{int(ex)}}}"
-    num["foldgibbsone"] = f"{fold_g1[0]:.2f}"
-    num["foldgibbsfour"] = f"{fold_g4[0]:.1f}"
+    for name in ("pa", "gibbs"):
+        r_key = "ltfgrs_pa" if name == "pa" else "ltfhplus"
+        fold = np.array([float(r[f"seconds_{r_key}"]) / float(r[f"seconds_ltpred_{name}"])
+                         for r in one])
+        num[f"fold{name}"] = fmt_int(fold.mean()) if name == "pa" else f"{fold.mean():.2f}"
+    num["lockpa"] = f"{np.mean([float(r['rmse_pa_ltfgrs']) for r in one]):.5f}"
+    num["lockgibbs"] = f"{np.mean([float(r['rmse_gibbs_ltfhplus']) for r in one]):.4f}"
+    num["lockreps"] = fmt_int(len(one))
+    num["lockfamilies"] = fmt_int(float(one[0]["n_fam"]))
 
-    pop = [r for r in rows("bench_population_scale.csv") if r["arm"] == "register"]
-    n = np.array([float(r["n"]) for r in pop])
-    s = np.array([float(r["seconds"]) for r in pop])
-    rate = n.sum() / s.sum()
-    xx = np.linspace(0, 360_000, 50)
-    b.plot(xx / 1e3, xx / rate, color=INK, lw=1, ls=(0, (3, 2)))
-    b.plot(n / 1e3, s, "o", ms=4.5, color=INK, mec="white", mew=0.8)
-    b.annotate(f"{fmt_int(rate).replace('{,}', ',')} probands/s\n(two generations,\nup to 2nd degree)",
-               xy=(200, s[-1]), xytext=(150, 6), fontsize=6.5, color=TEXT,
-               arrowprops=dict(arrowstyle="-", color="#777777", lw=0.5))
-    demo = json.loads((EVID / "overview_demo.json").read_text())
-    g = demo["stages"]["gwas_scores"]
-    b.plot(g["probands"] / 1e3, g["seconds"], "D", ms=4, color=SERIES[1], mec="white", mew=0.8)
-    b.annotate("worked example, Section 4\n(three generations,\nup to 3rd degree)",
-               xy=(g["probands"] / 1e3, g["seconds"]), xytext=(12, 40), fontsize=6.5,
-               arrowprops=dict(arrowstyle="-", color="#777777", lw=0.5))
-    b.set_xlim(0, 360)
-    b.set_ylim(0, 55)
-    b.set_xlabel("probands scored (thousands)")
-    b.set_ylabel("wall time (s)")
-    panel_label(b, "b")
-    b.set_title("Register scoring, one machine", loc="left")
-    num["popratephr"] = fmt_int(rate)
-    num["popsecs"] = f"{s[-1]:.0f}"
-    num["popn"] = fmt_int(n[-1])
+    pop = sorted((r for r in rows("bench_population_scale.csv") if r["arm"] == "register"),
+                 key=lambda r: int(r["n"]))
+    x = [int(r["n"]) / 1000 for r in pop]
+    y = [float(r["seconds"]) for r in pop]
+    gwas = demo["stages"]["gwas_scores"]
+    b.plot(x, y, "o-", ms=4.5, lw=1.1, color=BLUE, label="Two generations")
+    b.plot(gwas["probands"] / 1000, gwas["seconds"], "D", ms=4.5, color=ORANGE,
+           label="Three generations")
+    b.set(xlim=(0, 215), ylim=(0, None), xlabel="Probands scored (thousands)", ylabel="Wall time (s)")
+    b.xaxis.set_major_locator(MultipleLocator(50))
+    b.grid(axis="y", color=GRID, linewidth=0.6)
+    b.legend(loc="lower right")
+    b.set_title("b   Scoring from register records", loc="left")
+    num["popn"] = fmt_int(int(pop[-1]["n"]))
+    num["poppeople"] = fmt_int(int(pop[-1]["population"]))
+    num["popsecs"] = f"{y[-1]:.1f}"
     num["poprss"] = fmt_int(float(pop[-1]["peak_rss_mib"]))
     save(fig, "overview_speed.pdf")
 
 
-# ---------------------------------------------------------------- agreement
-def fig_agreement(num):
-    demo = json.loads((EVID / "overview_demo.json").read_text())
+def fig_agreement(num, demo):
     sc, eng = demo["scatter"], demo["engines"]
     acc = rows("bench_accuracy.csv")
-    fig, (a, b) = plt.subplots(1, 2, figsize=(6.2, 2.45))
-    fig.subplots_adjust(left=0.09, right=0.985, bottom=0.18, top=0.86, wspace=0.38)
-    pa, gb = np.array(sc["pa"]), np.array(sc["gibbs"])
-    lim = (min(pa.min(), gb.min()) - 0.05, max(pa.max(), gb.max()) + 0.05)
-    a.plot(lim, lim, color=GREY_LIGHT, lw=0.8, zorder=0)
-    a.scatter(gb, pa, s=7, color=INK, alpha=0.55, linewidths=0)
-    a.set_xlim(lim)
-    a.set_ylim(lim)
-    a.set_xlabel("Gibbs sampler score")
-    a.set_ylabel("Pearson-Aitken score")
-    a.text(0.04, 0.96, f"corr = {eng['corr_pa_gibbs']:.5f}\nRMSE = {eng['rmse_pa_gibbs']:.4f}\n"
-           f"{eng['families']:,} families",
-           transform=a.transAxes, va="top", fontsize=6.5)
-    a.set_aspect("equal", adjustable="box")
-    panel_label(a, "a")
-    a.set_title("Two engines, one answer", loc="left")
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.55, 1.9), layout="constrained")
+    quad = np.array(sc["quadrature"])
+    for key, label, color in [("gibbs", "Gibbs", GREY), ("pa", "PA", BLUE)]:
+        a.scatter(quad, 1e3 * (np.array(sc[key]) - quad), s=5, alpha=0.35,
+                  color=color, linewidths=0, label=label)
+    a.axhline(0, color=GRID, lw=0.8, zorder=0)
+    a.set(xlabel="Quadrature score", ylabel=r"Score difference ($\times 10^{-3}$)")
+    a.legend(loc="upper left", markerscale=2.1, ncol=2, handletextpad=0.15, columnspacing=0.7)
+    a.set_title("a   Error relative to quadrature", loc="left")
 
-    structs = ["parents", "parents+sibs", "extended"]
-    names = {"parents": "parents", "parents+sibs": "parents\n+ 2 siblings", "extended": "extended"}
-    present = [s for s in structs if any(r["structure"] == s for r in acc)]
-    if len(present) != 3:
-        present = sorted({r["structure"] for r in acc})
-    for i, s in enumerate(present):
-        v = np.array([float(r["gibbs_pa_corr"]) for r in acc if r["structure"] == s])
-        jitter = (np.arange(v.size) - (v.size - 1) / 2) * 0.05
-        b.scatter(i + jitter, v, s=14, color=INK, linewidths=0.6, edgecolors="white")
-    b.set_xticks(range(len(present)))
-    b.set_xticklabels([names.get(s, s) for s in present])
-    b.set_ylim(0.9990, 1.0001)
-    b.set_yticks([0.999, 0.9994, 0.9998, 1.0])
-    b.set_ylabel("corr(PA, Gibbs)")
-    b.set_xlim(-0.6, len(present) - 0.4)
-    b.axhline(1.0, color=GREY_LIGHT, lw=0.8, zorder=0)
-    panel_label(b, "b")
-    b.set_title("27 cells: $h^2$ 0.2/0.5/0.8, $K$ 0.01/0.05/0.2", loc="left")
-    allc = [float(r["gibbs_pa_corr"]) for r in acc]
-    num["accmin"] = f"{min(allc):.4f}"
-    num["enginecorr"] = f"{eng['corr_pa_gibbs']:.5f}"
-    num["enginermse"] = f"{eng['rmse_pa_gibbs']:.4f}"
-    num["engineparmseqd"] = f"{eng['rmse_pa_quadrature']:.4f}"
-    num["enginegbrmseqd"] = f"{eng['rmse_gibbs_quadrature']:.4f}"
-    num["enginegibbss"] = f"{eng['gibbs_seconds']:.1f}"
-    num["enginepams"] = f"{1e3 * eng['pa_seconds']:.0f}"
-    num["engineqdms"] = f"{1e3 * eng['quadrature_seconds']:.0f}"
+    structs = [("parents", "Parents"), ("parents+sibs", "Parents + 2 siblings"),
+               ("extended", "Extended")]
+    y = np.arange(len(structs))[::-1]
+    category_axis(b, y, [label for _, label in structs])
+    for yy, (key, _) in zip(y, structs):
+        r = np.array([float(row["gibbs_pa_corr"]) for row in acc if row["structure"] == key])
+        jitter = np.linspace(-0.15, 0.15, len(r))
+        b.scatter(1e4 * (1 - r), yy + jitter, s=12, color=BLUE, alpha=0.7, linewidths=0)
+    b.set(xlim=(0, 5.2), ylim=(-0.55, 2.55), xlabel=r"Distance from perfect correlation ($10^{-4}$)")
+    b.set_title("b   PA vs. Gibbs across 27 settings", loc="left")
+    num["accmin"] = f"{min(float(r['gibbs_pa_corr']) for r in acc):.5f}"
     num["enginefam"] = fmt_int(eng["families"])
+    num["engineparmse"] = f"{eng['rmse_pa_quadrature']:.4f}"
+    num["enginegbrmse"] = f"{eng['rmse_gibbs_quadrature']:.4f}"
+    num["enginepasamplemax"] = f"{np.max(np.abs(np.array(sc['pa']) - quad)):.3f}"
     save(fig, "overview_agreement.pdf")
 
 
-# ---------------------------------------------------------------- power
+def paired_interval(num, name, mean, half_width, digits=3):
+    num[name] = f"{float(mean):.{digits}f}"
+    num[f"{name}low"] = f"{float(mean) - float(half_width):.{digits}f}"
+    num[f"{name}high"] = f"{float(mean) + float(half_width):.{digits}f}"
+
+
 def fig_power(num):
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.2, 2.35),
-                                  gridspec_kw={"width_ratios": [1.1, 1, 1.05]})
-    fig.subplots_adjust(left=0.14, right=0.985, bottom=0.2, top=0.85, wspace=0.6)
-
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.55, 2.15), layout="constrained")
     pers = [r for r in rows("bench_ltfhpp_personalization.csv")
-            if r["row_type"] == "replicate" and r["scenario"] == "integrated_age_sex_cohort"]
-    arms = [("case/control", "case/control"), ("ADuLT (no family history)", "ADuLT"),
-            ("LT-FH (single K)", "LT-FH"), ("LT-FH++ (full CIP)", "LT-FH++")]
-    y = np.arange(len(arms))[::-1]
-    for i, (key, lab) in enumerate(arms):
-        m, se = mean_se(r["effN_vs_cc_adjusted"] for r in pers if r["phenotype"] == key)
-        col = GREY if key == "case/control" else INK
-        a.barh(y[i], m - 0.9, 0.62, left=0.9, color=col)
-        if se:
-            a.errorbar(m, y[i], xerr=1.96 * se, color=TEXT, lw=0.7, capsize=1.5)
-        a.text(m + 1.96 * se + 0.008, y[i], f"{m:.3f}", va="center", fontsize=6.5)
-        num["ncp" + lab.replace("/", "").replace("-", "").replace("+", "p").lower()] = f"{m:.3f}"
-    a.set_yticks(y)
-    a.set_yticklabels([lab for _, lab in arms])
-    a.set_xlim(0.9, 1.3)
-    a.set_xticks([0.9, 1.0, 1.1, 1.2, 1.3])
-    a.set_xlabel("GWAS noncentrality vs case/control")
-    a.tick_params(axis="y", length=0)
-    a.spines["left"].set_visible(False)
-    panel_label(a, "a")
-    a.set_title("GWAS power", loc="left")
+            if r["scenario"] == "integrated_age_sex_cohort"]
+    pgs = rows("bench_pgs_comparison.csv")
+    panels = [
+        (a, pers, "phenotype", "effN_vs_cc_adjusted", [
+            ("case/control", "Case/control"), ("ADuLT (no family history)", "ADuLT"),
+            ("LT-FH (single K)", "LT-FH"), ("LT-FH++ (full CIP)", "LT-FH++")]),
+        (b, pgs, "arm", "r2_g", [
+            ("case/control", "Case/control"), ("LT-FH (PA)", "LT-FH"),
+            ("PGS", "PGS"), ("PGS + LT-FH joint", "PGS + LT-FH")]),
+    ]
+    for ax, data, column, metric, arms in panels:
+        positions = np.arange(len(arms))[::-1]
+        category_axis(ax, positions, [label for _, label in arms])
+        for (key, _), y, color in zip(arms, positions, [GREY, MUTED_BLUE, BLUE, ORANGE]):
+            v = np.array([float(r[metric]) for r in data if r["row_type"] == "replicate" and r[column] == key])
+            hw = t.ppf(0.975, v.size - 1) * v.std(ddof=1) / np.sqrt(v.size)
+            ax.errorbar(v.mean(), y, xerr=hw, fmt="o", ms=5, lw=1, capsize=2, color=color)
+        ax.set_ylim(-0.5, 3.5)
+    a.axvline(1, color=GREY, ls="--", lw=0.7, zorder=0)
+    a.set(xlim=(0.975, 1.23), xlabel="Causal-SNP NCP ratio vs. case/control")
+    a.set_title("a   Association signal", loc="left")
+    b.set(xlim=(0.06, 0.39), xlabel=r"$R^2$ with true genetic liability")
+    b.set_title("b   Information beyond a PGS", loc="left")
 
-    conf = rows("bench_confounding.csv")
-    R = [float(r["trend_R"]) for r in conf]
-    series = [("lgc_strat_single_K", "one threshold", SERIES[1], "s"),
-              ("lgc_strat_casecontrol", "case/control", GREY, "^"),
-              ("lgc_strat_cohort", "cohort thresholds", SERIES[0], "o")]
-    for key, lab, col, mk in series:
-        m = [float(r[key]) for r in conf]
-        se = [float(r["se_" + key]) for r in conf]
-        b.errorbar(R, m, yerr=1.96 * np.array(se), color=col, marker=mk, ms=3.5, lw=1,
-                   capsize=1.5, mec="white", mew=0.5)
-        b.text(R[-1] + 0.3, m[-1] + (0.9 if key == "lgc_strat_cohort" else 0), lab, va="center", fontsize=6.5)
-    b.axhline(1, color=GREY_LIGHT, lw=0.8, zorder=0)
-    b.set_xlim(0.8, 5.9)
-    b.set_xticks([1, 2, 3, 4])
-    b.set_ylim(0, 18)
-    b.set_xlabel("prevalence ratio across 30 birth years")
-    b.set_ylabel(r"$\lambda_{GC}$, cohort-linked SNPs")
-    panel_label(b, "b")
-    b.set_title("Confounding by birth cohort", loc="left")
-    num["lgcsingle"] = f"{float(conf[-1]['lgc_strat_single_K']):.1f}"
-    num["lgccohort"] = f"{float(conf[-1]['lgc_strat_cohort']):.2f}"
-    num["lgccc"] = f"{float(conf[-1]['lgc_strat_casecontrol']):.1f}"
+    adult = "ADuLT (no family history)"
+    full = "LT-FH++ (full CIP)"
+    for arm, name in [(adult, "ncpadult"), (full, "ncpfull")]:
+        value = [float(r["effN_vs_cc_adjusted"]) for r in pers if r["phenotype"] == arm]
+        num[name] = f"{np.mean(value):.3f}"
+    added = next(r for r in pers if r["contrast_left"] == adult and r["contrast_right"] == full)
+    paired_interval(num, "ncpadded", added["delta_effN_vs_cc_adjusted"], added["delta_effN_vs_cc_adjusted_ci95"])
+    pgs_only = [float(r["r2_g"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "PGS"]
+    joint = [float(r["r2_g"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "PGS + LT-FH joint"]
+    num["rspgs"] = f"{np.mean(pgs_only):.3f}"
+    num["rsjoint"] = f"{np.mean(joint):.3f}"
+    added = next(r for r in pgs if r["comparison"] == "PGS + LT-FH joint - PGS" and r["metric"] == "r2_g")
+    paired_interval(num, "rsadded", added["delta_mean"], added["delta_ci95"])
 
-    pgs = [r for r in rows("bench_pgs_comparison.csv") if r["row_type"] == "replicate"]
-    arms = [("case/control", "case/\ncontrol", GREY), ("LT-FH (PA)", "LT-FH", INK),
-            ("PGS", "PGS", INK_LIGHT), ("PGS + LT-FH joint", "both", SERIES[1])]
-    for i, (key, lab, col) in enumerate(arms):
-        m, se = mean_se(r["r2_g"] for r in pgs if r["arm"] == key)
-        c.bar(i, m, 0.66, color=col)
-        c.errorbar(i, m, yerr=1.96 * se, color=TEXT, lw=0.7, capsize=1.5)
-        c.text(i, m + 0.03, f"{m:.2f}", ha="center", fontsize=6.5)
-        num["rsq" + {"case/control": "cc", "LT-FH (PA)": "fh", "PGS": "pgs",
-                     "PGS + LT-FH joint": "joint"}[key]] = f"{m:.3f}"
-    c.set_xticks(range(len(arms)))
-    c.set_xticklabels([lab for _, lab, _ in arms], fontsize=6.5)
-    c.tick_params(axis="x", length=0)
-    c.set_ylim(0, 0.42)
-    c.set_ylabel(r"$R^2$ with true genetic liability")
-    panel_label(c, "c")
-    c.set_title("Adds to a PGS", loc="left")
+    trend = max(rows("bench_confounding.csv"), key=lambda r: float(r["trend_R"]))
+    for key, name in [("single_K", "lgcsingle"), ("cohort", "lgccohort")]:
+        num[name] = f"{float(trend[f'lgc_strat_{key}']):.2f}"
+        num[f"{name}se"] = f"{float(trend[f'se_lgc_strat_{key}']):.2f}"
     save(fig, "overview_power.pdf")
 
 
-# ---------------------------------------------------------------- demo
-def fig_demo(num):
-    demo = json.loads((EVID / "overview_demo.json").read_text())
+def fig_demo(num, demo):
     sc, stg = demo["scatter"], demo["stages"]
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.2, 2.25))
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.2, top=0.85, wspace=0.42)
+    cip, gwas, prediction, fit = (stg[key] for key in ("cip", "gwas_scores", "prediction_scores", "fit_h2"))
+    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.55, 2.45), layout="constrained")
 
-    a.plot(sc["cip_age"], np.array(sc["cip_true"]) * 100, color=GREY_LIGHT, lw=3, label="generating")
-    a.plot(sc["cip_age"], np.array(sc["cip_est"]) * 100, color=INK, lw=1, label="estimated")
-    a.set_xlabel("age (years)")
-    a.set_ylabel("cumulative incidence (%)")
-    a.set_xlim(0, 70)
-    a.set_ylim(0, 9)
-    a.legend(loc="upper left", handlelength=1.4)
-    panel_label(a, "a")
-    a.set_title("Incidence from the register", loc="left")
+    a.plot(sc["cip_age"], 100 * np.array(sc["cip_true"]), color=GREY, lw=1.1,
+           linestyle="--", label="Generating curve")
+    a.plot(sc["cip_age"], 100 * np.array(sc["cip_est"]), color=BLUE, lw=1.2, label="Historical estimate")
+    a.set(xlim=(0, 70), ylim=(0, 9.2), xlabel="Age (years)", ylabel="Cumulative incidence (%)")
+    a.xaxis.set_major_locator(MultipleLocator(20))
+    a.legend(loc="upper left", handlelength=1.3, labelspacing=0.4)
+    a.set_title("a   Estimate incidence", loc="left")
 
-    t, s, case = np.array(sc["truth"]), np.array(sc["score"]), np.array(sc["case"]) == 1
-    b.scatter(t[~case], s[~case], s=5, color=GREY, alpha=0.45, linewidths=0, label="not diagnosed")
-    b.scatter(t[case], s[case], s=7, color=INK, alpha=0.8, linewidths=0, label="diagnosed")
-    b.set_xlabel("true genetic liability")
-    b.set_ylabel("ltpred score (GWAS use)")
-    b.legend(loc="upper left", handletextpad=0.1, markerscale=1.8)
-    b.text(0.97, 0.04, f"corr = {stg['gwas_scores']['corr_truth']:.2f}", transform=b.transAxes,
-           ha="right", fontsize=6.5)
-    panel_label(b, "b")
-    b.set_title("Score tracks the truth", loc="left")
+    truth, score, case = np.array(sc["truth"]), np.array(sc["score"]), np.array(sc["case"], dtype=bool)
+    bounds = [score.min(), score.max()]
+    b.plot(bounds, bounds, color=GREY, lw=0.7, ls="--", zorder=0)
+    b.scatter(score[~case], truth[~case], s=3.5, color=GREY, alpha=0.35, linewidths=0, label="Undiagnosed")
+    b.scatter(score[case], truth[case], s=6, color=BLUE, alpha=0.65, linewidths=0, label="Diagnosed")
+    b.set(xlabel="LTpred score", ylabel="True genetic liability")
+    b.legend(loc="lower right", markerscale=1.6, handletextpad=0.15, labelspacing=0.4)
+    b.set_title("b   Construct a phenotype", loc="left")
 
-    rates = np.array(stg["prediction_scores"]["future_rate_by_decile"]) * 100
-    c.bar(np.arange(1, 11), rates, 0.74, color=[INK if i == 9 else INK_LIGHT for i in range(10)])
-    c.axhline(100 * stg["prediction_scores"]["future_cases"] / stg["prediction_scores"]["probands"],
-              color=GREY, lw=0.8, ls=(0, (3, 2)))
-    c.set_xticks([1, 5, 10])
-    c.yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(5))
-    c.text(0.6, 100 * stg["prediction_scores"]["future_cases"] / stg["prediction_scores"]["probands"] + 0.4,
-           "all", fontsize=6.5, color="#555555")
-    c.set_xlabel("decile of score at age 40")
-    c.set_ylabel("diagnosed age 40-70 (%)")
-    panel_label(c, "c")
-    c.set_title("Predicts later diagnosis", loc="left")
+    people = np.array(prediction["decile_people"])
+    cases = np.array(prediction["decile_cases"])
+    rates = np.divide(100 * cases, people, where=people > 0, out=np.full(len(people), np.nan))
+    c.bar(np.arange(1, 11), rates, 0.72, color=[MUTED_BLUE] * 9 + [BLUE], zorder=2)
+    overall = 100 * cases.sum() / people.sum()
+    c.axhline(overall, color=GREY, lw=1, ls="--")
+    c.annotate("Overall", xy=(1, overall), xytext=(0, 3), textcoords="offset points", fontsize=7.5)
+    c.set(xticks=[1, 5, 10], xlabel="Score decile at age 40", ylabel="Diagnosed by age 70 (%)")
+    c.yaxis.set_major_locator(MultipleLocator(5))
+    c.set_title("c   Rank future incidence", loc="left")
     save(fig, "overview_demo.pdf")
 
-    p = stg["prediction_scores"]
+    p = demo["provenance"]
     num.update({
         "demopeople": fmt_int(demo["register"]["people"]), "democases": fmt_int(demo["register"]["cases"]),
-        "democipmaxerr": f"{100 * stg['cip']['max_abs_error_to_70']:.2f}",
-        "demogwassecs": f"{stg['gwas_scores']['seconds']:.0f}",
-        "demogwasrate": fmt_int(stg["gwas_scores"]["per_second"]),
-        "demorel": f"{stg['gwas_scores']['median_relatives']:.0f}",
-        "demogwascorr": f"{stg['gwas_scores']['corr_truth']:.2f}",
-        "democasecorr": f"{stg['gwas_scores']['corr_case_status_truth']:.2f}",
-        "demoslope": f"{stg['gwas_scores']['slope_truth_on_score']:.2f}",
-        "demopredn": fmt_int(p["probands"]), "demopredsecs": f"{p['seconds']:.0f}",
-        "demopredcorr": f"{p['corr_truth']:.2f}", "demoauc": f"{p['auc_future']:.2f}",
-        "demotop": f"{100 * p['future_rate_top_decile']:.1f}",
-        "demobottom": f"{100 * p['future_rate_by_decile'][0]:.1f}",
-        "demofuture": fmt_int(p["future_cases"]),
-        "demofitn": fmt_int(stg["fit_h2"]["families"]), "demofith": f"{stg['fit_h2']['h2_est']:.2f}",
-        "demofitsecs": f"{stg['fit_h2']['seconds']:.1f}",
-        "demototal": f"{demo['provenance']['total_seconds']:.0f}",
-        "demorss": fmt_int(demo["provenance"]["peak_rss_mib"]),
-        "demoload": f"{demo['provenance']['load_avg_1min']:.1f}",
-        "democommit": demo["provenance"]["git_commit"],
-        "demoimport": f"{demo['provenance']['import_seconds']:.2f}",
-        "demosoft": (f"Python {demo['provenance']['python']}, NumPy {demo['provenance']['numpy']}, "
-                     f"SciPy {demo['provenance']['scipy']}, Numba {demo['provenance']['numba']}"),
-    })
-
-
-def install_numbers(num):
-    ins = json.loads((EVID / "overview_install.json").read_text())
-    num.update({
-        "instcore": f"{ins['core']['seconds']:.0f}", "instfast": f"{ins['fast']['seconds']:.0f}",
-        "instpkgmib": f"{ins['core']['ltpred_mib']:.1f}",
-        "instenvmib": f"{ins['core']['site_packages_mib']:.0f}",
-        "insttests": ins["tests"]["summary"].split(" in ")[0].replace(",", ";"),
-        "insttestsecs": f"{ins['tests']['seconds']:.0f}",
-        "instpython": ins["python"], "instcommit": ins["git_commit"],
+        "demoref": fmt_int(cip["reference_people"]), "demociperr": f"{100 * cip['max_abs_error_to_70']:.2f}",
+        "demogwassecs": f"{gwas['seconds']:.1f}", "demorel": fmt_int(gwas["median_relatives"]),
+        "demogwascorr": f"{gwas['corr_truth']:.2f}", "democasecorr": f"{gwas['corr_case_status_truth']:.2f}",
+        "demoslope": f"{gwas['slope_truth_on_score']:.3f}", "demopredn": fmt_int(prediction["probands"]),
+        "demoauc": f"{prediction['auc_future']:.2f}", "demotop": f"{rates[-1]:.1f}",
+        "demobottom": f"{rates[0]:.1f}", "demofitn": fmt_int(fit["families"]), "demofith": f"{fit['h2_est']:.2f}",
+        "democommit": p["git_commit"][:7], "demorun": p["run_id"], "demoseed": str(p["seed"]),
+        "demoload": f"{p['load_avg_1min']:.1f}",
+        "demosoft": (f"Python {p['python']}, NumPy {p['numpy']}, SciPy {p['scipy']}, "
+                     f"Numba {p['numba']} and phensim {p['phensim']}"),
     })
 
 
 def main():
     num = {}
-    fig_speed(num)
-    fig_agreement(num)
+    demo = json.loads((EVID / "overview_demo.json").read_text())
+    install = json.loads((EVID / "overview_install.json").read_text())
+    fig_demo(num, demo)
+    fig_speed(num, demo)
+    fig_agreement(num, demo)
     fig_power(num)
-    fig_demo(num)
-    install_numbers(num)
+    num.update({"instcore": f"{install['core']['seconds']:.1f}",
+                "instfast": f"{install['fast']['seconds']:.1f}",
+                "instsize": f"{install['core']['ltpred_mib']:.2f}",
+                "instpython": install["python"], "instcommit": install["git_commit"]})
     TAB.mkdir(exist_ok=True)
-    lines = ["% generated by report/overview_figures.py; do not edit"]
+    lines = ["% Generated by report/overview_figures.py."]
     lines += [f"\\newcommand{{\\N{k}}}{{{v}}}" for k, v in sorted(num.items())]
     (TAB / "overview_numbers.tex").write_text("\n".join(lines) + "\n")
-    print(f"{len(num)} macros, 4 figures")
 
 
 if __name__ == "__main__":

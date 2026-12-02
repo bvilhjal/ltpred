@@ -4,13 +4,15 @@
 # [fast,test] with no pip cache), runs the fast test leg from the clean
 # install, and writes report/evidence/overview_install.json.
 #
-#   sh report/overview_install.sh /path/to/python3 [workdir]
+#   sh report/overview_install.sh /path/to/python3 [scratch-parent]
 set -eu
-PY=${1:?usage: overview_install.sh PYTHON [WORKDIR]}
+PY=${1:?usage: overview_install.sh PYTHON [SCRATCH_PARENT]}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-WORK=${2:-$(mktemp -d)}
+SCRATCH_PARENT=$(cd "${2:-${TMPDIR:-/tmp}}" && pwd -P)
+WORK=$(mktemp -d "$SCRATCH_PARENT/ltpred-install.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 1' HUP INT TERM
 OUT="$REPO/report/evidence/overview_install.json"
-rm -rf "$WORK/src" "$WORK/venv-core" "$WORK/venv-fast"
 mkdir -p "$WORK/src" "$REPO/report/evidence"
 COMMIT=$(git -C "$REPO" rev-parse --short HEAD)
 git -C "$REPO" archive HEAD | tar -x -C "$WORK/src"
@@ -18,14 +20,20 @@ git -C "$REPO" archive HEAD | tar -x -C "$WORK/src"
 secs() { "$PY" -c 'import time; print(time.time())'; }
 
 "$PY" -m venv "$WORK/venv-core"
-t0=$(secs); "$WORK/venv-core/bin/python" -m pip install -q "$WORK/src" 2>/dev/null; t1=$(secs)
+t0=$(secs); "$WORK/venv-core/bin/python" -m pip install -q "$WORK/src"; t1=$(secs)
 "$PY" -m venv "$WORK/venv-fast"
-t2=$(secs); "$WORK/venv-fast/bin/python" -m pip install -q --no-cache-dir "$WORK/src[fast,test]" 2>/dev/null; t3=$(secs)
+t2=$(secs); "$WORK/venv-fast/bin/python" -m pip install -q --no-cache-dir "$WORK/src[fast,test]"; t3=$(secs)
+
+# Exercise the installed distribution without adding the source to sys.path.
+"$WORK/venv-core/bin/python" -I -c 'import ltpred; print(ltpred.__version__)'
 
 cd "$WORK/src"
 t4=$(secs)
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  "$WORK/venv-fast/bin/python" -m pytest -q -m "not slow" tests -p no:cacheprovider > "$WORK/pytest.txt" 2>&1 || true
+if ! OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  "$WORK/venv-fast/bin/python" -m pytest -q -m "not slow" tests -p no:cacheprovider > "$WORK/pytest.txt" 2>&1; then
+  cat "$WORK/pytest.txt" >&2
+  exit 1
+fi
 t5=$(secs)
 SUMMARY=$(tail -1 "$WORK/pytest.txt")
 
@@ -36,7 +44,7 @@ t0, t1, t2, t3, t4, t5 = map(float, (t0, t1, t2, t3, t4, t5))
 
 def pkgs(env):
     txt = subprocess.run([f"{work}/{env}/bin/python", "-m", "pip", "list", "--format=json"],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, check=True).stdout
     return {p["name"]: p["version"] for p in json.loads(txt) if p["name"] != "pip"}
 
 def size_mib(path):
