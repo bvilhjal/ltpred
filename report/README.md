@@ -27,11 +27,15 @@ distribution.
 
 ## Overview report
 
-[From family records to genetic liability](ltpred_overview.pdf) (revision 2)
-introduces the liability score, the register workflow, and the timing and
-association evidence. The [LaTeX source](ltpred_overview.tex) uses figures
-and numbers generated from the saved evidence. Rebuild from the repository
-root with NumPy, SciPy, Matplotlib and Tectonic installed.
+[From family records to genetic liability](ltpred_overview.pdf) (revision 3)
+introduces the liability-threshold model, the scoring and fitting contracts,
+the worked three-generation register analysis, computational scaling and
+engine agreement, association and cohort-confounding evidence, calibration and
+onset-encoding sensitivity, and variance-component fitting under population and
+ascertained sampling. The [LaTeX source](ltpred_overview.tex) uses seven
+deterministic figures and generated macros (`tables/overview_numbers.tex`) from
+the saved evidence. Rebuild from the repository root with NumPy, SciPy,
+Matplotlib and Tectonic installed.
 
 ```bash
 python report/overview_figures.py
