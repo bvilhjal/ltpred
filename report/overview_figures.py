@@ -621,9 +621,13 @@ def fig_power(num):
     pgs_only = [float(r["r2_g"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "PGS"]
     ltfh_only = [float(r["r2_g"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "LT-FH (PA)"]
     joint = [float(r["r2_g"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "PGS + LT-FH joint"]
+    corr_obs = [float(r["corr_pgs_fh"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "PGS + LT-FH joint"]
+    corr_th = [float(r["theory_corr_pgs_fh"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == "PGS + LT-FH joint"]
     num["rspgs"] = f"{np.mean(pgs_only):.3f}"
     num["rsltfh"] = f"{np.mean(ltfh_only):.3f}"
     num["rsjoint"] = f"{np.mean(joint):.3f}"
+    num["pgsfhcorr"] = f"{np.mean(corr_obs):.3f}"
+    num["pgsfhtheory"] = f"{np.mean(corr_th):.3f}"
     added = next(r for r in pgs if r["comparison"] == "PGS + LT-FH joint - PGS" and r["metric"] == "r2_g")
     paired_interval(num, "rsadded", added["delta_mean"], added["delta_ci95"])
 
