@@ -36,8 +36,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
         include:
+          # Ubuntu 26.04 does not provide a Python 3.9 build for setup-python.
+          - os: ubuntu-24.04
+            python-version: "3.9"
           - os: macos-latest
             python-version: "3.12"
           - os: ubuntu-latest
@@ -150,7 +153,7 @@ jobs:
     # newest NumPy/SciPy. numba>=0.59 needs numpy>=1.22, so this job runs the
     # pure-Python fallback -- use the same kernel-file selection as
     # test-no-numba, because the full sampling suite takes hours without the JIT.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
