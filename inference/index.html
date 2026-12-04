@@ -1123,9 +1123,11 @@ schedules requires separate Monte Carlo checks. See the
 for measured recovery and cost.</p>
 <h2 id="fitting-heritability-from-the-family-data">Fitting heritability from the family data<a class="headerlink" href="#fitting-heritability-from-the-family-data" title="Permanent link">&para;</a></h2>
 <p><code>fit_heritability</code> alternates Gibbs augmentation of latent liabilities with a
-damped Haseman–Elston update. This is a <strong>stochastic-approximation fixed
-point</strong>, not posterior sampling: the trace is not a posterior chain and its
-mean is not a posterior mean.</p>
+damped Haseman–Elston update. We regress liability cross-products on the
+pair's relationship coefficients.
+<a href="https://doi.org/10.1007/BF01066731">Haseman and Elston (1972)</a>,
+<a href="https://pubmed.ncbi.nlm.nih.gov/10861893/">Elston et al. (2000)</a>.</p>
+<p>The post-burn-in trace estimates a stochastic-approximation fixed point.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_heritability</span>
 <span class="n">fit</span> <span class="o">=</span> <span class="n">fit_heritability</span><span class="p">(</span><span class="n">fitting_families</span><span class="p">,</span> <span class="n">sampling</span><span class="o">=</span><span class="s2">"population"</span><span class="p">)</span>
 <span class="n">fit</span><span class="o">.</span><span class="n">h2</span><span class="p">,</span> <span class="n">fit</span><span class="o">.</span><span class="n">h2_se</span>       <span class="c1"># estimate and within-fit MC diagnostic</span>
@@ -1158,8 +1160,12 @@ clusters and a valid sampling design; zero-probability strata, overlapping pedig
 boundary parameters need separate treatment. Increase <code>n_boot</code> until the SE
 and percentile endpoints are stable and report the value used.</p>
 <h2 id="deterministic-pairwise-fitting">Deterministic pairwise fitting<a class="headerlink" href="#deterministic-pairwise-fitting" title="Permanent link">&para;</a></h2>
-<p><code>fit_pairwise</code> estimates the same A/C/M fractions from binary relative-pair
-probabilities without sampling latent liabilities:</p>
+<p><code>fit_pairwise</code> estimates the same A/C/M fractions by maximising a composite
+likelihood of binary relative-pair probabilities. We compute those
+probabilities by integrating the bivariate normal density at the two
+thresholds with respect to the correlation.
+<a href="https://doi.org/10.1090/conm/080/999014">Lindsay (1988)</a>,
+<a href="https://doi.org/10.1093/biomet/41.3-4.351">Plackett (1954)</a>.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_pairwise</span>
 <span class="n">pw</span> <span class="o">=</span> <span class="n">fit_pairwise</span><span class="p">(</span><span class="n">fitting_families</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="p">(</span><span class="s2">"A"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">),</span> <span class="n">sampling</span><span class="o">=</span><span class="s2">"population"</span><span class="p">)</span>
 <span class="n">pw</span><span class="o">.</span><span class="n">components</span><span class="p">,</span> <span class="n">pw</span><span class="o">.</span><span class="n">residual</span>
@@ -1175,10 +1181,11 @@ Failed, infeasible or nonstationary optimization raises. IPW weights are
 normalised to mean one; the weighted marginal screen does not prove joint
 positivity or weight correctness.</p>
 <p>For an interior fit, <code>pw.covariance</code> follows <code>pw.component_order</code> and <code>pw.se</code>
-is its diagonal SD. The sandwich uses family-level score variation, so pairs
-sharing a member are not treated as independent. It is conditional on supplied
-thresholds and weights and is asymptotic, not a finite-sample calibration
-claim. At a component/residual boundary (within <code>max(1e-7, 10*tol)</code>),
+is its diagonal SD. The sandwich aggregates pair scores within each family
+before estimating score variation. This accounts for dependence among pairs
+within a family. The SE is asymptotic and conditional on supplied thresholds
+and weights. <a href="https://www3.stat.sinica.edu.tw/statistica/oldpdf/A21n11.pdf">Varin, Reid and Firth (2011)</a>.</p>
+<p>At a component/residual boundary (within <code>max(1e-7, 10*tol)</code>),
 <code>at_boundary</code> is true and covariance/SEs are <code>NaN</code>; <code>inference_status</code> also
 distinguishes insufficient clusters or information. Ordinary normal intervals
 and likelihood-ratio tests are then inappropriate. Bootstrap/profile inference
@@ -1210,9 +1217,11 @@ non-genetic covariance and differs from <code>env_cov</code> when C/M is present
 are model decompositions, not causal effects.</p>
 <p>Only jointly observed coordinates contribute. Missingness must preserve pair
 distributions; imputing a completely missing relative creates no identifying
-contrast. Family-cluster sandwich SEs and the correlation delta method are
-conditional on thresholds and weights. <code>parameter_order</code> indexes free
-covariance entries and <code>parameter_covariance</code> their joint uncertainty. A
+contrast. We propagate the family-cluster sandwich covariance to correlations
+by the delta method, conditional on thresholds and weights.
+<a href="https://doi.org/10.1080/00031305.1992.10475842">Oehlert (1992)</a>.</p>
+<p><code>parameter_order</code> indexes free covariance entries and
+<code>parameter_covariance</code> their joint uncertainty. A
 boundary in any component withholds all normal SEs; the tolerance is
 <code>max(1e-7, 10*sqrt(tol))</code>. Correlations at or below that variance are <code>NaN</code>.</p>
 <p><code>benchmarks/bench_pairwise_multi.py</code> covers both correlation signs and nulls,
@@ -1247,7 +1256,8 @@ bias from N = 1,000 to 10,000 and across initial values. See
 <a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md#29-ascertainment-what-the-fitters-do-on-selected-samples-bench_ascertainmentpy">RESULTS §29</a>.</p>
 <h3 id="when-you-can-correct-it-samplingipw">When you can correct it: <code>sampling="ipw"</code><a class="headerlink" href="#when-you-can-correct-it-samplingipw" title="Permanent link">&para;</a></h3>
 <p>For a known design with positive inclusion probability <code>π</code> in every stratum,
-pass <code>weights = 1 / π</code>:</p>
+pass <code>weights = 1 / π</code>.
+<a href="https://doi.org/10.1080/01621459.1952.10483446">Horvitz and Thompson (1952)</a>.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_heritability</span>
 

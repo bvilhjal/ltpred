@@ -1284,9 +1284,10 @@ prevalence, observation model or sampling design.</p>
 <h2 id="inference-engine-2-pearsonaitken">Inference engine 2: Pearson–Aitken<a class="headerlink" href="#inference-engine-2-pearsonaitken" title="Permanent link">&para;</a></h2>
 <p>PA processes truncated coordinates sequentially, updating the joint mean and
 covariance with each coordinate's truncated moments. This is a deterministic
-two-moment approximation; the result can depend on processing order. Exact pins
-are conditioned jointly and uninformative coordinates can be marginalised before
-the sequential updates.</p>
+two-moment approximation that depends on processing order when several
+intervals interact. Without a mixture, we condition exact pins jointly and
+marginalise uninformative coordinates before the sequential updates. See the
+<a href="../estimation/#fold-order">fold-order example</a>.</p>
 <p>PA is the single-trait default. The restricted <a href="../estimation/#nuclear-family-quadrature">nuclear-family quadrature</a>
 route provides deterministic numerical integration for additive, non-inbred
 nuclear families without shared-environment kernels or a mixture. Check its
@@ -1382,7 +1383,9 @@ Armijo line search. <strong>Q5.</strong> Integrate on a Gauss–Hermite grid cen
 mode: <span class="arithmatex">\(\mathbb E[\mu(z)]\)</span> and <span class="arithmatex">\(\mathbb E[V(z)]+\operatorname{Var}[\mu(z)]\)</span>. <strong>Q6.</strong>
 Double the nodes from 16 up to <code>quadrature_max_nodes</code> and accept when both of the
 last two changes are within <code>quadrature_atol</code>; otherwise raise. The reported
-error is a resolution change, not a certified bound.</p>
+error is a resolution change, not a certified bound.
+<a href="https://msp.org/pjm/1966/16-1/pjm-v16-n1-p01-p.pdf">Armijo (1966)</a>,
+<a href="https://dlmf.nist.gov/3.5.E28">NIST DLMF §3.5(v)</a>.</p>
 <p><strong>Algorithm K (kinship; <code>ltpred.covariance</code>, <code>ltpred._selected_kinship</code>).</strong> Over
 a parents-first order, <span class="arithmatex">\(A_{ii}=1+\tfrac12A_{s_id_i}\)</span> and
 <span class="arithmatex">\(A_{ij}=\tfrac12(A_{s_ij}+A_{d_ij})\)</span> for <span class="arithmatex">\(i\)</span> later than <span class="arithmatex">\(j\)</span>; an unknown parent
@@ -1426,7 +1429,7 @@ with PSD components and unit total variance per trait, and derives <span class="
 <span class="arithmatex">\(r_e\)</span> and their SEs by the delta method.</p>
 <h2 id="methods-report">Methods report<a class="headerlink" href="#methods-report" title="Permanent link">&para;</a></h2>
 <p>The <a href="https://github.com/bvilhjal/ltpred/blob/main/report/ltpred_methods.pdf">methods PDF</a>
-is the portable, detailed derivation for v0.8.2 (11 November 2026), retaining the
+is the portable, detailed derivation for v0.8.3 (4 December 2026), retaining the
 historical v0.7.4 benchmark evidence. It is not an additional onboarding guide or a timing
 report for today's checkout. <a href="https://github.com/bvilhjal/ltpred/blob/main/report/README.md">Report sources and rebuild instructions</a>
 live with the PDF; <a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md">the benchmark ledger</a>

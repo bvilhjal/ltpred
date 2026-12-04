@@ -584,6 +584,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Choosing Gibbs vs Pearson–Aitken">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fold-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fold order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -991,6 +1008,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Choosing Gibbs vs Pearson–Aitken">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fold-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fold order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1294,8 +1328,9 @@ family pattern; the family bootstrap does not correct ascertainment. See
 <p>Both engines target the same posterior mean. Gibbs is exact in the limit of
 infinite draws. No-mixture PA conditions pins jointly and marginalises
 uninformative rows first; it is exact with zero or one remaining interval and
-a sequential two-moment approximation otherwise. Its fold order is canonical
-(sorted roles) for reproducibility, not an accuracy guarantee.</p>
+a sequential two-moment approximation otherwise. When returned, PA <code>se</code> is zero
+because there is no Monte Carlo sampling. PA gives no error bound for the
+approximation.</p>
 <p><strong>Table 3. Inference engines.</strong></p>
 <table>
 <thead>
@@ -1339,10 +1374,14 @@ a sequential two-moment approximation otherwise. Its fold order is canonical
 </tbody>
 </table>
 <p>On benchmarked no-mixture structures, PA and Gibbs genetic estimates had
-correlation ≥ 0.997. Cross-check unusual, densely affected or heavily
-truncated pedigrees against Gibbs. Fold-order stress results and locked
-comparisons with LTFHPlus/LTFGRS are in
-<a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md">RESULTS §§1, 2, 14 and 30</a>.
+correlation ≥ 0.997. To assess individual score differences, compare genetic
+means on the same bounds and covariance. Use the
+<a href="#nuclear-family-quadrature">quadrature cross-check below</a> within its scope.
+For other no-mixture pedigrees, use Gibbs with several seeds and Monte Carlo
+SEs small relative to the differences that matter for your analysis. Include
+families with many informative intervals or strong truncations in the check.
+See <a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md">RESULTS §§1, 2, 14 and 30</a>
+for the benchmark designs and comparisons.
 Those no-mixture comparisons do not validate the PA-only mixture. Hujoel et
 al.'s less favourable aggregate-sibling comparison used a union event rather
 than separately observed sibling intervals, so it is not the input model here
@@ -1351,22 +1390,47 @@ than separately observed sibling intervals, so it is not the input model here
 high-level estimator returns summaries. Batch means estimate MC precision, not
 a proof of stationarity: difficult bounds still warrant independent seeds and
 longer chains.</p>
+<h3 id="fold-order">Fold order<a class="headerlink" href="#fold-order" title="Permanent link">&para;</a></h3>
+<p>PA processes non-target intervals from the last row to the first, then the
+target interval. The object and role-array APIs sort the supplied roles by name.
+<code>estimate_liabilities</code> orders pedigree members by distance from the proband
+and then by the string form of their IDs. Distinct string forms give the same
+order after the input records are shuffled. The kinship and direct PA APIs use
+the caller's order, so keep the same member order when reproducing a score.</p>
+<p>In this example, the same nuclear family gives genetic means of about 0.1205
+and 0.1988 under two row orders. The proband's own status is uninformative,
+the parents are controls and three of the six siblings are cases.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">estimate_liability_from_kinship</span><span class="p">,</span> <span class="n">kinship_from_pedigree</span><span class="p">,</span> <span class="n">prevalence_thresholds</span>
+
+<span class="n">ids</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"o"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">,</span> <span class="s2">"f"</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"s</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">7</span><span class="p">)]</span>
+<span class="n">_</span><span class="p">,</span> <span class="n">A</span> <span class="o">=</span> <span class="n">kinship_from_pedigree</span><span class="p">(</span><span class="n">ids</span><span class="p">,</span> <span class="p">[</span><span class="s2">"f"</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="s2">"f"</span><span class="p">]</span> <span class="o">*</span> <span class="mi">6</span><span class="p">,</span>
+                           <span class="p">[</span><span class="s2">"m"</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="s2">"m"</span><span class="p">]</span> <span class="o">*</span> <span class="mi">6</span><span class="p">)</span>
+<span class="n">lower</span><span class="p">,</span> <span class="n">upper</span> <span class="o">=</span> <span class="n">prevalence_thresholds</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">pop_prev</span><span class="o">=</span><span class="mf">0.3</span><span class="p">)</span>
+<span class="n">lower</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">upper</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+<span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">6</span><span class="p">]):</span>
+    <span class="n">est</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">estimate_liability_from_kinship</span><span class="p">(</span><span class="n">A</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ix_</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">p</span><span class="p">)],</span> <span class="n">lower</span><span class="p">[</span><span class="n">p</span><span class="p">],</span> <span class="n">upper</span><span class="p">[</span><span class="n">p</span><span class="p">],</span>
+                                               <span class="n">h2</span><span class="o">=</span><span class="mf">0.8</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"pa"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">est</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+</code></pre></div>
 <h2 id="nuclear-family-quadrature">Nuclear-family quadrature<a class="headerlink" href="#nuclear-family-quadrature" title="Permanent link">&para;</a></h2>
 <p>For an additive, noninbred nuclear-family cross-check, use
 <code>method="quadrature"</code> or the explicit array API. Conditioning on the two
 parental breeding values leaves at most a two-dimensional integral; siblings
-add likelihood factors, not dimensions.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">estimate_liability_quadrature_arrays</span>
+add likelihood factors, not dimensions. In the example below, the proband
+and both parents are cases and all six siblings are controls. The genetic
+mean is about 1.3848 with PA and 1.3146 with quadrature, a difference of
+0.0702 in genetic liability units.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">estimate_liability_pa_arrays</span><span class="p">,</span> <span class="n">estimate_liability_quadrature_arrays</span><span class="p">,</span>
+                    <span class="n">prevalence_thresholds</span><span class="p">)</span>
 
-<span class="n">q</span> <span class="o">=</span> <span class="n">estimate_liability_quadrature_arrays</span><span class="p">(</span>
-    <span class="n">roles</span><span class="o">=</span><span class="p">[</span><span class="s2">"o"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">,</span> <span class="s2">"f"</span><span class="p">,</span> <span class="s2">"s1"</span><span class="p">],</span>
-    <span class="n">lower</span><span class="o">=</span><span class="p">[[</span><span class="mf">2.0</span><span class="p">,</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">]],</span>
-    <span class="n">upper</span><span class="o">=</span><span class="p">[[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">1.5</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="mf">1.5</span><span class="p">]],</span>
-    <span class="n">h2</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="s2">"genetic"</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">,</span> <span class="n">max_nodes</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="n">q</span><span class="o">.</span><span class="n">est</span><span class="p">,</span> <span class="n">q</span><span class="o">.</span><span class="n">var</span>              <span class="c1"># posterior mean and variance</span>
-<span class="n">q</span><span class="o">.</span><span class="n">error</span><span class="p">,</span> <span class="n">q</span><span class="o">.</span><span class="n">n_nodes</span>        <span class="c1"># refinement change and nodes per active dimension</span>
+<span class="n">roles</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"o"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">,</span> <span class="s2">"f"</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"s</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">7</span><span class="p">)]</span>
+<span class="n">lower</span><span class="p">,</span> <span class="n">upper</span> <span class="o">=</span> <span class="n">prevalence_thresholds</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">pop_prev</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span>
+<span class="n">lower</span><span class="p">,</span> <span class="n">upper</span> <span class="o">=</span> <span class="n">lower</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:],</span> <span class="n">upper</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span>
+<span class="n">pa</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">estimate_liability_pa_arrays</span><span class="p">(</span><span class="n">roles</span><span class="p">,</span> <span class="n">lower</span><span class="p">,</span> <span class="n">upper</span><span class="p">,</span> <span class="n">h2</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">estimate_liability_quadrature_arrays</span><span class="p">(</span><span class="n">roles</span><span class="p">,</span> <span class="n">lower</span><span class="p">,</span> <span class="n">upper</span><span class="p">,</span> <span class="n">h2</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pa</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">q</span><span class="o">.</span><span class="n">est</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">abs</span><span class="p">(</span><span class="n">pa</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">q</span><span class="o">.</span><span class="n">est</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">error</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">q</span><span class="o">.</span><span class="n">n_nodes</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>  <span class="c1"># refinement change and nodes per active dimension</span>
 </code></pre></div>
 <p>Bounds have shape <code>(n_families, len(roles))</code>. Supported roles are unique <code>o</code>,
 <code>m</code>, <code>f</code>, <code>s1</code>, <code>s2</code>, … with unrelated, noninbred parents and <code>0 &lt;= h2 &lt; 1</code>.
@@ -1389,8 +1453,12 @@ role set:</p>
 </code></pre></div>
 <p>The warmed grid that shipped with v0.4.0 (four threads;
 <code>benchmarks/bench_scaling.csv</code>, commit <code>1684fc5</code>) measured <strong>13–29× faster than the object path at 2.02–6.29 million</strong>
-already-aligned families/s. It has not been re-measured; later object-path
-improvements make the current ratio smaller. <code>estimate_liability_gibbs_arrays</code>
+already-aligned families/s. With a shared covariance, PA can reuse the
+conditional covariance for families with the same pattern of pinned, absent
+and interval observations. Batches with many distinct patterns perform many
+separate reductions, which can dominate runtime even with multiple Numba
+threads.</p>
+<p><code>estimate_liability_gibbs_arrays</code>
 provides the corresponding Gibbs interface. Call <code>ltpred.set_num_threads(n)</code>
 to control Numba workers and warm the JIT before timing.</p>
 <p>The chunked and batch drivers bound kernel working memory:</p>
