@@ -73,6 +73,7 @@
 
 \input{tables/overview_numbers.tex}
 
+\setlength{\emergencystretch}{1.5em}
 \begin{document}
 \thispagestyle{plain}
 
@@ -86,7 +87,7 @@
 {\normalsize Bjarni J\'ohann Vilhj\'almsson\par}
 {\small\color{ltgrey}Aarhus University and SMARTbiomed\quad\textperiodcentered\quad
 \href{\repo}{LTpred v0.8.2}\quad\textperiodcentered\quad
-Revision 4, 3 December 2026\par}
+Revision 5, 4 December 2026\par}
 \vspace{0.55em}
 
 \noindent
@@ -107,8 +108,8 @@ Revision 4, 3 December 2026\par}
       reaches \Nncpfull$\times$ the causal-marker signal of case/control (+\Nncpadded\ over ADuLT),
       removes cohort-trend null inflation ($\lambda_{\mathrm{GC}}$: \Nlgcsingle\ $\to$ \Nlgccohort),
       and adds $R^2=+\Nrsadded$ beyond a polygenic score.
-    \item \textbf{Calibration and fitting.} Liability scores are ranking-stable across misspecified
-      $h^2$ ($r=\Ncalcorrlo$--\Ncalcorrhi) while scale depends on $h^2$ and case encoding.
+    \item \textbf{Calibration and fitting.} Supplying $h^2$ from 0.2 to 0.8 (truth 0.5) left the
+      correlation with true liability at $r=\Ncalcorrlo$--\Ncalcorrhi; the score's scale moves with $h^2$ and case encoding.
       Pairwise composite likelihood recovers $h^2$ and shared environment across \Npwcohorts\
       simulated cohorts, and inverse-probability weighting restores ascertained fits where positivity holds.
     \item \textbf{Scope boundary.} Scoring requires no genotypes and returns a liability-scale
@@ -157,13 +158,13 @@ In practice, however, these methods remain split across algorithm-specific R
 packages (notably LTFHPlus and LTFGRS) with separate conventions for pedigree
 extraction, censoring, case encoding and heritability estimation, and with
 Monte Carlo Gibbs loops that become a computational bottleneck on registers
-spanning hundreds of thousands of linked individuals. \textbf{LTpred} closes
-that engineering and interface gap by placing four observation models (LT-FH,
+spanning hundreds of thousands of linked individuals. We built LTpred to
+put these pieces behind one Python interface: four observation models (LT-FH,
 LT-FH++, ADuLT and PA-FGRS), three inference engines (compiled
 Pearson--Aitken, collapsed Gibbs and parental-factor quadrature),
 Kaplan--Meier and Aalen--Johansen cumulative-incidence estimators, exact
 inbreeding-aware pedigree extraction, and pairwise composite-likelihood
-variance-component fitting behind one consistent Python interface.
+variance-component fitting.
 
 Better phenotype construction does not remove epidemiological bias. Published
 real-data analyses show that family-history GWAS can suffer from cryptic
@@ -171,8 +172,8 @@ relatedness and tail-induced type~I error inflation~\cite{zhuang2022}, survival
 and participation biases in parental reports~\cite{wu2024}, heritable
 confounding in shallow psychiatric diagnoses~\cite{cai2026}, and confounding
 between household couple sharing and assortative mating~\cite{robinson2017}.
-This overview therefore pairs every software capability with its statistical
-assumptions and failure modes. Section~\ref{sec:model} develops the intuition
+We therefore state, for each capability, the assumptions it rests on and how
+it fails when they do not hold. Section~\ref{sec:model} develops the intuition
 of the liability-threshold model; Section~\ref{sec:methods} summarises the
 underlying mathematical reductions, inference engines and parameter fitters;
 Section~\ref{sec:workflow} presents the software architecture and data
@@ -185,9 +186,9 @@ recovery and reproducibility provenance.
 \section{What family records tell us}
 \label{sec:model}
 
-\textbf{Diagnosis age and undiagnosed follow-up constrain different parts of a
+Diagnosis age and undiagnosed follow-up constrain different parts of a
 person's continuous liability, and pedigree kinship maps those constraints to the
-proband.} Under Falconer's liability-threshold model~\cite{falconer1965}, each
+proband. Under Falconer's liability-threshold model~\cite{falconer1965}, each
 individual carries a standard normal total liability $L = A + E$, where
 $A \sim \mathcal{N}(0, h^2)$ is the additive genetic component,
 $E \sim \mathcal{N}(0, 1 - h^2)$ is the non-genetic residual, and $h^2$ is the
@@ -383,7 +384,7 @@ and total variance $\operatorname{Var}(\mathbb{E}[g \mid y]) +
 moves with whitened joint moves along eigenvectors of the free precision block
 $Q_{ff}$. Moments are streamed without storing draws, and unconverged families
 rerun in pooled rounds until the batch-means Monte Carlo standard
-error~\cite{jones2006} falls below tolerance (default $\mathrm{tol}$), with
+error~\cite{jones2006} falls below a tolerance (default 0.01), with
 explicit warnings if \fn{max\_rounds} is reached.
 
 \textbf{Parental-factor quadrature.} For additive, noninbred nuclear families
@@ -490,9 +491,9 @@ therefore adds substantial predictive variance (Section~\ref{sec:power}).
 \section{From register records to an analysis-ready score}
 \label{sec:workflow}
 
-\textbf{LTpred separates arbitrary-pedigree scoring from independent-family
+LTpred separates arbitrary-pedigree scoring from independent-family
 parameter estimation, and enforces whether the proband's own diagnosis enters
-the score.} Given parent identifiers, diagnosis status, diagnosis or follow-up
+the score. Given parent identifiers, diagnosis status, diagnosis or follow-up
 age, a stratum-specific CIP curve and a supplied liability-scale $h^2$, one call
 to \fn{estimate\_liabilities} builds exact inbreeding-aware sub-pedigrees with
 ancestral closure~\eqref{eq:tabular}, converts records to liability bounds and
@@ -619,9 +620,9 @@ pr = estimate\_liabilities(ids, father, mother, status, age, probands=at\_risk\_
 \section{A worked register analysis}
 \label{sec:example}
 
-\textbf{An end-to-end simulation of \Ndemopeople\ linked individuals traces how
+An end-to-end simulation of \Ndemopeople\ linked individuals traces how
 historical incidence estimation, GWAS scoring and prospective landmark ranking
-fit together without temporal leakage.} We simulated a coherent three-generation
+fit together without temporal leakage. We simulated a coherent three-generation
 pedigree ($h^2 = 0.5$, \Ndemocases\ diagnoses by age 70, median \Ndemorel\
 relatives within three degrees) in which every relative shares one consistent
 liability and diagnosis history across all proband neighbourhoods
@@ -646,7 +647,7 @@ liability and diagnosis history across all proband neighbourhoods
   \label{fig:demo}
 \end{figure}
 
-\textbf{Historical incidence estimation avoids future leakage.} Using
+Historical incidence estimation avoids future leakage. Using
 Kaplan--Meier on \Ndemoref\ independent historical records whose follow-up ended
 before the target cohort was born, the maximum absolute error against the
 generating curve through age 70 was \Ndemociperr\ percentage points
@@ -657,8 +658,8 @@ pre-diagnosis mortality (\fn{bench\_cip\_estimation.csv}), Aalen--Johansen
 tracked the crude curve within \Ncipajerr\ percentage points whereas naive
 Kaplan--Meier overestimated crude incidence by \Ncipkmbias\ percentage points.
 
-\textbf{GWAS phenotypes sharpen recovery of genetic liability and remain
-calibrated.} Including the proband's diagnosis, the LTpred score correlated
+GWAS phenotypes sharpen recovery of genetic liability and remain
+calibrated. Including the proband's diagnosis, the LTpred score correlated
 \Ndemogwascorr\ with true genetic liability compared with \Ndemocasecorr\ for
 binary case/control status, and regressing true liability on the score gave a
 slope of \Ndemoslope\ (\panel{fig:demo}{b}). In five replicated three-generation
@@ -667,8 +668,8 @@ from first-degree relatives to third-degree cousins raised correlation from
 \Nregdone\ to \Nregdthree\ (paired increment $+\Nregddelta$, 95\% CI
 \Nregddeltalow--\Nregddeltahigh), confirming the value of deeper pedigree links.
 
-\textbf{Landmark prediction stratifies 30-year risk without leaking the
-outcome.} At each eligible proband's 40th birthday ($N = \Ndemopredn$), we
+Landmark prediction stratifies 30-year risk without leaking the
+outcome. At each eligible proband's 40th birthday ($N = \Ndemopredn$), we
 withheld their own diagnosis, censored all relatives at that date and scored
 with the historical CIP. By age 70, \Ndemotop\% of the top score decile had been
 diagnosed versus \Ndemobottom\% of the bottom decile (\Ndemoratio$\times$ ratio,
@@ -678,7 +679,7 @@ Strict censoring is essential: in the replicated register pipeline benchmark,
 honest age-40 scoring yielded AUC \Nregauchonest, whereas accidentally including
 the proband's future outcome inflated AUC to \Nregaucleak.
 
-\textbf{Heritability estimation uses a separate independent-family sample.} On
+Heritability estimation uses a separate independent-family sample. On
 \Ndemofitn\ independent simulated nuclear families with a common lifetime
 threshold, \fn{fit\_heritability} returned $\widehat{h}^2 = \Ndemofith$ against
 truth $0.50$. Section~\ref{sec:calibration} evaluates multi-cohort accuracy,
@@ -689,8 +690,8 @@ code for the full register tutorial is in \repoFile{docs/tutorial.md}{docs/tutor
 \section{Computational speed and engine agreement}
 \label{sec:speed}
 
-\textbf{Compiled Pearson--Aitken inference matches public R implementations
-numerically while running three orders of magnitude faster on identical bounds.}
+Compiled Pearson--Aitken inference matches public R implementations
+numerically while running three orders of magnitude faster on identical bounds.
 Because algorithm choice and thread counts confound naive speed comparisons,
 LTpred locks single-thread, same-algorithm timings against the two public R
 packages on \Nlockfamilies\ classic LT-FH nuclear families across \Nlockreps\
@@ -720,7 +721,7 @@ LTpred PA matched LTFGRS PA to RMSE \Nlockpamix.
   \label{fig:speed}
 \end{figure}
 
-\textbf{Runtime scales linearly with probands and smoothly with pedigree size.}
+Runtime scales linearly with probands and smoothly with pedigree size.
 Across 2 to 10 relatives per family at 4 threads, the PA object path stays
 \Nscalespeedlo--\Nscalespeedhi$\times$ faster than grouped Gibbs, while the
 pre-aligned PA array kernel sustains \Narrlo--\Narrhi\ million families/s
@@ -731,8 +732,8 @@ LTpred scored \Npopn\ two-generation probands from \Npoppeople\ register rows in
 scoring \Ndemopeople\ probands in the denser three-generation example (median
 \Ndemorel\ relatives) took \Ndemogwassecs\,s (\panel{fig:speed}{c}).
 
-\textbf{PA closely tracks exact quadrature and Gibbs across tested single-trait
-designs, with small deterministic tail deviations.} Consistent with the
+PA closely tracks exact quadrature and Gibbs across tested single-trait
+designs, with small deterministic tail deviations. Consistent with the
 exactness boundary of~\eqref{eq:pa} (Section~\ref{sec:methods-engines}), PA is
 exact whenever at most one interval remains after pin conditioning~\eqref{eq:pin}
 and incurs only a small two-moment approximation error when multiple intervals
@@ -769,8 +770,8 @@ each engine.
 \section{Association signal, confounding control and PGS complementarity}
 \label{sec:power}
 
-\textbf{Adding family history and age-specific incidence curves increases
-causal-marker GWAS signal beyond diagnosis age alone.} In ten paired
+Adding family history and age-specific incidence curves increases
+causal-marker GWAS signal beyond diagnosis age alone. In ten paired
 simulations of 4{,}000 case-enriched probands with age-, sex- and
 cohort-dependent incidence and covariate adjustment for proband sex and birth
 year, the causal-marker noncentrality parameter (NCP) ratio relative to
@@ -801,20 +802,20 @@ markers without linkage disequilibrium and non-overlapping families.
   \label{fig:power}
 \end{figure}
 
-\textbf{Cohort-specific thresholds control null inflation when diagnosis rates
-shift across birth cohorts.} In an unadjusted null experiment where prevalence
+Cohort-specific thresholds control null inflation when diagnosis rates
+shift across birth cohorts. In an unadjusted null experiment where prevalence
 rose up to fourfold over 30 birth years and null allele frequencies varied with
 cohort, ignoring cohort trends inflated $\lambda_{\mathrm{GC}}$ to \Nlgccc\
 (SE \Nlgcccse) for binary case/control and to \Nlgcsingle\ (SE \Nlgcsinglese)
 for single-$K$ family history (\panel{fig:power}{b}). Supplying cohort-specific
 incidence curves kept $\lambda_{\mathrm{GC}}$ flat at \Nlgccohort\ (SE
-\Nlgccohortse) across the entire trend range. Personalised CIPs therefore act
-as a confounding-control device, not merely a power tweak, though real-data
-GWAS must still guard against relatedness, tail inflation, survival bias and
-heritable confounding~\cite{zhuang2022,wu2024,cai2026}.
+\Nlgccohortse) across the entire trend range. Personalised CIPs therefore control
+cohort confounding as well as adding power. Real-data GWAS must still guard
+against relatedness, tail inflation, survival bias and heritable
+confounding~\cite{zhuang2022,wu2024,cai2026}.
 
-\textbf{Family-history scores and polygenic scores capture complementary
-genetic variance.} In five paired 50/50 train/test simulations, a polygenic
+Family-history scores and polygenic scores capture complementary
+genetic variance. In five paired 50/50 train/test simulations, a polygenic
 score (PGS) trained in the discovery half reached held-out $R^2 = \Nrspgs$
 against known genetic liability and classic LT-FH (including own status)
 reached $R^2 = \Nrsltfh$ (\panel{fig:power}{c}). Confirming the theoretical
@@ -834,8 +835,8 @@ ADuLT and PA-FGRS~\cite{hujoel2020,pedersen2022,pedersen2023,krebs2024,hujoel202
 \section{Calibration, model assumptions and parameter estimation}
 \label{sec:calibration}
 
-\textbf{Liability scores are ranking-stable under misspecified heritability,
-but their scale depends strongly on $h^2$ and case encoding.} Across five
+A misspecified heritability changes the scale of the scores but hardly
+their ranking; calibration depends on both $h^2$ and case encoding. Across five
 replicates of 3{,}000 nuclear families generated at true $h^2 = 0.5$, varying
 the supplied $h^2$ from $0.2$ to $0.8$ left correlation with true genetic
 liability flat at \Ncalcorrlo--\Ncalcorrhi, whereas the calibration slope
@@ -845,8 +846,8 @@ liability flat at \Ncalcorrlo--\Ncalcorrhi, whereas the calibration slope
 GWAS ranking, but quantitative calibration on the liability scale requires a
 well-specified $h^2$.
 
-\textbf{Choosing between pinned onsets and lifetime intervals depends on how
-onset age relates to liability.} Under heavy mid-life censoring across five
+Choosing between pinned onsets and lifetime intervals depends on how
+onset age relates to liability. Under heavy mid-life censoring across five
 replicates of 20{,}000 families (\panel{fig:calibration}{b}), pinned onset
 bounds are calibrated when disease follows threshold crossing (slope
 \Nmixcrosspin), while lifetime intervals lose onset-age information (slope
@@ -874,9 +875,9 @@ contact.
   \label{fig:calibration}
 \end{figure}
 
-\textbf{Pairwise composite likelihood recovers variance components with
+Pairwise composite likelihood recovers variance components with
 calibrated intervals on population samples, whereas unweighted fitting fails
-under ascertainment.} Across \Npwcohorts\ independent simulated population
+under ascertainment. Across \Npwcohorts\ independent simulated population
 cohorts (43.97 million nuclear families) spanning $N = 1{,}500$ to $24{,}000$,
 \fn{fit\_pairwise}~\eqref{eq:composite} recovered additive genetic ($A = 0.30$),
 sibship shared environment ($C = 0.15$) and couple environment ($M = 0.10$)
@@ -884,8 +885,8 @@ components with small negative $O(1/N)$ finite-sample bias shrinking below
 $0.001$, family sandwich SE-to-SD ratios of \Npwsesdlo--\Npwsesdhi\ and
 interior 95\% interval coverage of \Npwcovlo--\Npwcovhi\% (\panel{fig:fitting}{a}).
 
-\textbf{Phenotype-selected cohorts saturate unweighted fitters at the upper
-boundary unless inverse-probability weighting restores positivity.} On
+Phenotype-selected cohorts saturate unweighted fitters at the upper
+boundary unless inverse-probability weighting restores positivity. On
 \Nipwn-family cohorts with true $h^2 = 0.50$, unweighted fitting recovered
 \Nipwpop\ on population samples and unbiased estimates on phenotype-independent
 50\% subsampling, but pinned at the $1.00$ clamp for every phenotype-enriched
@@ -930,8 +931,8 @@ provenance, check null association calibration with standard covariates and
 relatedness models, and evaluate prospective risk calibration and
 discrimination separately in family-disjoint target cohorts. For full
 derivations and numerical proofs, see the
-\repoFile{report/ltpred\_methods.pdf}{methods report}; for all 34 benchmark
-designs and caveats, see the \repoFile{benchmarks/RESULTS.md}{benchmark ledger}.
+\repoFile{report/ltpred\_methods.pdf}{methods report}; for every benchmark
+design and its caveats, see the \repoFile{benchmarks/RESULTS.md}{benchmark ledger}.
 
 \begin{table}[htbp]
 \centering\footnotesize
@@ -967,7 +968,8 @@ Competing risks \& register checks & \fn{bench\_cip\_estimation.csv}, \fn{bench\
 \textbf{Run metadata and rebuild commands.} The worked demonstration used seed
 \Ndemoseed\ (run \nolinkurl{\Ndemorun}) on \Ndemosoft\ on an Apple M2 Pro with
 four Numba threads, BLAS pinned to one thread, and ending 1-minute load average
-\Ndemoload. The local installation check used Python \Ninstpython\ in
+\Ndemoload. Rerunning it at v0.8.3 (commit \fn{dd17f9a}) reproduced every
+score summary; only timings changed. The local installation check used Python \Ninstpython\ in
 fresh virtual environments; installing with \fn{[fast,test]} and pip cache
 disabled took \Ninstfast\,s including dependency retrieval. To rebuild all
 figures, generated LaTeX macros and this PDF deterministically from the saved

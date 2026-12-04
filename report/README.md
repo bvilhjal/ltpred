@@ -2,8 +2,10 @@
 
 `ltpred_methods.pdf` gives the detailed derivation for v0.8.3 (4 December 2026)
 for colleagues who already know GWAS, pedigree `h²` and Falconer's threshold model.
-The benchmark tables summarize archived campaigns, including the comparison
-of v0.6.0 and v0.6.1 runtime and memory.
+Its Figure 1 maps the notes: how records, incidence and covariance become a
+score, and the separate data contract for fitting. The benchmark tables
+summarize archived campaigns, including the comparison of v0.6.0 and v0.6.1
+runtime and memory.
 `ltpred_methods.tex`
 and `efficient_inference.tex` are its source; the six tables it `\input`s from
 `paper/tables/` are static LaTeX snapshots of committed benchmark CSVs. What
@@ -27,16 +29,14 @@ distribution.
 
 ## Overview report
 
-[From family records to genetic liability](ltpred_overview.pdf) (revision 4)
-places LTpred in the liability-threshold and family-history GWAS literature,
-summarises the underlying covariance model, exact reductions, inference engines
-and pairwise composite-likelihood fitters, presents the scoring and fitting
-contracts, walks through the worked three-generation register analysis, and
-reports computational scaling, engine agreement, association and
-cohort-confounding evidence, calibration and onset-encoding sensitivity, and
-variance-component fitting under population and ascertained sampling. The
-[LaTeX source](ltpred_overview.tex) uses seven deterministic figures and
-generated macros (`tables/overview_numbers.tex`) from the saved evidence.
+[From family records to genetic liability](ltpred_overview.pdf) (revision 5)
+explains why and how to use LTpred: the liability-threshold intuition, the
+model and inference engines, the scoring and fitting contracts, a worked
+three-generation register analysis, and the speed, association, calibration
+and fitting evidence. The [LaTeX source](ltpred_overview.tex) uses seven
+deterministic figures and generated macros (`tables/overview_numbers.tex`)
+from the saved evidence. Its measurements are from v0.8.2; rerunning the worked
+example at v0.8.3 reproduced every score summary, and only timings changed.
 Rebuild from the repository root with NumPy, SciPy, Matplotlib and Tectonic
 installed.
 

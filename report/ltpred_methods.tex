@@ -17,6 +17,9 @@
 
 \definecolor{ltink}{HTML}{1B4F72}
 \definecolor{ltsoft}{HTML}{EAF0F4}
+\definecolor{ltteal}{HTML}{2B7A78}
+\definecolor{ltgrey}{HTML}{5C6B75}
+\definecolor{ltline}{HTML}{D4DFE6}
 \hypersetup{colorlinks=true,linkcolor=ltink,citecolor=ltink,urlcolor=ltink}
 
 \newcommand{\E}{\mathbb{E}}
@@ -48,63 +51,132 @@ Implementation corrections through 4 December 2026.
 
 \begin{abstract}
 \noindent
-The LT-FH family of methods estimates
-$\mu_i=\E[a_i\mid \text{family data}]$ under a Gaussian
-liability-threshold model.
-For rectangular observations that is ordinary BLUP after the
-liabilities have been replaced by their truncated-normal means.
-The same core has three uses:
-(I)~risk prediction from family history, with own status held out
-and an optional downstream PGS;
-(II)~a quantitative GWAS phenotype, with own status in;
-(III)~genetic architecture, between-disease covariance, and the
-age pattern of incidence, for which $\h$, $r_g$ and $K(\,\cdot\,)$
-can stand alone.
-LT-FH, LT-FH++ and ADuLT choose different rectangles; PA-FGRS also
-permits a censoring mixture of truncated laws. These are observation
-models, not different genetic models.
-These notes fix the estimand, the observation-model menu, the
-exactness boundary of the Pearson--Aitken (PA) approximation, and
-the sampling conditions under which a pedigree Haseman--Elston
-fit recovers \(\h\).
-They also derive exact observation reduction, at-most-two-dimensional
-parental-factor quadrature, selected relationship recursion, and an optional
-pairwise likelihood for single- and multi-trait common-threshold covariance fitting
-(Section~\ref{sec:reduction}).
-The following simulation summaries describe the archived benchmark snapshots;
-they do not validate the newly introduced fitting criterion or its uncertainty.
-Simulation under the model's own generative assumptions gives
-$\Corr(\mathrm{PA},\mathrm{Gibbs})\ge 0.9991$ without the censoring
-mixture, a classic-LT-FH causal-SNP noncentrality ratio of
-$1.47\pm 0.04\times$ over case/control (independent SNPs), and a
-paired $+0.145\pm 0.016$ LT-FH++ increment over matched ADuLT when
-onset is a deterministic function of liability and the CIP is known.
-In a separate simulation, cohort-specific thresholds
-remove a simulated cohort-confounding $\lambda_{\mathrm{GC}}$ of
-$16.46\pm 0.40$ (Table~\ref{tab:confound}).
-A PGS and $\mu_i$ remain complementary: joint test $R^{2}=0.338$
-against $0.236$ and $0.170$ (Table~\ref{tab:pgs}).
-The association and personalisation figures describe optimistic,
-model-specific scenarios, not proved upper bounds for register data:
-a pin-versus-interval ablation keeps almost all of
-the onset increment except at high prevalence, and pinning is
-calibrated only when onset is the CIP inverse of liability.
-They are not estimates of clinical utility.
-On the locked comparison to the two public R packages
-(Section~\ref{sec:ltfhplus}), ltpred is much more computationally
-efficient at the same algorithm: LTFHPlus Gibbs takes
-$6.79\pm 0.08\times$ the ltpred Gibbs wall-clock with four ltpred threads
-against one R worker ($1.75\times$ at one thread each), and LTFGRS PA
-takes $1418\pm 30\times$ the ltpred PA wall-clock.
+Family-history methods such as LT-FH, LT-FH++, ADuLT and PA-FGRS estimate
+a person's genetic liability, $\mu_i=\E[a_i\mid \text{family data}]$, under a
+Gaussian liability-threshold model. They differ in how disease records
+constrain liability (the observation model), not in the genetic model, and for
+rectangular observations the estimate is ordinary BLUP applied to
+truncated-normal means. In these notes we fix the estimand and its three uses:
+(I)~risk prediction from family history, with the proband's own status held
+out and an optional PGS added downstream; (II)~a quantitative GWAS phenotype,
+with own status included; and (III)~genetic architecture and between-disease
+covariance, for which $\h$, $r_g$ and $K(\,\cdot\,)$ can stand alone. We state
+where the Pearson--Aitken (PA) approximation is exact, derive exact observation
+reduction, at-most-two-dimensional parental-factor quadrature and a pairwise
+likelihood for common-threshold covariance fitting (Section~\ref{sec:reduction}),
+and give the sampling conditions under which a pedigree Haseman--Elston fit
+recovers $\h$.
+In archived simulations under the model's own assumptions, PA agreed with
+Gibbs ($\Corr(\mathrm{PA},\mathrm{Gibbs})\ge 0.9991$ without the censoring
+mixture), classic LT-FH reached $1.47\pm 0.04\times$ the causal-SNP
+noncentrality of case/control (independent SNPs), LT-FH++ added a paired
+$+0.145\pm 0.016$ over matched ADuLT, cohort-specific thresholds removed a
+simulated cohort-confounding $\lambda_{\mathrm{GC}}$ of $16.46\pm 0.40$
+(Table~\ref{tab:confound}), and a PGS combined with $\mu_i$ gave joint
+$R^{2}=0.338$ against $0.236$ and $0.170$ alone (Table~\ref{tab:pgs}).
+These are optimistic scenarios, not estimates of clinical utility: pinned
+onsets are calibrated only when onset is the CIP inverse of liability, and
+the archived runs do not test the pairwise fitter.
+At the same algorithm, ltpred ran $6.79\pm 0.08\times$ faster than LTFHPlus
+Gibbs (four ltpred threads against one R worker; $1.75\times$ at one thread
+each) and $1418\pm 30\times$ faster than LTFGRS PA (Section~\ref{sec:ltfhplus}).
 \end{abstract}
 
 \vspace{0.4em}
 \noindent
-The intended reader already uses GWAS, liability-scale \(\h\), and
-Falconer's threshold construction. The notes do not re-derive those.
-They are about what is being conditioned on, where the sequential
-approximation is exact, which of three uses that quantity serves,
+We write for readers who already use GWAS, liability-scale \(\h\) and
+Falconer's threshold construction, and we do not re-derive those.
+The notes are about what is conditioned on, where the sequential
+approximation is exact, which of the three uses the score serves,
 and which simulation claims survive their generative assumptions.
+Figure~\ref{fig:overview} shows how the pieces fit together.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  x=1cm,y=1cm,font=\footnotesize,
+  box/.style={draw=ltink!55,fill=white,rounded corners=2pt,align=center,
+              inner sep=3pt,minimum width=#1},
+  box/.default=3.2cm,
+  core/.style={box=#1,draw=ltink,fill=ltink,text=white},
+  fitbox/.style={box=#1,draw=ltteal!80},
+  sec/.style={font=\scriptsize\color{ltgrey},inner sep=1.5pt},
+  arr/.style={-{Latex[length=2mm]},draw=ltink,thick},
+  fitarr/.style={-{Latex[length=2mm]},draw=ltteal,thick}]
+  \newcommand{\dtl}[1]{{\scriptsize #1}}
+
+  % lanes
+  \draw[fill=ltsoft!70,draw=ltline,rounded corners=4pt] (-1.85,0.75) rectangle (14.3,-4.45);
+  \node[anchor=north west,font=\footnotesize\bfseries\color{ltink}] at (-1.8,0.7)
+      {Scoring: uses I and II};
+  \draw[fill=ltteal!6,draw=ltteal!35,rounded corners=4pt] (-1.85,-4.75) rectangle (14.3,-6.75);
+  \node[anchor=north west,font=\footnotesize\bfseries\color{ltteal}] at (-1.8,-4.8)
+      {Fitting: use III, a separate data contract};
+
+  % inputs
+  \node[box=3.3cm] (rec) at (-0.1,-0.75) {\textbf{Disease records}\\\dtl{status, onset or}\\\dtl{follow-up age}};
+  \node[box=3.3cm] (cip) at (-0.1,-2.05) {\textbf{Incidence} $K(t;s,b)$\\\dtl{by sex and birth cohort}};
+  \node[box=3.3cm] (par) at (-0.1,-3.4) {\textbf{Pedigree} $A$\\\dtl{supplied $\h$, $c^2$, $m^2$}};
+
+  % observation model and covariance
+  \node[box=3.5cm] (obs) at (3.85,-1.25)
+      {\textbf{Observation model} $D_F$\\\dtl{LT-FH: one threshold}\\
+       \dtl{LT-FH++, ADuLT: pins}\\\dtl{PA-FGRS: mixture}};
+  \node[box=3.5cm] (cov) at (3.85,-3.4)
+      {\textbf{Covariance}\\\dtl{$V=\h A+c^2C$}\\\dtl{${}+m^2M+e^2I$}};
+  \node[sec,anchor=south east] at (obs.north east) {\S3, \S4.3};
+  \node[sec,anchor=south east] at (cov.north east) {\S2};
+
+  % truncated mean
+  \node[box=3.3cm] (red) at (7.95,-0.75)
+      {\textbf{Reduce exactly}\\\dtl{drop absent relatives;}\\\dtl{condition on pins}};
+  \node[box=3.3cm] (eng) at (7.95,-2.95)
+      {\textbf{Truncated mean}\\$\E[\ell_F\mid D_F]$\\\dtl{PA (default), Gibbs}\\
+       \dtl{or quadrature}};
+  \node[sec,anchor=south east] at (red.north east) {\S5.1};
+  \node[sec,anchor=south east] at (eng.north east) {\S4, \S5.2};
+
+  % score and uses
+  \node[core=3.75cm] (mu) at (12.35,-0.75)
+      {\textbf{Score} $\mu_i$\\\dtl{BLUP weights $\times$}\\\dtl{truncated means}};
+  \node[box=3.75cm] (u1) at (12.35,-2.55)
+      {\textbf{I. Prediction}\\\dtl{own status left out;}\\\dtl{PGS added downstream}};
+  \node[box=3.75cm,below=0pt of u1] (u2)
+      {\textbf{II. GWAS phenotype}\\\dtl{own status included}};
+  \node[sec,anchor=south east] at (mu.north east) {\S1, \S6};
+
+  \draw[arr] (rec.east) -- (obs.west |- rec.east);
+  \draw[arr] (cip.east) -- (obs.west |- cip.east);
+  \draw[arr] (par.east) -- (cov.west);
+  \draw[arr] (obs.east |- red.west) -- (red.west);
+  \draw[arr] (cov.east) -- ++(0.3,0) |- ([yshift=-2.5mm]red.west);
+  \draw[arr] (red.south) -- (eng.north);
+  \draw[arr] (eng.east) -- ++(0.25,0) |- (mu.west);
+  \draw[arr] (mu.south) -- (u1.north);
+
+  % fitting lane
+  \node[fitbox=3.5cm] (fam) at (0.15,-5.95)
+      {\textbf{Independent families}\\\dtl{common threshold;}\\\dtl{population or IPW sampling}};
+  \node[fitbox=3.6cm] (fit) at (5.95,-5.95)
+      {\textbf{Fit covariance}\\\dtl{Haseman--Elston (\S7) or}\\\dtl{pairwise likelihood (\S5.4--5.5)}};
+  \node[fitbox=3.75cm] (est) at (12.35,-5.95)
+      {\textbf{Estimates}\\\dtl{$\h$, $c^2$, $m^2$, $r_g$ with SEs}};
+  \draw[fitarr] (fam) -- (fit);
+  \draw[fitarr] (fit) -- (est);
+  \draw[fitarr,dashed] (fit.north) -- (fit.north |- 0,-4.6) -| (par.south);
+  \node[anchor=west,font=\scriptsize\color{ltteal}] at (-0.05,-4.15) {fitted or external $\h$};
+\end{tikzpicture}
+\caption{The notes in one picture. For scoring (uses I and II), disease
+records and the incidence curve define an observation model $D_F$, the pedigree
+and the supplied variance components define the covariance, and the truncated
+mean of the family's liabilities is mapped to the proband's genetic liability
+by the BLUP weights in \eqref{eq:blup-trunc}. Whether the proband's own record
+enters $D_F$ is what separates prediction from a GWAS phenotype. Fitting
+(use III) needs independent families with a common threshold and a known
+sampling design, and can stop at $\h$, $r_g$ and $K(\,\cdot\,)$. Grey labels
+give the sections.}
+\label{fig:overview}
+\end{figure}
 
 %----------------------------------------------------------------------
 \section{Estimand}
@@ -164,7 +236,7 @@ Two immediate consequences, both easy to get wrong in an analysis.
   that diagnosis \cite{hujoel2020,pedersen2022}.
   Leave the corresponding interval as $(-\infty,\infty)$ when the
   same diagnosis is the outcome you will later predict or classify.
-  Conditioning on the answer is leakage, not sophistication.
+  Conditioning on the outcome you will predict leaks it into the score.
 \item \textbf{\eqref{eq:estimand} is not a SNP polygenic score.}
   No marker effects enter.
   Combining $\mu_i$ with a PGS is a downstream model
@@ -172,7 +244,7 @@ Two immediate consequences, both easy to get wrong in an analysis.
 \end{enumerate}
 
 Those two remarks are the split between two uses of $\mu_i$.
-A third use never needs $\mu_i$ (Table~\ref{tab:uses}).
+A third use never needs $\mu_i$ (Figure~\ref{fig:overview}).
 
 \begin{enumerate}
 \item[I.] \textbf{Risk prediction from family history.}
@@ -208,54 +280,9 @@ framework \cite{sham1998}.
 So, Kwan, Cherny and Sham \cite{so2011} already combined family
 history with known loci, age, and competing mortality; they targeted
 absolute risk.
-Here uses~I and~II target the breeding value; use~III may stop at
+In our setting, uses~I and~II target the breeding value, and use~III may stop at
 $\h$, $r_g$ and $K(\,\cdot\,)$.
 
-\begin{figure}[ht]
-\centering
-\begin{tikzpicture}[
-  font=\small,
-  box/.style={draw=ltink, rounded corners=2pt, align=center,
-              inner sep=5.5pt, fill=ltsoft},
-  arr/.style={-{Latex}, ltink, thick}
-]
-  \node[box] (data) {status, age,\\relatives};
-  \node[box, right=10mm of data] (thr) {$K(\,\cdot\,)$\\$\to$ $D_F$};
-  \node[box, right=10mm of thr] (tmvn) {$\E[\ell_F\mid D_F]$};
-  \node[box, right=10mm of tmvn] (blup) {$\E[a_i\mid D_F]$};
-  \draw[arr] (data) -- (thr);
-  \draw[arr] (thr) -- (tmvn);
-  \draw[arr] (tmvn) -- (blup);
-\end{tikzpicture}
-\caption{How $D_F$ becomes $\mu_i$ (uses~I and~II).
-The published methods differ in how they build $D_F$.
-Rectangular methods share \eqref{eq:blup-trunc}; PA-FGRS may instead
-use the mixture in \eqref{eq:mix}.
-Use~III can stop at $\h$, $r_g$ and $K(\,\cdot\,)$ without this
-pipeline.}
-\label{fig:pipeline}
-\end{figure}
-
-\begin{table}[ht]
-\centering
-\caption{Three uses of the same liability-threshold core.
-Uses~I and~II need $\mu_i$; use~III can stop at $\h$, $r_g$
-and/or $K(\,\cdot\,)$.}
-\label{tab:uses}
-\small
-\begin{tabular}{@{}llp{6.6cm}@{}}
-\toprule
- & Question & Own status / what is required \\
-\midrule
-I & Risk prediction ($\pm$ a PGS) &
-  out of $D_F$; PGS is downstream \\
-II & GWAS phenotype &
-  in; ADuLT skips relatives \\
-III & Architecture, relationships, aetiology &
-  $\h$, $r_g$, $K(\,\cdot\,)$; scoring optional \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 %----------------------------------------------------------------------
 \section{Covariance}
@@ -1465,63 +1492,50 @@ The six-person example in \texttt{examples/validation.py} checks software contra
 post-index invariance), not accuracy.
 
 %----------------------------------------------------------------------
-\section{What this does not do}
+\section{Limitations}
 \label{sec:limits}
 
-The score is the additive-model projection of the family history
-you fed it.
-Household transmission, dominance, epistasis, indirect genetic
-effects, and generative assortment are not in $A$.
-When they are in the data, they are in $\mu_i$.
+The method still has limitations. First, the score is the additive-model
+projection of the family history we feed it. Household transmission,
+dominance, epistasis, indirect genetic effects and generative assortment are
+not in $A$, so when they are in the data they end up in $\mu_i$.
 
-Diagnosis and family-history reporting are part of the observation
-model.
-Parental-history Alzheimer GWAS is a documented example of
-survival and participation bias \cite{wu2024}; shallow psychiatric
-phenotypes can carry heritable confounding \cite{cai2026}.
-A CIP estimated from an ascertained biobank sample is the wrong
-$K(\,\cdot\,)$.
-Kaplan--Meier estimates net risk under independent censoring;
-competing death needs Aalen--Johansen.
-The mixture \eqref{eq:mix} inherits both requirements.
+Second, diagnosis and family-history reporting are part of the observation
+model. Parental-history Alzheimer GWAS is a documented example of survival and
+participation bias \cite{wu2024}, and shallow psychiatric phenotypes can carry
+heritable confounding \cite{cai2026}. A CIP estimated from an ascertained
+biobank sample is the wrong $K(\,\cdot\,)$. Kaplan--Meier estimates net risk
+under independent censoring, whereas competing death needs Aalen--Johansen;
+the mixture \eqref{eq:mix} inherits both requirements.
 
-Related target families produce related $\mu_i$ by construction.
-A linear GWAS of those scores without a mixed model, or without
-pruning to non-overlapping families, is the analysis
-Zhuang et al.\ \cite{zhuang2022} warned about.
+Third, related target families produce related $\mu_i$ by construction. A
+linear GWAS of those scores without a mixed model, or without pruning to
+non-overlapping families, is the analysis Zhuang et al.\ \cite{zhuang2022}
+warned about. We recommend either of those two remedies.
 
-Three results would materially strengthen the current claims: a
-clean-source register benchmark with the corrected observation sets;
-a real-LD mixed-model GWAS with calibrated nulls among related targets;
-and an ascertainment likelihood recovering $\h\approx0$ in the
-null affected-proband design. None is supplied by the current evidence.
-A Gibbs implementation of \eqref{eq:mix} is a separate missing feature.
-The LTFHPlus / LTFGRS lock
-(Section~\ref{sec:ltfhplus}) covers only no-mixture classic
-bounds on $200$ equal nuclear families; the later personalised-bound and
-mixture lock (\texttt{benchmarks/RESULTS.md} \S34) is outside this v0.7.4 snapshot.
-The liability-dependent onset arm is no longer among them---it is
-reported above at $\rho=0.6$---but a single copula strength is not
-a sweep, and the pinned encoding's behaviour under weaker
+Finally, the evidence has gaps. Three results would materially strengthen the
+current claims: a clean-source register benchmark with the corrected
+observation sets; a real-LD mixed-model GWAS with calibrated nulls among
+related targets; and an ascertainment likelihood that recovers $\h\approx0$ in
+the null affected-proband design. A Gibbs implementation of \eqref{eq:mix} is
+missing. The LTFHPlus / LTFGRS lock (Section~\ref{sec:ltfhplus}) covers only
+no-mixture classic bounds on $200$ equal nuclear families; the later
+personalised-bound and mixture lock (\texttt{benchmarks/RESULTS.md} \S34) is
+outside this v0.7.4 snapshot. We report liability-dependent onset at a single
+copula strength ($\rho=0.6$), so the pinned encoding's behaviour under weaker
 dependence is untested.
 
 \paragraph{Software.}
-\texttt{ltpred} is a Python implementation of the construction
-above (NumPy/SciPy; optional Numba).
-It does not run a GWAS and it does not fit a PGS.
-Combining $\mu_i$ with a PGS is the downstream half of use~I.
-Developed with the support of SMARTbiomed.
-Heavier prototypes---sex-limited $A$, genetic nurture, onset-age
-decay of $r_g$, a common-factor summary of $r_g$, a Monte Carlo EM
-likelihood---are checkout-only and are not covered here.
-The source and this note were written together with AI.
-Relative to LTFHPlus 2.2.0 and LTFGRS 1.0.1 it is much more
-computationally efficient at the same algorithm
-(Section~\ref{sec:ltfhplus}).
+\texttt{ltpred} is a Python implementation of the construction above
+(NumPy and SciPy, with optional Numba). It does not run a GWAS and it does not
+fit a PGS; combining $\mu_i$ with a PGS is the downstream half of use~I.
+Heavier prototypes (sex-limited $A$, genetic nurture, onset-age decay of $r_g$,
+a common-factor summary of $r_g$, a Monte Carlo EM likelihood) are
+checkout-only and are not covered here. We wrote the source and these notes
+together with AI, with support from SMARTbiomed.
 Source: \url{https://github.com/bvilhjal/ltpred}.
-Cite the method actually used
-\cite{hujoel2020,pedersen2022,pedersen2023,krebs2024} and the
-software.
+Please cite the method actually used
+\cite{hujoel2020,pedersen2022,pedersen2023,krebs2024} and the software.
 
 \begin{thebibliography}{99}
 
