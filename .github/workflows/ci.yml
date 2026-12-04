@@ -69,7 +69,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install (with the JIT + test extras, and pandas for to_frame)
-        run: pip install "$PHENSIM" -e ".[fast,test]" pandas
+        run: pip install "$PHENSIM" -e ".[fast,test,pandas]"
       - name: Slow-tier tests
         run: pytest -q -m "slow" tests
       # pandas is optional, so these skip on every other leg: the DataFrame

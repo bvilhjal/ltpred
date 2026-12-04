@@ -35,15 +35,15 @@
   {\large Model, efficient inference, and evidence in \texttt{ltpred}}}
 \author{Bjarni J\'ohann Vilhj\'almsson\\[0.35em]
   {\small Aarhus University and SMARTbiomed}\\[0.35em]
-  {\small\texttt{https://github.com/bvilhjal/ltpred}\quad$\cdot$\quad v0.8.2}}
-\date{11 November 2026}
+  {\small\texttt{https://github.com/bvilhjal/ltpred}\quad$\cdot$\quad v0.8.3}}
+\date{4 December 2026}
 
 \begin{document}
 \maketitle
 \thispagestyle{plain}
 \begin{center}\small
-Benchmark tables retain the historical v0.7.4 evidence snapshot.\\
-Implementation corrections through 11 November 2026.
+Archived benchmarks include a v0.6.0/v0.6.1 time and memory comparison.\\
+Implementation corrections through 4 December 2026.
 \end{center}
 
 \begin{abstract}
@@ -741,13 +741,13 @@ extraction and dense-kinship driver in Table~\ref{tab:interfaces}.
 
 \paragraph{Two different uncertainties.}
 Write $\widehat{\mu}_i$ for the reported estimate of \eqref{eq:estimand}.
-Then $\mathtt{var}$ is $\Var(a_i\mid D_F)$, the posterior spread.
+Then \texttt{var} is $\Var(a_i\mid D_F)$, the posterior spread.
 It does not shrink with more Gibbs draws.
-$\mathtt{se}$ is the estimator's own error in $\widehat{\mu}_i$:
+\texttt{se} is the estimator's own error in $\widehat{\mu}_i$:
 batch-means Monte Carlo for Gibbs, identically zero for PA.
 A PA standard error of zero means no Monte Carlo error, not zero
 approximation error, and not zero posterior variance.
-On a seven-observation fold---the regime where PA $\mathtt{var}$ is
+On a seven-observation fold---the regime where PA \texttt{var} is
 itself an approximation---the sequential-moment variance sits within
 $5\%$ of the Gibbs Monte-Carlo variance.
 
@@ -798,7 +798,7 @@ single-trait prediction through $c^{2}$ and $m^{2}$; a directional
 maternal effect is not $M$.
 
 %----------------------------------------------------------------------
-\section{Fitting \(\h\) is a different problem}
+\section{Fitting heritability}
 \label{sec:fitting}
 
 Uses~I and~II \emph{condition} on $\h$.
@@ -824,8 +824,9 @@ but it is not ``LT-FH++ with $\h$ free.''
 The shipped $\h$ and A+C+M fitters use role-defined relationship classes;
 the arbitrary-kinship kernels are scoring inputs, not a new fitter for
 overlapping extracted pedigrees.
-The original fitters use data augmentation: draw
-$\ell\mid C_F,\Sigma(\h)$, then a damped Haseman--Elston step
+The original fitters alternate draws from $\ell\mid C_F,\Sigma(\h)$ with a
+damped Haseman--Elston cross-product regression \cite{haseman1972,elston2000}.
+The additive regression estimate is
 \begin{equation}
   \widehat{\h}
   \;=\;
@@ -891,7 +892,7 @@ So when the inclusion probability $\pi_f$ is known by design and
 strictly positive for every stratum, weighting each family's
 contribution by $w_f=1/\pi_f$ in both the numerator and the
 denominator of \eqref{eq:he} re-mixes the sample to population
-proportions and restores the estimator.
+proportions and restores the estimator \cite{horvitz1952}.
 Two conditions bind.
 \emph{Positivity}: a stratum assigned $\pi=0$ by the sampling design
 cannot be reconstructed by weighting---ascertainment restricted to affected
@@ -1228,7 +1229,7 @@ It is an independent-SNP illustration of the cohort component; it
 is not the full age/sex/cohort LT-FH++ design of
 Table~\ref{tab:ltfhpp}.
 
-\subsection{Calibration, and a wrong $\h$}
+\subsection{Calibration when heritability is misspecified}
 
 A correctly specified posterior mean is self-calibrating: the
 regression of true $a_i$ on $\widehat{\mu}_i$ has slope $1$.
@@ -1325,7 +1326,7 @@ or only partly liability-dependent.
 There is still no Gibbs implementation of \eqref{eq:mix}, so this
 paragraph is not a PA--Gibbs comparison.
 
-\subsection{Moment recovery of \(\h\) and \(C\)}
+\subsection{Recovering heritability and shared environment from moments}
 
 Twenty-five unascertained population cohorts, $3{,}000$ families,
 parents + two sibs, $K=0.10$, one threshold
@@ -1699,6 +1700,59 @@ Z.~Zhuang et~al.
   family-history phenotypes.
 \newblock \emph{Bioinformatics}, 2022.
 \newblock \doi{10.1093/bioinformatics/btac459}.
+
+\bibitem{haseman1972}
+J.~K. Haseman and R.~C. Elston.
+The investigation of linkage between a quantitative trait and a marker locus.
+\emph{Behavior Genetics}, 2:3--19, 1972.
+\doi{10.1007/BF01066731}.
+
+\bibitem{elston2000}
+R.~C. Elston, S.~Buxbaum, K.~B. Jacobs, and J.~M. Olson.
+Haseman and Elston revisited.
+\emph{Genetic Epidemiology}, 19:1--17, 2000.
+\url{https://pubmed.ncbi.nlm.nih.gov/10861893/}.
+
+\bibitem{lindsay1988}
+B.~G. Lindsay.
+Composite likelihood methods.
+\emph{Contemporary Mathematics}, 80:221--239, 1988.
+\doi{10.1090/conm/080/999014}.
+
+\bibitem{varin2011}
+C.~Varin, N.~Reid, and D.~Firth.
+An overview of composite likelihood methods.
+\emph{Statistica Sinica}, 21:5--42, 2011.
+\url{https://www3.stat.sinica.edu.tw/statistica/oldpdf/A21n11.pdf}.
+
+\bibitem{plackett1954}
+R.~L. Plackett.
+A reduction formula for normal multivariate integrals.
+\emph{Biometrika}, 41:351--360, 1954.
+\doi{10.1093/biomet/41.3-4.351}.
+
+\bibitem{armijo1966}
+L.~Armijo.
+Minimization of functions having Lipschitz continuous first partial derivatives.
+\emph{Pacific Journal of Mathematics}, 16:1--3, 1966.
+\doi{10.2140/pjm.1966.16.1}.
+
+\bibitem{dlmfquadrature}
+NIST Digital Library of Mathematical Functions.
+\S\,3.5(v), Gauss--Hermite formula.
+\url{https://dlmf.nist.gov/3.5.E28}.
+
+\bibitem{oehlert1992}
+G.~W. Oehlert.
+A note on the delta method.
+\emph{The American Statistician}, 46:27--29, 1992.
+\doi{10.1080/00031305.1992.10475842}.
+
+\bibitem{horvitz1952}
+D.~G. Horvitz and D.~J. Thompson.
+A generalization of sampling without replacement from a finite universe.
+\emph{Journal of the American Statistical Association}, 47:663--685, 1952.
+\doi{10.1080/01621459.1952.10483446}.
 
 \end{thebibliography}
 

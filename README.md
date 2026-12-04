@@ -29,6 +29,7 @@ Register simulation (`simulate_pedigree`, `simulate_register_liabilities` with
 `method="mendelian"`) needs [phensim](https://github.com/bvilhjal/phensim) from
 PyPI, via the `[sim]` extra: `pip install -e ".[fast,sim]"`.
 The CI pin for those examples is `PHENSIM` in `.github/workflows/ci.yml`.
+The `[pandas]` extra enables `to_frame()` on liability score results.
 
 ```python
 from ltpred import simulate_under_LTM_single, estimate_liability

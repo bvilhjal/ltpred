@@ -1,9 +1,9 @@
 # Technical report
 
-`ltpred_methods.pdf` gives the detailed derivation for v0.8.2 (11 November 2026)
+`ltpred_methods.pdf` gives the detailed derivation for v0.8.3 (4 December 2026)
 for colleagues who already know GWAS, pedigree `h²` and Falconer's threshold model.
-The benchmark tables retain the historical v0.7.4 evidence snapshot and have
-not been rerun for the methods corrections.
+The benchmark tables summarize archived campaigns, including the comparison
+of v0.6.0 and v0.6.1 runtime and memory.
 `ltpred_methods.tex`
 and `efficient_inference.tex` are its source; the six tables it `\input`s from
 `paper/tables/` are static LaTeX snapshots of committed benchmark CSVs. What

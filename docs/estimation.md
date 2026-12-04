@@ -157,8 +157,9 @@ family pattern; the family bootstrap does not correct ascertainment. See
 Both engines target the same posterior mean. Gibbs is exact in the limit of
 infinite draws. No-mixture PA conditions pins jointly and marginalises
 uninformative rows first; it is exact with zero or one remaining interval and
-a sequential two-moment approximation otherwise. Its fold order is canonical
-(sorted roles) for reproducibility, not an accuracy guarantee.
+a sequential two-moment approximation otherwise. When returned, PA `se` is zero
+because there is no Monte Carlo sampling. PA gives no error bound for the
+approximation.
 
 **Table 3. Inference engines.**
 
@@ -172,10 +173,14 @@ a sequential two-moment approximation otherwise. Its fold order is canonical
 | typical use | multi-trait and sampling cross-checks | single-trait production scoring |
 
 On benchmarked no-mixture structures, PA and Gibbs genetic estimates had
-correlation ≥ 0.997. Cross-check unusual, densely affected or heavily
-truncated pedigrees against Gibbs. Fold-order stress results and locked
-comparisons with LTFHPlus/LTFGRS are in
-[RESULTS §§1, 2, 14 and 30](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md).
+correlation ≥ 0.997. To assess individual score differences, compare genetic
+means on the same bounds and covariance. Use the
+[quadrature cross-check below](#nuclear-family-quadrature) within its scope.
+For other no-mixture pedigrees, use Gibbs with several seeds and Monte Carlo
+SEs small relative to the differences that matter for your analysis. Include
+families with many informative intervals or strong truncations in the check.
+See [RESULTS §§1, 2, 14 and 30](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md)
+for the benchmark designs and comparisons.
 Those no-mixture comparisons do not validate the PA-only mixture. Hujoel et
 al.'s less favourable aggregate-sibling comparison used a union event rather
 than separately observed sibling intervals, so it is not the input model here
@@ -186,25 +191,55 @@ high-level estimator returns summaries. Batch means estimate MC precision, not
 a proof of stationarity: difficult bounds still warrant independent seeds and
 longer chains.
 
+### Fold order
+
+PA processes non-target intervals from the last row to the first, then the
+target interval. The object and role-array APIs sort the supplied roles by name.
+`estimate_liabilities` orders pedigree members by distance from the proband
+and then by the string form of their IDs. Distinct string forms give the same
+order after the input records are shuffled. The kinship and direct PA APIs use
+the caller's order, so keep the same member order when reproducing a score.
+
+In this example, the same nuclear family gives genetic means of about 0.1205
+and 0.1988 under two row orders. The proband's own status is uninformative,
+the parents are controls and three of the six siblings are cases.
+
+```python
+import numpy as np
+from ltpred import estimate_liability_from_kinship, kinship_from_pedigree, prevalence_thresholds
+
+ids = ["o", "m", "f"] + [f"s{i}" for i in range(1, 7)]
+_, A = kinship_from_pedigree(ids, ["f", None, None] + ["f"] * 6,
+                           ["m", None, None] + ["m"] * 6)
+lower, upper = prevalence_thresholds([0, 0, 0, 0, 1, 1, 0, 0, 1], pop_prev=0.3)
+lower[0], upper[0] = -np.inf, np.inf
+for p in ([0, 7, 3, 1, 5, 2, 6, 8, 4], [0, 4, 5, 8, 1, 3, 2, 7, 6]):
+    est, _, _ = estimate_liability_from_kinship(A[np.ix_(p, p)], lower[p], upper[p],
+                                               h2=0.8, method="pa")
+    print(est[0])
+```
+
 ## Nuclear-family quadrature
 
 For an additive, noninbred nuclear-family cross-check, use
 `method="quadrature"` or the explicit array API. Conditioning on the two
 parental breeding values leaves at most a two-dimensional integral; siblings
-add likelihood factors, not dimensions.
+add likelihood factors, not dimensions. In the example below, the proband
+and both parents are cases and all six siblings are controls. The genetic
+mean is about 1.3848 with PA and 1.3146 with quadrature, a difference of
+0.0702 in genetic liability units.
 
 ```python
-import numpy as np
-from ltpred import estimate_liability_quadrature_arrays
+from ltpred import (estimate_liability_pa_arrays, estimate_liability_quadrature_arrays,
+                    prevalence_thresholds)
 
-q = estimate_liability_quadrature_arrays(
-    roles=["o", "m", "f", "s1"],
-    lower=[[2.0, -np.inf, 0.5, -np.inf]],
-    upper=[[2.0, 1.5, np.inf, 1.5]],
-    h2=0.5, out="genetic", atol=1e-8, max_nodes=128,
-)
-q.est, q.var              # posterior mean and variance
-q.error, q.n_nodes        # refinement change and nodes per active dimension
+roles = ["o", "m", "f"] + [f"s{i}" for i in range(1, 7)]
+lower, upper = prevalence_thresholds([1, 1, 1, 0, 0, 0, 0, 0, 0], pop_prev=0.05)
+lower, upper = lower[None, :], upper[None, :]
+pa, _ = estimate_liability_pa_arrays(roles, lower, upper, h2=0.5)
+q = estimate_liability_quadrature_arrays(roles, lower, upper, h2=0.5)
+print(pa[0], q.est[0], abs(pa[0] - q.est[0]))
+print(q.error[0], q.n_nodes[0])  # refinement change and nodes per active dimension
 ```
 
 Bounds have shape `(n_families, len(roles))`. Supported roles are unique `o`,
@@ -234,8 +269,13 @@ est, var = estimate_liability_pa_arrays(
 
 The warmed grid that shipped with v0.4.0 (four threads;
 `benchmarks/bench_scaling.csv`, commit `1684fc5`) measured **13–29× faster than the object path at 2.02–6.29 million**
-already-aligned families/s. It has not been re-measured; later object-path
-improvements make the current ratio smaller. `estimate_liability_gibbs_arrays`
+already-aligned families/s. With a shared covariance, PA can reuse the
+conditional covariance for families with the same pattern of pinned, absent
+and interval observations. Batches with many distinct patterns perform many
+separate reductions, which can dominate runtime even with multiple Numba
+threads.
+
+`estimate_liability_gibbs_arrays`
 provides the corresponding Gibbs interface. Call `ltpred.set_num_threads(n)`
 to control Numba workers and warm the JIT before timing.
 

@@ -101,9 +101,9 @@ def estimate_liability_pa_chunked(roles: Sequence[str], lower: ArrayLike,
                                   ) -> tuple[np.ndarray, np.ndarray]:
     """PA over slices of one role set; returns ``(est, var)``.
 
-    Inputs match `estimate_liability_pa_arrays`. Full-array validation runs
-    once before evaluating chunks of ``chunk_size``. Use the batch API to
-    avoid holding all bounds in memory.
+    Inputs match `estimate_liability_pa_arrays`. Role columns and input bounds
+    are checked once before slicing into chunks of ``chunk_size``. Use the
+    batch API to avoid holding all bounds in memory.
     """
     chunk_size = _validate_chunk_size(chunk_size)
     coord = _single_out(out)
@@ -120,7 +120,7 @@ def estimate_liability_pa_chunked(roles: Sequence[str], lower: ArrayLike,
             K_i=None if K_i is None else K_i[sl],
             K_pop=None if K_pop is None else K_pop[sl],
             use_mixture=use_mixture, c2=c2, m2=m2,
-            mixture_require_pair=False)
+            mixture_require_pair=False, bounds_prepared=True)
         est[sl], var[sl] = e[coord], v[coord]
     return est, var
 

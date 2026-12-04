@@ -43,6 +43,7 @@ fast = ["numba>=0.59"]          # JIT-compiled Pearson-Aitken, Gibbs and quadrat
 #   pip install -e ".[fast,sim]"
 # Register-example reproducibility uses the PHENSIM pin in ci.yml.
 sim = ["phensim>=1.0.0"]
+pandas = ["pandas"]              # DataFrame export with to_frame()
 test = ["pytest>=7"]
 lint = ["ruff>=0.5"]            # pyflakes-style lint gate (see [tool.ruff])
 docs = ["mkdocs-material>=9", "mkdocstrings[python]>=0.24"]   # `mkdocs serve` / `mkdocs build`

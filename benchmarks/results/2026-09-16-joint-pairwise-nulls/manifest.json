@@ -58,5 +58,9 @@
   },
   "timing_note": "Uncontrolled statistical campaign; fit timings are not performance rankings.",
   "source_unchanged": true,
-  "finished_utc": "2026-09-16T08:27:40.459307+00:00"
+  "finished_utc": "2026-09-16T08:27:40.459307+00:00",
+  "archived_artifact_sha256": {
+    "replicates.json": "84bf3d4281c9566a367ef9a3d78801d7aac8f8d7cdfa8e2e4d87576844b4e084",
+    "summary.json": "04b642130be337be4a62360a30986a0533607665f4e4ec3139bc596ba497715f"
+  }
 }

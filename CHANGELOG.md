@@ -13,6 +13,21 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
+## 0.8.3 — 2026-12-04
+
+Fixes from the 4 December review.
+
+- Pearson–Aitken does less work per observation mask. Scoring was
+  1.36–1.55× faster on four heterogeneous synthetic batches of 20,000
+  families at one thread, with identical estimates and variances.
+- Chunked PA checks input role columns and bounds before slicing, without
+  repeating those checks in the role-array estimator.
+- The `[pandas]` extra installs the dependency for `to_frame()`.
+- The estimation guide quantifies PA approximation and fold-order effects in
+  worked examples. The benchmark ledger and methods report reconcile archived
+  values, identify historical timings, and explain how to reconstruct both
+  joint-pairwise campaigns.
+
 Fixes from the 2 December review.
 
 - `fit_pairwise` solves one-contrast, one-component fits by a bracketed

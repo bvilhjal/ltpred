@@ -508,13 +508,14 @@ def _condition_pins(cov, retained, pinned, values):
     per-family means and the shared conditional covariance, preserving genuine
     small positive variances while removing numerical determinism.
     """
-    scale = np.sqrt(np.diag(cov)[pinned])
-    block = cov[np.ix_(pinned, pinned)] / np.outer(scale, scale)
-    np.fill_diagonal(block, 1.0)
+    cov_diagonal = np.diag(cov)
+    scale = np.sqrt(cov_diagonal[pinned])
     standardized = values / scale
     if len(pinned) > 1:
         # A single pin's block is exactly [[1.0]]: its Cholesky factor is 1 and
         # the weights below never read it, so factor only multi-pin batches.
+        block = cov[pinned[:, None], pinned] / np.outer(scale, scale)
+        np.fill_diagonal(block, 1.0)
         try:
             chol = np.linalg.cholesky(block)
             # Cholesky can succeed by rounding on a numerically singular block
@@ -548,14 +549,14 @@ def _condition_pins(cov, retained, pinned, values):
         # np.ix_ on one row costs more than the row fancy-index it builds.
         cross = cov[pinned[0], retained][None, :] / scale[0]
     else:
-        cross = cov[np.ix_(pinned, retained)] / scale[:, None]
+        cross = cov[pinned[:, None], retained] / scale[:, None]
     weights = (cross.T if len(pinned) == 1 else
                np.linalg.solve(chol.T, np.linalg.solve(chol, cross)).T)
     means = standardized @ weights.T
-    conditional = cov[np.ix_(retained, retained)] - weights @ cross
+    conditional = cov[retained[:, None], retained] - weights @ cross
     conditional = (conditional + conditional.T) * 0.5
     diag = np.diag(conditional).copy()
-    tolerance = 128 * np.finfo(float).eps * max(1.0, np.max(np.diag(cov))) * len(cov)
+    tolerance = 128 * np.finfo(float).eps * max(1.0, np.max(cov_diagonal)) * len(cov)
     if np.any(diag < -tolerance):
         raise ValueError("pin conditioning produced a negative conditional variance")
     full_pd = None
@@ -566,7 +567,7 @@ def _condition_pins(cov, retained, pinned, values):
         # augmented block establishes a numerical support constraint.
         original_var = cov[retained[j], retained[j]]
         augmented = np.empty((len(pinned) + 1, len(pinned) + 1))
-        augmented[:-1, :-1] = block
+        augmented[:-1, :-1] = 1.0 if len(pinned) == 1 else block
         augmented[-1, :-1] = augmented[:-1, -1] = cross[:, j] / np.sqrt(original_var)
         augmented[-1, -1] = 1.0
         try:
@@ -575,7 +576,7 @@ def _condition_pins(cov, retained, pinned, values):
             deterministic = True
         else:
             if full_pd is None:
-                full_scale = np.sqrt(np.diag(cov))
+                full_scale = np.sqrt(cov_diagonal)
                 full_correlation = cov / np.outer(full_scale, full_scale)
                 np.fill_diagonal(full_correlation, 1.0)
                 try:
@@ -608,28 +609,20 @@ def _pa_reduced_nomix(cov, lowers, uppers):
     est, var = np.empty(F), np.empty(F)
     if F == 0:
         return est, var
-    if F == 1:
-        # Register-style single-family call: the shared routing below would
-        # allocate five (1, d) temporaries and a uint8 state row before
-        # reaching the same kernel. Only the routing decision is inlined; a
-        # pin or an absent relative falls through to the general machinery.
-        lo0, hi0 = lowers[0], uppers[0]
-        if not np.any(lo0 == hi0) and not np.any(
-                (lo0[1:] == -np.inf) & (hi0[1:] == np.inf)):
-            est[0], var[0] = _pa_family_nomix(cov.copy(), lo0, hi0)
-            return est, var
     pins = lowers == uppers
     absent = (lowers == -np.inf) & (uppers == np.inf)
     if not np.any(pins) and not np.any(absent[:, 1:]):
-        _pa_kernel_nomix(cov, lowers, uppers, est, var)
+        if F == 1:
+            est[0], var[0] = _pa_family_nomix(cov.copy(), lowers[0], uppers[0])
+        else:
+            _pa_kernel_nomix(cov, lowers, uppers, est, var)
         return est, var
     state = (~absent).astype(np.uint8) + pins.astype(np.uint8)
-    if np.all(state == state[0]):
+    if F == 1 or np.all(state == state[0]):
         groups = [(state[0], np.arange(F))]
     else:
-        # A state is a byte string over {0, 1, 2}. Comparing the whole string
-        # avoids NumPy's per-column structured comparisons for axis=0. Keep
-        # every byte: long families must not collide in a fixed-width key.
+        # A state is a byte string over {0, 1, 2}. Keep every byte so long
+        # families do not collide in a fixed-width key.
         keys = state.view(np.dtype((np.void, d))).ravel()
         _, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
         masks = state[first]
@@ -642,43 +635,45 @@ def _pa_reduced_nomix(cov, lowers, uppers):
         keep = mask == 1
         keep[0] = mask[0] != 2
         retained = np.flatnonzero(keep)
+        row_index = rows[:, None]
         # Own just two float64 work arrays, even for float32 bounds; center
         # them in place below.
-        lo = np.asarray(lowers[np.ix_(rows, retained)], dtype=np.float64, order="C")
-        hi = np.asarray(uppers[np.ix_(rows, retained)], dtype=np.float64, order="C")
+        lo = np.asarray(lowers[row_index, retained], dtype=np.float64, order="C")
+        hi = np.asarray(uppers[row_index, retained], dtype=np.float64, order="C")
         if len(pinned):
             means, conditional = _condition_pins(
-                cov, retained, pinned, lowers[np.ix_(rows, pinned)])
-        else:
-            means = None
-            conditional = cov[np.ix_(retained, retained)]
-        deterministic = np.diag(conditional) == 0.0
-        if np.any(deterministic):
-            values = means[:, deterministic]
-            tolerance = _pin_tolerance(lowers, values, d)
-            if (np.any(values < lo[:, deterministic] - tolerance)
-                    or np.any(values > hi[:, deterministic] + tolerance)):
-                raise ValueError("observation excludes a deterministic liability after pin conditioning")
-        if mask[0] == 2:
-            est[rows], var[rows] = lowers[rows, 0], 0.0
-            continue
-        if deterministic[0]:
-            est[rows], var[rows] = means[:, 0], 0.0
-            continue
-        active = ~deterministic
-        subcov = np.ascontiguousarray(conditional[np.ix_(active, active)])
-        if means is not None:
+                cov, retained, pinned, lowers[row_index, pinned])
+            deterministic = np.diag(conditional) == 0.0
+            has_deterministic = np.any(deterministic)
+            if has_deterministic:
+                values = means[:, deterministic]
+                tolerance = _pin_tolerance(lowers, values, d)
+                if (np.any(values < lo[:, deterministic] - tolerance)
+                        or np.any(values > hi[:, deterministic] + tolerance)):
+                    raise ValueError("observation excludes a deterministic liability after pin conditioning")
+            if mask[0] == 2:
+                est[rows], var[rows] = lowers[rows, 0], 0.0
+                continue
+            if deterministic[0]:
+                est[rows], var[rows] = means[:, 0], 0.0
+                continue
             lo -= means
             hi -= means
-        if np.any(deterministic):
-            lo = np.ascontiguousarray(lo[:, active])
-            hi = np.ascontiguousarray(hi[:, active])
-        e, v = np.empty(len(rows)), np.empty(len(rows))
-        if len(rows) == 1:
-            e[0], v[0] = _pa_family_nomix(subcov, lo[0], hi[0])
+            if has_deterministic:
+                active = np.flatnonzero(~deterministic)
+                conditional = conditional[active[:, None], active]
+                lo = np.ascontiguousarray(lo[:, active])
+                hi = np.ascontiguousarray(hi[:, active])
         else:
-            _pa_kernel_nomix(subcov, lo, hi, e, v)
-        est[rows], var[rows] = (e if means is None else means[:, 0] + e), v
+            means = None
+            conditional = cov[retained[:, None], retained]
+        if len(rows) == 1:
+            e, v = _pa_family_nomix(conditional, lo[0], hi[0])
+            est[rows[0]], var[rows[0]] = (e if means is None else means[0, 0] + e), v
+        else:
+            e, v = np.empty(len(rows)), np.empty(len(rows))
+            _pa_kernel_nomix(conditional, lo, hi, e, v)
+            est[rows], var[rows] = (e if means is None else means[:, 0] + e), v
     return est, var
 
 

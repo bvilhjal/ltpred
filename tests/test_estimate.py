@@ -278,19 +278,6 @@ def test_multi_trait_rejects_incoherent_genetic_and_full_correlations():
                                  full_corrmat=full_corr)
 
 
-def test_inbred_kinship_covariance_stays_on_unit_liability_scale():
-    from ltpred.covariance import construct_covmat_from_kinship
-
-    h2 = 0.5
-    A = np.array([[1.25, 0.5], [0.5, 1.0]])
-    cov = construct_covmat_from_kinship(A, h2=h2, target=0).matrix
-    raw_target_var = h2 * A[0, 0] + (1.0 - h2)
-
-    assert np.array_equal(np.diag(cov)[1:], np.ones(2))
-    assert cov[0, 0] == pytest.approx(h2 * A[0, 0] / raw_target_var)
-    assert cov[0, 1] == pytest.approx(h2 * A[0, 0] / raw_target_var)
-
-
 def test_kinship_estimator_threads_environment_kernels_to_both_engines():
     from ltpred import (construct_covmat_from_kinship,
                         estimate_liability_from_kinship,

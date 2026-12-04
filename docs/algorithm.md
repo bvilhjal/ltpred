@@ -168,9 +168,10 @@ prevalence, observation model or sampling design.
 
 PA processes truncated coordinates sequentially, updating the joint mean and
 covariance with each coordinate's truncated moments. This is a deterministic
-two-moment approximation; the result can depend on processing order. Exact pins
-are conditioned jointly and uninformative coordinates can be marginalised before
-the sequential updates.
+two-moment approximation that depends on processing order when several
+intervals interact. Without a mixture, we condition exact pins jointly and
+marginalise uninformative coordinates before the sequential updates. See the
+[fold-order example](estimation.md#fold-order).
 
 PA is the single-trait default. The restricted [nuclear-family quadrature](estimation.md#nuclear-family-quadrature)
 route provides deterministic numerical integration for additive, non-inbred
@@ -279,6 +280,8 @@ mode: $\mathbb E[\mu(z)]$ and $\mathbb E[V(z)]+\operatorname{Var}[\mu(z)]$. **Q6
 Double the nodes from 16 up to `quadrature_max_nodes` and accept when both of the
 last two changes are within `quadrature_atol`; otherwise raise. The reported
 error is a resolution change, not a certified bound.
+[Armijo (1966)](https://msp.org/pjm/1966/16-1/pjm-v16-n1-p01-p.pdf),
+[NIST DLMF §3.5(v)](https://dlmf.nist.gov/3.5.E28).
 
 **Algorithm K (kinship; `ltpred.covariance`, `ltpred._selected_kinship`).** Over
 a parents-first order, $A_{ii}=1+\tfrac12A_{s_id_i}$ and
@@ -328,7 +331,7 @@ $r_e$ and their SEs by the delta method.
 ## Methods report
 
 The [methods PDF](https://github.com/bvilhjal/ltpred/blob/main/report/ltpred_methods.pdf)
-is the portable, detailed derivation for v0.8.2 (11 November 2026), retaining the
+is the portable, detailed derivation for v0.8.3 (4 December 2026), retaining the
 historical v0.7.4 benchmark evidence. It is not an additional onboarding guide or a timing
 report for today's checkout. [Report sources and rebuild instructions](https://github.com/bvilhjal/ltpred/blob/main/report/README.md)
 live with the PDF; [the benchmark ledger](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md)

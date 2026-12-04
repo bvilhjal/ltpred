@@ -10,5 +10,5 @@ class _TableExport:
         try:
             import pandas as pd
         except ImportError:
-            raise ImportError("to_frame() requires pandas; install pandas or use to_dict()") from None
+            raise ImportError("to_frame() requires pandas; install ltpred[pandas] or use to_dict()") from None
         return pd.DataFrame(self.to_dict())

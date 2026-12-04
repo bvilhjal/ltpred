@@ -61,10 +61,10 @@ screen applied under `sampling="population"`.
 | finding | evidence | § |
 |---|---|---|
 | **PA is the right default for the tested single-trait, no-mixture work.** | Mean corr(PA, Gibbs) 0.9995–1.0000 over the 27-cell grid (five seeds per cell); the stressful-pedigree benchmark remains at least 0.9991 (worst single-seed 0.99916); indistinguishable downstream causal-NCP results. In the 4-thread timing run the PA object path is **392–518× faster** than grouped Gibbs. The ratio is not thread-count-free (Gibbs is parallel, the PA object path largely serial): quote it with its thread count or not at all. | 1, 2, 14 |
-| **ltpred Gibbs matches public LTFHPlus on the same families.** | Against LTFHPlus 2.2.0, corr = 0.9999, RMSE = 0.0041 ± 0.0001 (200 nuclear families, three cohorts, the R package's own Gibbs settings). | 30 |
+| **ltpred Gibbs matches public LTFHPlus on the same families.** | Against LTFHPlus 2.2.0, corr = 0.9999, RMSE = 0.0041 ± 0.0002 (200 nuclear families, three cohorts, the R package's own Gibbs settings). | 30 |
 | **Public PA is LTFGRS, not LTFHPlus** (LTFHPlus 2.2.0 is Gibbs-only). | ltpred PA and LTFGRS 1.0.1 `method="PA"` agree at corr = 1.0000 (RMSE 0.000087 ± 0.000008). Same-algorithm folds on this machine: **6.786 ± 0.079×** (LTFHPlus Gibbs / ltpred Gibbs), **1418 ± 30×** (LTFGRS PA / ltpred PA). Mixing algorithms, LTFHPlus / ltpred PA is **8086 ± 250×**, which is not "LT-FH++, but faster". | 30 |
-| **Classic LT-FH improves simulated independent-SNP causal NCP without average null inflation.** | Causal-SNP NCP ratio **1.47 ± 0.04×** over case/control by PA or Gibbs, three replicates; not a real-LD result. | 4 |
-| **Full personalised LT-FH++ adds independent-SNP NCP beyond matched ADuLT.** | Same age/sex/cohort proband bounds: ADuLT **1.049 ± 0.004×**, full LT-FH++ **1.194 ± 0.006×**; paired increment **+0.1454 ± 0.0155** NCP-ratio units (95% CI half-width). LT-FH++ adjusted calibration slope **1.004 ± 0.015**, PA/Gibbs agreement 0.99996. | 15 |
+| **Classic LT-FH improves simulated independent-SNP causal NCP, with mean null λ_GC near one.** | Causal-SNP NCP ratio **1.47 ± 0.04×** over case/control by PA or Gibbs across three independent-SNP replicates. | 4 |
+| **Full personalised LT-FH++ adds independent-SNP NCP beyond matched ADuLT.** | Same age/sex/cohort proband bounds: ADuLT **1.049 ± 0.004×**, full LT-FH++ **1.194 ± 0.006×**; paired increment **+0.1454 ± 0.0155** NCP-ratio units (95% CI half-width). LT-FH++ adjusted calibration slope **1.004 ± 0.015**, mean PA/Gibbs agreement 0.99998. | 15 |
 | **Cohort-blind family thresholds inflate stratified-null λ_GC; cohort-aware thresholds do not.** | At a 4× lifetime-prevalence trend per 30 birth years: single-K **16.460 ± 0.399**, cohort-specific K **1.007 ± 0.040**; independent null SNPs near 1 for every method. Personalised CIP is a confounding-control device, not only a power tweak. | 13 |
 | **Sex-specific CIP improves stratum calibration, not proven adjusted independent-SNP NCP.** | Prespecified sex-only scenario: correct sex curves close the female-minus-male mean-score-error gap by **0.05016 ± 0.00095** (paired 95% CI); the adjusted NCP-ratio increment **0.0041 ± 0.0044** is unresolved. | 15 |
 | **A correctly specified posterior mean is self-calibrating; a wrong h² is not.** | Slope 1.006 ± 0.008 at K=0.05; assumed h² 0.2 to 0.8 sweeps it from 2.240 ± 0.015 to 0.678 ± 0.006 while ranking stays in 0.429–0.431. Use the score as a ranker or GWAS phenotype under a roughly right h²; its scale is E[g \| family] only at the h² it was computed at. | 12 |
@@ -166,9 +166,9 @@ sibling. The NCP ratio uses `(mean causal chi² - 1)`, not raw mean chi².
 | Phenotype | mean causal chi² | causal-SNP NCP ratio / c-c | power at 5e-8 | lambda GC |
 |---|---:|---:|---:|---:|
 | case/control | 39.63 ± 2.19 | 1.00× | 41.1 ± 2.2% | 1.011 ± 0.009 |
-| classic LT-FH (Gibbs) | 57.53 ± 1.87 | 1.468 ± 0.040× | 48.9 ± 4.0% | 1.012 ± 0.019 |
+| classic LT-FH (Gibbs) | 57.58 ± 1.89 | 1.469 ± 0.040× | 48.9 ± 4.0% | 1.008 ± 0.022 |
 | classic LT-FH (PA) | 57.60 ± 1.91 | 1.469 ± 0.039× | 48.9 ± 4.0% | 1.007 ± 0.021 |
-| oracle true g | 337.37 ± 2.07 | 8.77 ± 0.57× | 75.6 ± 1.1% | 1.047 ± 0.015 |
+| oracle true g | 337.37 ± 2.07 | 8.771 ± 0.573× | 75.6 ± 1.1% | 1.047 ± 0.015 |
 
 Both LT-FH rows are the same classic model with different inference engines.
 Real-LD mode (not run here) excludes variants with r² >= 0.1 to any causal SNP
@@ -480,11 +480,11 @@ correlated: the correct sex curve shifts female error by -0.03636 ± 0.00041
 and male error by +0.01380 ± 0.00063, closing the female-minus-male error gap
 by **0.05016 ± 0.00095**.
 
-On the first two 300-family, no-mixture main-panel cross-checks, PA/Gibbs
-agreement is 0.999964. Gibbs reaches the requested MCSE tolerance for every
-score (maximum MCSE 0.0049 at tolerance 0.03); PA-vs-Gibbs normalized RMSE is
-0.0132 score SD, the Gibbs-on-PA slope is 0.990, and the mean difference is
--0.0018.
+On the first two 300-family, no-mixture main-panel cross-checks, mean
+PA/Gibbs agreement is 0.999978. Gibbs reaches the requested MCSE tolerance
+for every score (maximum MCSE 0.0049 at tolerance 0.03). Averaged across the
+two cohorts, the normalized RMSE is 0.0070 score SD, the Gibbs-on-PA slope
+is 0.999, and the Gibbs-minus-PA difference is +0.0010.
 
 ## 16. PA-FGRS censoring-mixture validation (`bench_pafgrs_mixture.py`)
 
@@ -1238,24 +1238,23 @@ and **0.332** (20% enriched) against 0.5, and is itself +0.23 off under clean
 population sampling. It is an in-repository diagnostic, not an evaluation of
 conventional unrelated-sample LDSC or GREML.
 
-**Table 29.6.** Population screen (`ltpred.fit._assert_population_case_rate`):
-under population sampling each role's case count is Binomial(n_families, K),
-so a binomial z-test applies per role.
+**Table 29.6.** Population screen (`ltpred.fit._assert_population_case_rate`).
+For a given role and trait, the current screen compares the case count
+among informative families to the exact binomial tail in the observed
+direction. The benchmark recorded z-scores for the earlier screen.
 
 | property | value |
 |---|---|
-| sensitivity: z for the five phenotype-selected schemes | +67 to +436 on the N = 10,000 grid; +43 to +276 at N = 4,000 |
-| specificity (arm I): 6 unascertained cohorts, N ∈ {500 … 10,000}, K ∈ {0.02 … 0.20} | **0 false positives** |
-| bar | z ≥ 6 and a ratio outside [1/1.15, 1.15]; a z ≥ 4 bar fired on a legitimate 1,500-family cohort, because `bootstrap_fit` resamples are centred on the cohort's rate rather than on K |
-| detectable enrichment `1 + 6·√((1−K)/(K·n))`, K = 0.05 | ~1.67× at N = 1,500; **~1.48× at this section's N = 3,000**; ~1.26× at N = 10,000 |
-| same, K = 0.10 | ~1.46× at N = 1,500; ~1.18× at N = 10,000 |
+| earlier screen: z for the five phenotype-selected schemes | +67 to +436 on the N = 10,000 grid; +43 to +276 at N = 4,000 |
+| earlier screen (arm I): 6 unascertained cohorts, N ∈ {500 … 10,000}, K ∈ {0.02 … 0.20} | **0 false positives** |
+| current bar | exact directional binomial tail ≤ Φ(−6) and a case-rate ratio outside [1/1.15, 1.15], with at least 30 informative families |
+| minimum enrichment flagged at K = 0.05 | 1.760× at N = 1,500 (132 cases), **1.520× at N = 3,000 (228 cases)**, 1.274× at N = 10,000 (637 cases) |
+| minimum enrichment flagged at K = 0.10 | 1.500× at N = 1,500 (225 cases), 1.186× at N = 10,000 (1,186 cases) |
 
 The check catches the catastrophic designs and does **not** certify population
 sampling: mild enrichment on a small cohort still passes, and Table 29.4 shows
 that is not harmless. With `sampling="ipw"` the test uses the **weighted**
-counts and Kish's effective sample size; passing establishes only compatible
-role-wise case marginals, not joint family-pattern positivity or weight
-correctness.
+counts and Kish's effective sample size in an uncalibrated z-score warning.
 
 ## 30. Locked comparison to R LTFHPlus and LTFGRS (`bench_ltfhplus_compare.py`)
 
@@ -1380,7 +1379,7 @@ for A, C and M at *every* cohort size.
 
 | N | replicates | bias A | bias C | bias M | SE/SD A | coverage A | pinned |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 1,500 | 5,866 | -0.0032 | -0.0005 | -0.0019 | 1.01 | 0.948 | 10.3% |
+| 1,500 | 5,866 | -0.0032 | -0.0005 | -0.0019 | 1.01 | 0.948 | 10.2% |
 | 3,000 | 2,933 | -0.0014 | -0.0009 | -0.0024 | 1.00 | 0.952 | 2.9% |
 | 6,000 | 1,466 | -0.0005 | -0.0009 | -0.0007 | 1.00 | 0.953 | 0.4% |
 | 12,000 | 733 | +0.0002 | +0.0005 | +0.0008 | 0.96 | 0.944 | 0.0% |
@@ -1405,7 +1404,7 @@ for A, C and M at *every* cohort size.
   across-replicate SD is 0.96–1.10 across all components and sizes; coverage of
   the nominal 95% normal interval 0.940–0.975. No fit failed or was discarded.
 - **Boundary pinning is confined to the component nearest zero.** `M` (truth
-  0.10, SD 0.065 at N = 1,500) is pinned at zero in 10.3% of replicates there,
+  0.10, SD 0.065 at N = 1,500) is pinned at zero in 10.2% of replicates there,
   then 2.9%, 0.4% and nil by N = 12,000; `A` never. SEs are unavailable at the
   boundary by design, so those replicates are counted in the last column and
   excluded from coverage.
@@ -1418,9 +1417,10 @@ narrowed, not retired.
 ## 33. Joint pairwise h² / genetic / residual correlation inference
 
 The [combined evidence note](results/2026-09-16-joint-pairwise/README.md) holds
-the tables, manifests and every attempted fit of the 16 September 2026
-development checkout. Across 1,800 fits (200 independent cohorts in each of
-nine scenarios) none failed. In the correctly specified scenarios (signed and
+the manifests, source reconstruction and every attempted fit from the
+16 September 2026 v0.6.2 development checkout. All 1,800 fits completed
+(200 independent cohorts in each of nine scenarios). In the correctly
+specified scenarios (signed and
 null correlations, multivariate sibship/couple components, 20% MCAR phenotypes,
 known positive IPW sampling) absolute heritability bias was below 0.004 and
 residual-correlation interior 95% coverage 0.920–0.981; 20/200
@@ -1465,17 +1465,18 @@ off censored rows for ltpred; lifetime uppers with `K` filled for LTFGRS,
 whose validator also rejects NA `K_i` even at `useMixture = FALSE`). The
 censored-cohort fixtures in `tests/fixtures/r_lock/` record both encodings.
 
-*Table 34.2. Wall-time and isolated peak RSS (4 Numba threads vs 1 R worker,
+*Table 34.2. Mean wall-time and mean isolated peak RSS across the three
+replicates (4 Numba threads vs 1 R worker,
 load average ~8 while running — treat the times as ordinal, not
 hardware-independent).*
 
 | Estimator | ms / family | peak RSS (MiB) |
 |---|---|---|
-| LTFHPlus Gibbs | 51.1 | 422 |
-| ltpred Gibbs | 7.8 | 180 |
-| LTFGRS PA mixture | 10.2 | 254 |
-| ltpred PA mixture | 0.13 | 179 |
-| ltpred PA | 0.13 | 179 |
+| LTFHPlus Gibbs | 51.148 | 437.6 |
+| ltpred Gibbs | 7.754 | 180.0 |
+| LTFGRS PA mixture | 10.227 | 254.9 |
+| ltpred PA mixture | 0.125 | 180.6 |
+| ltpred PA | 0.132 | 180.9 |
 
 The mixture rows mix algorithms across packages (R sequential fold vs ltpred's
 batched kernel); as in §30 they are not "the same method, faster". The pytest

@@ -152,12 +152,14 @@ Then, before running a production analysis:
     with `weights = 1 / P(family sampled)` when selection was on observed status
     with a known positive probability for every stratum. Check that your
     observed case rates plausibly match the prevalence behind your thresholds.
-    Under population sampling the fitter raises only on gross mismatch (about
-    1.67× at K = 0.05 with 1,500 families); under IPW it only warns, because
-    outcome-dependent weights invalidate that check. A match does not prove
-    joint-pattern positivity. A
-    mismatch may equally mean the prevalence is wrong rather than the sample
-    selected. Neither contract covers proband-ascertained families; those need
+    The population screen uses the exact directional binomial tail at the
+    six-sigma reference level, together with a minimum relative discrepancy.
+    For example, at K = 0.05 it flags enrichment from 132 cases among 1,500
+    informative families for that role (1.76×). Under IPW, outcome-dependent
+    weights make the descriptive warning uncalibrated. Matching marginal
+    rates does not establish joint-pattern positivity. A mismatch can arise
+    from a wrong prevalence or a selected sample. Neither contract covers
+    proband-ascertained families; those need
     an estimator that models the selection.
 13. For **joint covariance fitting**, supply one common case/control threshold
     per trait, model defensible shared-environment components, and inspect

@@ -60,5 +60,10 @@
   },
   "timing_note": "Uncontrolled statistical campaign; fit timings are not performance rankings.",
   "source_unchanged": true,
-  "finished_utc": "2026-09-16T08:25:08.663131+00:00"
+  "finished_utc": "2026-09-16T08:25:08.663131+00:00",
+  "archived_artifact_sha256": {
+    "replicates.json": "796bfe876d7ee50591c814b9cb52a9d7322fd33e367c1ad9dca9ddae22704228",
+    "summary.json": "80456d823e868b2ae7d1647d2bd66e0a2ad04790ccba885da98a9dbc7df74eaf",
+    "bench_pairwise_multi-vs-d4aa91e.diff": "63ee39d2b5c5e8ea1866bf2f15f7d7df45511e151a2da0a59abadda5fed9bffd"
+  }
 }

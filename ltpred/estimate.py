@@ -777,7 +777,7 @@ def _prepare_role_arrays(roles, lower, upper):
 
 def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
                          K_pop=None, use_mixture=False, c2=None, m2=None,
-                         mixture_require_pair=True):
+                         mixture_require_pair=True, *, bounds_prepared=False):
     """PA estimates for one or more targets on same-structure role arrays.
 
     ``roles`` labels the columns of ``lower``/``upper`` (no ``g`` -- the
@@ -786,8 +786,10 @@ def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
     for callers that run it globally over every family: a structure group may
     legitimately contain no mixture pair of its own (e.g. every family in the
     group is all-cases), so re-requiring one per group would reject a call the
-    global gate accepts. Per-entry validation still runs here."""
-    roles, lower, upper = _prepare_role_arrays(roles, lower, upper)
+    global gate accepts. Per-entry validation still runs here.
+    ``bounds_prepared`` is for slices already checked by `_prepare_role_arrays`."""
+    if not bounds_prepared:
+        roles, lower, upper = _prepare_role_arrays(roles, lower, upper)
     # det(cov[g,o])/trace(cov[g,o]) bounds its smallest eigenvalue. Stay well
     # above the legacy repair threshold; boundary requests retain that path.
     if (roles == ["o"] and not use_mixture and c2 in (None, 0) and m2 in (None, 0)

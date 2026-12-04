@@ -60,9 +60,12 @@ for measured recovery and cost.
 ## Fitting heritability from the family data
 
 `fit_heritability` alternates Gibbs augmentation of latent liabilities with a
-damped Haseman–Elston update. This is a **stochastic-approximation fixed
-point**, not posterior sampling: the trace is not a posterior chain and its
-mean is not a posterior mean.
+damped Haseman–Elston update. We regress liability cross-products on the
+pair's relationship coefficients.
+[Haseman and Elston (1972)](https://doi.org/10.1007/BF01066731),
+[Elston et al. (2000)](https://pubmed.ncbi.nlm.nih.gov/10861893/).
+
+The post-burn-in trace estimates a stochastic-approximation fixed point.
 
 ```python
 from ltpred import fit_heritability
@@ -105,8 +108,12 @@ and percentile endpoints are stable and report the value used.
 
 ## Deterministic pairwise fitting
 
-`fit_pairwise` estimates the same A/C/M fractions from binary relative-pair
-probabilities without sampling latent liabilities:
+`fit_pairwise` estimates the same A/C/M fractions by maximising a composite
+likelihood of binary relative-pair probabilities. We compute those
+probabilities by integrating the bivariate normal density at the two
+thresholds with respect to the correlation.
+[Lindsay (1988)](https://doi.org/10.1090/conm/080/999014),
+[Plackett (1954)](https://doi.org/10.1093/biomet/41.3-4.351).
 
 ```python
 from ltpred import fit_pairwise
@@ -126,10 +133,12 @@ normalised to mean one; the weighted marginal screen does not prove joint
 positivity or weight correctness.
 
 For an interior fit, `pw.covariance` follows `pw.component_order` and `pw.se`
-is its diagonal SD. The sandwich uses family-level score variation, so pairs
-sharing a member are not treated as independent. It is conditional on supplied
-thresholds and weights and is asymptotic, not a finite-sample calibration
-claim. At a component/residual boundary (within `max(1e-7, 10*tol)`),
+is its diagonal SD. The sandwich aggregates pair scores within each family
+before estimating score variation. This accounts for dependence among pairs
+within a family. The SE is asymptotic and conditional on supplied thresholds
+and weights. [Varin, Reid and Firth (2011)](https://www3.stat.sinica.edu.tw/statistica/oldpdf/A21n11.pdf).
+
+At a component/residual boundary (within `max(1e-7, 10*tol)`),
 `at_boundary` is true and covariance/SEs are `NaN`; `inference_status` also
 distinguishes insufficient clusters or information. Ordinary normal intervals
 and likelihood-ratio tests are then inappropriate. Bootstrap/profile inference
@@ -170,9 +179,12 @@ are model decompositions, not causal effects.
 
 Only jointly observed coordinates contribute. Missingness must preserve pair
 distributions; imputing a completely missing relative creates no identifying
-contrast. Family-cluster sandwich SEs and the correlation delta method are
-conditional on thresholds and weights. `parameter_order` indexes free
-covariance entries and `parameter_covariance` their joint uncertainty. A
+contrast. We propagate the family-cluster sandwich covariance to correlations
+by the delta method, conditional on thresholds and weights.
+[Oehlert (1992)](https://doi.org/10.1080/00031305.1992.10475842).
+
+`parameter_order` indexes free covariance entries and
+`parameter_covariance` their joint uncertainty. A
 boundary in any component withholds all normal SEs; the tolerance is
 `max(1e-7, 10*sqrt(tol))`. Correlations at or below that variance are `NaN`.
 
@@ -197,7 +209,8 @@ bias from N = 1,000 to 10,000 and across initial values. See
 ### When you can correct it: `sampling="ipw"`
 
 For a known design with positive inclusion probability `π` in every stratum,
-pass `weights = 1 / π`:
+pass `weights = 1 / π`.
+[Horvitz and Thompson (1952)](https://doi.org/10.1080/01621459.1952.10483446).
 
 ```python
 import numpy as np

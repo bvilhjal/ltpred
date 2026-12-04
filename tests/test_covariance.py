@@ -287,12 +287,11 @@ def test_kinship_inputs_canonicalize_accepted_numeric_asymmetry():
     np.testing.assert_array_equal(cov, cov.T)
 
 
-def test_kinship_environment_kernels_preserve_inbred_threshold_scale():
+@pytest.mark.parametrize("components", [{}, {"c2": 0.2, "c_kernel": np.ones((2, 2))}])
+def test_kinship_covariance_preserves_inbred_threshold_scale(components):
     A = np.array([[1.25, 0.5], [0.5, 1.0]])
-    C = np.ones((2, 2))
-    h2, c2 = 0.5, 0.2
-    cov = construct_covmat_from_kinship(
-        A, h2=h2, target=0, c2=c2, c_kernel=C).matrix
+    h2 = 0.5
+    cov = construct_covmat_from_kinship(A, h2=h2, target=0, **components).matrix
 
     raw_target_var = 1.0 + h2 * (A[0, 0] - 1.0)
     assert np.array_equal(np.diag(cov)[1:], np.ones(2))

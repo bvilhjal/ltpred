@@ -6,8 +6,8 @@ methods report inputs, the report source and the tracked PDF must agree with
 the committed CSV and JSON artifacts. Of the ledger numbers that docs prose
 repeats, only the array-API speedup and throughput ranges in
 ``docs/estimation.md`` (with their vintage) are pinned here, by
-``check_scaling_prose``. ``check_capsule_integrity`` checks whatever hash,
-thread and power-guard provenance each committed ``results.json`` capsule records.
+``check_scaling_prose``. The capsule checks verify recorded provenance for
+``results.json`` capsules and archived artifact hashes for joint-pairwise runs.
 """
 
 import csv
@@ -157,6 +157,24 @@ def check_capsule_integrity():
     return [path.parent.name for path in capsules]
 
 
+def check_joint_pairwise_capsules():
+    root = ROOT / "benchmarks" / "results"
+    capsules = ("2026-09-16-joint-pairwise", "2026-09-16-joint-pairwise-nulls")
+    for name in capsules:
+        capsule = root / name
+        manifest = json.loads(read(capsule / "manifest.json"))
+        hashes = manifest["archived_artifact_sha256"]
+        expected = {"replicates.json", "summary.json"}
+        if name == capsules[0]:
+            expected.add("bench_pairwise_multi-vs-d4aa91e.diff")
+        if set(hashes) != expected:
+            raise AssertionError(f"{name}: expected archived hashes for {sorted(expected)}")
+        for path, digest in hashes.items():
+            if hashlib.sha256((capsule / path).read_bytes()).hexdigest() != digest:
+                raise AssertionError(f"{name}/{path}: archived SHA-256 differs")
+    return capsules
+
+
 def check_pa_robustness():
     rows = csv_rows("bench_pa_robustness.csv")
     agrees = [float(row["agree"]) for row in rows if row.get("agree")]
@@ -231,7 +249,10 @@ def check_r_lock():
         "pa_one": f"{pa_one:.0f} ± {pa_one_se:.0f}×",
     }
 
-    require(RESULTS, *detailed.values())
+    corr, _ = mean_se(rows, "corr_gibbs_ltfhplus")
+    rmse, rmse_se = mean_se(rows, "rmse_gibbs_ltfhplus")
+    require(RESULTS, *detailed.values(),
+            f"corr = {corr:.4f}, RMSE = {rmse:.4f} ± {rmse_se:.4f}")
     require(ROOT / "paper/tables/headlines.tex", f"{gibbs:.2f} $\\pm$", f"{pa:.0f} $\\pm$")
     require(REPORT_TEX, f"{gibbs:.2f}", f"{pa:.0f}",
             f"{gibbs_one:.3f}", f"{pa_one:.0f}")
@@ -327,11 +348,88 @@ def check_paper_tables():
         yield "reported se", f"{se:.4f}"
         yield "ratio", f"{sd / se:.0f}$\\times$"
 
-    total = (cells("gwas_power", csv_rows("bench_gwas_power.csv"), gwas)
+    gwas_rows = csv_rows("bench_gwas_power.csv")
+    labels = {"case_control": "case/control", "oracle (true g)": "oracle true g"}
+    for row in gwas_rows:
+        label = labels.get(row["phenotype"], "classic " + row["phenotype"])
+        formatted = {name: cell.replace(r"$\pm$", "±").replace(r"$\times$", "×")
+                     .replace(r"\%", "%") for name, cell in gwas(row)}
+        ncp = formatted.get("ncp", "1.00×")
+        require(RESULTS, f"| {label} | {formatted['chi2']} | {ncp} | "
+                f"{formatted['power']} | {formatted['lambda']} |")
+
+    total = (cells("gwas_power", gwas_rows, gwas)
              + cells("confounding", csv_rows("bench_confounding.csv"), confounding)
              + cells("fit_heritability", csv_rows("bench_fit_heritability.csv"),
                      heritability))
     return total
+
+
+def check_integrated_panel():
+    rows = [row for row in csv_rows("bench_ltfhpp_personalization.csv")
+            if row["row_type"] == "replicate" and row["panel"] == "main_ablation"]
+    labels = {
+        "case/control": "case/control",
+        "ADuLT (no family history)": "ADuLT (full personalised proband CIP, no FH)",
+        "LT-FH (single K)": "LT-FH single-K",
+        "FH + age CIP": "FH + age CIP (ablation)",
+        "FH + age + sex CIP": "FH + age + sex CIP (ablation)",
+        "FH + age + cohort CIP": "FH + age + cohort CIP (ablation)",
+        "LT-FH++ (full CIP)": "LT-FH++ (full age + sex + cohort CIP)",
+    }
+    keys = ("corr_g_adjusted", "calibration_slope_adjusted", "effN_vs_cc_adjusted",
+            "lambda_strat_raw", "lambda_strat_adjusted")
+    table = ROOT / "paper/tables/integrated_panel.tex"
+    for phenotype, label in labels.items():
+        group = [row for row in rows if row["phenotype"] == phenotype]
+        corr, slope, ncp, raw, adjusted = (
+            f"{mean:.3f} $\\pm$ {se:.3f}"
+            for mean, se in (mean_se(group, key) for key in keys)
+        )
+        require(table, f"{label} & {corr} & {slope} & {ncp}$\\times$ & "
+                f"{raw} $\\to$ {adjusted}")
+
+    checked = [row for row in rows if int(row["gibbs_n_used"])]
+    if any(int(row[key]) for key in ("gibbs_nonfinite_n", "gibbs_unconverged_n")
+           for row in checked):
+        raise AssertionError("Integrated benchmark Gibbs cross-checks did not all converge")
+    agreement = statistics.fmean(float(row["gibbs_agreement"]) for row in checked)
+    mcse = max(float(row["gibbs_mcse_max"]) for row in checked)
+    nrmse, slope, diff = (statistics.fmean(float(row[key]) for row in checked)
+                          for key in ("gibbs_nrmse_score_sd", "gibbs_vs_pa_slope",
+                                      "gibbs_minus_pa_mean"))
+    require(RESULTS, f"mean PA/Gibbs agreement {agreement:.5f}",
+            f"PA/Gibbs agreement is {agreement:.6f}", f"maximum MCSE {mcse:.4f}",
+            f"normalized RMSE is {nrmse:.4f} score SD", f"is {slope:.3f},",
+            f"Gibbs-minus-PA difference is {diff:+.4f}")
+    return 4 * len(labels)
+
+
+def check_pairwise_recovery():
+    rows = csv_rows("bench_pairwise_recovery.csv")
+    for a in (row for row in rows if row["comp"] == "A"):
+        n = a["n_fam"]
+        c, m = (one(rows, comp=comp, n_fam=n) for comp in ("C", "M"))
+        bias = " | ".join(f"{float(row['bias']):+.4f}" for row in (a, c, m))
+        pinned = f"{100 * float(m['pinned_frac']):.1f}%"
+        require(RESULTS, f"| {int(n):,} | {int(a['reps']):,} | {bias} | "
+                f"{float(a['se_over_sd']):.2f} | {float(a['coverage']):.3f} | {pinned} |")
+        if n == "1500":
+            require(RESULTS, f"pinned at zero in {pinned} of replicates")
+
+
+def check_personalised_resources():
+    rows = csv_rows("bench_personalised_compare.csv")
+    labels = {
+        "ltfhplus_gibbs": "LTFHPlus Gibbs", "ltpred_gibbs": "ltpred Gibbs",
+        "ltfgrs_pa_mixture": "LTFGRS PA mixture", "ltpred_pa_mixture": "ltpred PA mixture",
+        "ltpred_pa": "ltpred PA",
+    }
+    for estimator, label in labels.items():
+        group = [row for row in rows if row["estimator"] == estimator]
+        mean = statistics.fmean(float(row["ms_per_family"]) for row in group)
+        rss = statistics.fmean(float(row["peak_rss_bytes"]) for row in group) / 2**20
+        require(RESULTS, f"| {label} | {mean:.3f} | {rss:.1f} |")
 
 
 def report_inputs():
@@ -496,12 +594,14 @@ def main():
     version, release_date = version_and_date()
     scaling = check_scaling()
     scaling_prose = check_scaling_prose()
-    capsules = check_capsule_integrity()
+    capsules = check_capsule_integrity() + list(check_joint_pairwise_capsules())
     pa_robust = check_pa_robustness()
     cc, en, n_fam = check_ipw()
     r_lock = check_r_lock()
     pgs = check_pgs()
-    table_cells = check_paper_tables()
+    table_cells = check_paper_tables() + check_integrated_panel()
+    check_pairwise_recovery()
+    check_personalised_resources()
     time_memory = check_time_memory_rerun()
     check_report(version, release_date, scaling, r_lock, pgs, pa_robust, time_memory)
     print(

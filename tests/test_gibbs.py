@@ -348,6 +348,9 @@ def test_gibbs_params_rejects_non_symmetric_and_indefinite_covmat():
     singular = np.ones((2, 2))
     with pytest.raises(ValueError, match="positive-definite"):
         gibbs_params(singular)
+    # A Cholesky factor exists, but this fails the relative rank cutoff.
+    with pytest.raises(ValueError, match="relative tolerance"):
+        gibbs_params(np.diag([1.0, 1e-13]))
     with pytest.raises(ValueError, match="positive-definite"):
         rtmvnorm_gibbs(singular, n_sim=10, burn_in=0)
     # Precomputed parameters are an optimisation, not a covariance-validation

@@ -97,11 +97,12 @@ Only unpinned interval factors remain. Integrating in a Gaussian coordinate
 system adapted to the posterior mode further prevents rare observations
 from placing most posterior mass beyond the original prior-centered nodes.
 The mode is found by Newton's method on the convex negative log
-posterior, with its exact gradient and Hessian and Armijo backtracking; it
-stops on a negligible step, a failed line search, or a decrease at
+posterior, with its exact gradient and Hessian and Armijo backtracking
+\cite{armijo1966}. It stops on a negligible step, a failed line search, or a decrease at
 floating-point resolution, and fails after $80$ iterations. The tensor
-Gauss--Hermite grid is centred there, scaled by the inverse-Hessian Cholesky
-factor and importance-reweighted by prior times interval likelihoods.
+Gauss--Hermite grid \cite{dlmfquadrature} is centred there, scaled by the
+inverse-Hessian Cholesky factor and importance-reweighted by prior times interval
+likelihoods.
 Products and normalizing constants are evaluated in log space.
 
 To recover the proband, let $S=b_o^\mathsf{T}z$, $v_o=1-q/2$, and
@@ -174,7 +175,8 @@ variance. For a pair,
  \label{eq:pairwise-rho}
 \end{equation}
 Let $p_{ab}(t,\rho)$ be its bivariate-normal probability for binary outcomes
-$a,b\in\{0,1\}$ at threshold $t$. The composite log likelihood is
+$a,b\in\{0,1\}$ at threshold $t$. The composite log likelihood
+\cite{lindsay1988} is
 \begin{equation}
  \ell_c(\theta)=\sum_f w_f\sum_{(i,j)\in f}
            \log p_{y_i y_j}\{t,\rho_{ij}(\theta)\}.
@@ -187,7 +189,8 @@ so their weighted $2\times2$ tables can be accumulated once. This compresses
 \emph{the composite objective}; it does not make pair counts sufficient for
 the full multivariate family likelihood.
 
-At a common threshold, a stable expression for a discordant cell is
+At a common threshold, integrating Plackett's correlation derivative
+\cite{plackett1954} gives a stable expression for a discordant cell,
 \begin{equation}
  p_{01}(t,\rho)=\frac{1}{2\pi}\int_{\arcsin\rho}^{\pi/2}
        \exp\!\left\{-\frac{t^2}{1+\sin u}\right\}\,du.
@@ -200,7 +203,8 @@ low-dimensional constrained optimization \cite{renard2004,bravo2019}.
 
 Within-family pairs are dependent. At an identifiable interior solution,
 let $s_f$ be the family score, $H=-\nabla^2\ell_c$, and $J$ the empirical
-outer-product sum of weighted family scores. The sandwich covariance is
+outer-product sum of weighted family scores. The sandwich covariance
+\cite{varin2011} is
 \begin{equation}
  \widehat{\Var}(\widehat\theta)=H^{-1}JH^{-1}.
  \label{eq:pairwise-sandwich}
@@ -247,20 +251,21 @@ latent imputation. The fitter rejects deficient observed designs, overlapping
 person IDs, and failed or infeasible optimisation. Independent families,
 population sampling or known positive family inclusion probabilities, and
 missingness that preserves pair distributions are required. Family-score
-sandwich covariance and a delta method give conditional sampling SEs; thresholds
-and weights are held fixed. Any covariance boundary withholds all normal SEs,
+sandwich covariance and the delta method \cite{oehlert1992} give sampling SEs
+conditional on thresholds and weights. Any covariance boundary withholds all normal SEs,
 and correlations with negligible component variance are undefined.
 
 The \href{https://github.com/bvilhjal/ltpred/tree/main/benchmarks/results/2026-09-16-joint-pairwise}{16 September development capsule}
 retains repeated recovery and coverage checks for signed and null correlations,
 shared environment, missing observations, positive IPW, and omitted shared
 components. Coverage conditions on available interior SEs and does not establish
-boundary inference or general calibration for register data. The archived
-source predates the version-only change to v0.7.0. Multi-trait liability scoring
+boundary inference or general calibration for register data. The capsule
+records the development checkout and how to reconstruct its measured source.
+Multi-trait liability scoring
 still uses $G\otimes A+E\otimes I$; folding $S+T$ into its residual would change
 the model.
 
-\subsection{Time and memory between versions}
+\subsection{Time and memory in v0.6.0 and v0.6.1}
 \label{sec:time-memory}
 
 The 9 September 2026 rerun compares clean v0.6.1 (\texttt{b516271}) with

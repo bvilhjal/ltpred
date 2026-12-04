@@ -2,13 +2,21 @@
 
 The opt-in `fit_pairwise_multi` implementation was checked in 1,800 independent-cohort fits: 200 replicates per scenario, each generated from 3,000 nuclear families (`o, m, f, s1, s2`). The same seed indexes pair scenarios for comparison; cohorts within a scenario are independent. Trait prevalences are 0.10 and 0.20. There were **zero failed fits**, with every attempt retained.
 
-This is a development checkout based on `6a3c574`, with package version still 0.6.2; it is not a published release. The main and null campaigns used identical package source hashes. Each directory retains individual source hashes, versions, command, configuration, all replicate estimates/SEs and summaries. The second campaign only extends the benchmark script with null scenarios. Both manifests confirm unchanged source during execution. The snapshots and current package hashes were checked after both runs.
+Both campaigns ran from a development checkout with uncommitted changes
+on top of `6a3c574` and package version 0.6.2. The manifests record the
+dirty paths, commands, environments and source hashes. Package source
+hashes are identical across the two campaigns and were stable during
+each run.
 
-The measured package sources are those of the v0.7.0 commit `d4aa91e` with
-`__version__ = "0.6.2"`; the null campaign's benchmark script is also that
-commit's, and the main campaign's lacks only the two null scenarios
-([`bench_pairwise_multi-vs-d4aa91e.diff`](bench_pairwise_multi-vs-d4aa91e.diff)).
-The per-file SHA-256s in each `manifest.json` verify a reconstruction.
+The later commit `d4aa91e` provides the files needed to reconstruct the
+measured source. Export `ltpred/` and `benchmarks/bench_pairwise_multi.py`
+from that commit and set `__version__ = "0.6.2"` in
+`ltpred/__init__.py`. For the main campaign, also apply
+[`bench_pairwise_multi-vs-d4aa91e.diff`](bench_pairwise_multi-vs-d4aa91e.diff)
+from the export root with `patch -p1`. On 4 December 2026 both
+reconstructions matched all 22 per-file SHA-256s recorded at run time.
+The `archived_artifact_sha256` fields were added on the same date to
+record the checksums of the already committed results and patch.
 
 **Table 1. Bias and conditional 95% interval coverage for the two correlations.** Bias includes all finite point estimates. Parentheses give Monte Carlo SE of the bias. Coverage uses only fits with available interior SEs; the last column shows this denominator out of 200.
 

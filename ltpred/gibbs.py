@@ -756,23 +756,11 @@ def _advance_rng():
 
 
 def _gibbs_advance_chain(P, sd, lowers, uppers, fixed, x, n_sweeps):
-    """Advance many families' truncated-MVN chains in place by ``n_sweeps`` sweeps.
+    """Advance persistent fit chains ``x`` in place, holding pins fixed.
 
-    An internal fitting primitive of `ltpred.fit`; arguments are not validated,
-    and public callers control reproducibility through the fitters' ``seed``.
-    Unlike `_gibbs_round` (which runs fresh independent chains and
-    returns their running sums), this keeps a **persistent** state ``x``
-    (``F x d``, updated in place) that the caller carries across outer
-    iterations — the data-augmentation step of a variance-component fit,
-    where the covariance (hence ``P``/``sd``, from `gibbs_params`) changes
-    between calls.
-    ``lowers``/``uppers`` are the ``(F, d)`` bounds, and ``fixed[f, j]``
-    coordinates (pinned cases) are held. ``n_sweeps <= 0`` does nothing. The
-    family loop is parallel when Numba is installed and serial otherwise.
-
-    Uniforms are generated before entering ``prange`` so a seeded fit is exact
-    regardless of how Numba schedules families across worker threads. Generation
-    is thread-local (isolating concurrent fits) and chunked to cap temporary memory.
+    The fitter carries these chains across covariance updates. Uniforms are
+    generated in thread-local blocks before ``prange`` to bound memory and
+    keep seeded fits independent of worker scheduling.
     """
     n_sweeps = int(n_sweeps)
     n_families, d = x.shape
