@@ -309,28 +309,6 @@ def test_bootstrap_fit_resamples_ipw_weights_with_families():
             families, aligned_mean, weights=weights[:-1], n_boot=2, seed=0)
 
 
-def _sim_vc(fam, props, n, seed, prev=0.1):
-    """Families under liab = sum_c sqrt(props[c]) * N(0, K_c) + e, thresholded at
-    prevalence ``prev``. ``props`` maps a component ('A', 'C', 'M') to its variance
-    proportion; the residual ``e2 = 1 - sum(props)``."""
-    import numpy as np
-    from ltpred.covariance import correct_positive_definite
-    from ltpred.thresholds import liability_threshold
-    from ltpred.fit import _component_matrix
-    tot = sum(props.values())
-    Sig = (1.0 - tot) * np.eye(len(fam))
-    for c, v in props.items():
-        if v > 0:
-            Sig = Sig + v * _component_matrix(fam, c)
-    Sig, _ = correct_positive_definite(Sig)
-    rng = np.random.default_rng(seed)
-    L = rng.multivariate_normal(np.zeros(len(fam)), Sig, size=n)
-    t = float(liability_threshold(prev))
-    return [Family(i, [Member(r, (t if L[i, c] > t else -np.inf),
-                              (np.inf if L[i, c] > t else t)) for c, r in enumerate(fam)])
-            for i in range(n)]
-
-
 def test_is_mates_predicate():
     from ltpred.fit import _is_mates
     assert _is_mates("m", "f") and _is_mates("f", "m")
@@ -360,18 +338,18 @@ def test_component_matrix_rejects_non_psd(monkeypatch):
         assert np.min(np.linalg.eigvalsh(K)) > -1e-8
 
 
-def test_variance_component_preparer_keeps_exact_singular_kernels():
+def test_variance_component_preparer_keeps_exact_singular_kernels(simulate_variance_components):
     import importlib
 
     fit_mod = importlib.import_module("ltpred.fit")
-    families = _sim_vc(["o", "s1", "m", "f"], {"A": 0.4, "C": 0.2},
+    families = simulate_variance_components(["o", "s1", "m", "f"], {"A": 0.4, "C": 0.2},
                        10, seed=21)
     group = fit_mod._prepare_component_group(families, list(range(10)), ["A", "C"])
     roles = group["roles"]
     oi, si = roles.index("o"), roles.index("s1")
     assert group["K"]["C"][oi, si] == 1.0
     assert np.min(np.linalg.eigvalsh(group["K"]["C"])) > -1e-8
-    mate_families = _sim_vc(["m", "f"], {"A": 0.4, "M": 0.2},
+    mate_families = simulate_variance_components(["m", "f"], {"A": 0.4, "M": 0.2},
                             10, seed=23)
     mate_group = fit_mod._prepare_component_group(
         mate_families, list(range(10)), ["A", "M"])
@@ -379,11 +357,11 @@ def test_variance_component_preparer_keeps_exact_singular_kernels():
         mate_group["K"]["M"], np.ones((2, 2)))
 
 
-def test_scalar_preparer_keeps_exact_additive_kernel():
+def test_scalar_preparer_keeps_exact_additive_kernel(simulate_variance_components):
     import importlib
 
     fit_mod = importlib.import_module("ltpred.fit")
-    families = _sim_vc(["o", "s1", "m", "f"], {"A": 0.4}, 10, seed=22)
+    families = simulate_variance_components(["o", "s1", "m", "f"], {"A": 0.4}, 10, seed=22)
     group = fit_mod._prepare_component_group(families, list(range(10)), ["A"])
     roles = group["roles"]
     expected = np.array([
@@ -393,7 +371,7 @@ def test_scalar_preparer_keeps_exact_additive_kernel():
     np.testing.assert_array_equal(group["K"]["A"], expected)
 
 
-def test_c_component_groups_same_side_avuncular():
+def test_c_component_groups_same_side_avuncular(simulate_variance_components):
     # a parent and their full sibs (aunts/uncles) form one sibship for C: the block
     # {m, mau1, mau2} must be a complete PSD block, not a non-PSD chain.
     from ltpred.fit import _is_full_sib, _component_matrix
@@ -404,7 +382,7 @@ def test_c_component_groups_same_side_avuncular():
     assert np.allclose(K, np.ones((3, 3)))           # full sibship block, not a chain
     assert np.min(np.linalg.eigvalsh(K)) > -1e-8
     # so fitting A+C on such a structure no longer trips the PSD guard
-    fams = _sim_vc(["o", "m", "mau1", "mau2"], {"A": 0.4, "C": 0.2}, 300, seed=21)
+    fams = simulate_variance_components(["o", "m", "mau1", "mau2"], {"A": 0.4, "C": 0.2}, 300, seed=21)
     r = fit_variance_components(
         fams, ("A", "C"), n_iter=80, burn_in=25, seed=1,
         sampling="population")
@@ -412,12 +390,12 @@ def test_c_component_groups_same_side_avuncular():
 
 
 @pytest.mark.slow
-def test_variance_components_recovers_couple_env():
+def test_variance_components_recovers_couple_env(simulate_variance_components):
     # additive + couple (spousal) environment: M loads on the genetically-unrelated
     # mate pairs (m,f), (mgm,mgf), (pgm,pgf); A on the related pairs. The HE
     # regression separates them because mates have A=0.
     fam = ["o", "m", "f", "mgm", "mgf", "pgm", "pgf"]
-    fams = _sim_vc(fam, {"A": 0.4, "M": 0.2}, 3500, seed=11)
+    fams = simulate_variance_components(fam, {"A": 0.4, "M": 0.2}, 3500, seed=11)
     r = fit_variance_components(
         fams, ("A", "M"), n_iter=800, burn_in=250, seed=1,
         sampling="population")
@@ -427,10 +405,10 @@ def test_variance_components_recovers_couple_env():
 
 
 @pytest.mark.slow
-def test_variance_components_no_spurious_couple_env():
+def test_variance_components_no_spurious_couple_env(simulate_variance_components):
     # purely additive data -> M should stay near 0 (no spurious couple environment)
     fam = ["o", "m", "f", "mgm", "mgf", "pgm", "pgf"]
-    fams = _sim_vc(fam, {"A": 0.5}, 3500, seed=12)
+    fams = simulate_variance_components(fam, {"A": 0.5}, 3500, seed=12)
     r = fit_variance_components(
         fams, ("A", "M"), n_iter=700, burn_in=200, seed=1,
         sampling="population")
@@ -438,9 +416,9 @@ def test_variance_components_no_spurious_couple_env():
     assert 0.38 < r.components["A"] < 0.62          # true 0.50, unbiased by fitting M
 
 
-def test_variance_components_couple_env_needs_mate_pairs():
+def test_variance_components_couple_env_needs_mate_pairs(simulate_variance_components):
     # M is identified only from mate pairs; a sib-only structure has none -> singular
-    fams = _sim_vc(["o", "s1", "s2"], {"A": 0.5}, 400, seed=13)
+    fams = simulate_variance_components(["o", "s1", "s2"], {"A": 0.5}, 400, seed=13)
     with pytest.raises(ValueError, match="not identified"):
         fit_variance_components(
             fams, ("A", "M"), n_iter=100, burn_in=30,
@@ -448,11 +426,11 @@ def test_variance_components_couple_env_needs_mate_pairs():
 
 
 @pytest.mark.slow
-def test_variance_components_joint_A_C_M_identified():
+def test_variance_components_joint_A_C_M_identified(simulate_variance_components):
     # a 3-generation pedigree identifies all three at once: A from the related pairs,
     # C from the full-sib excess (o,s1,s2), M from the mate pairs (m,f)/(mgm,mgf).
     fam = ["o", "s1", "s2", "m", "f", "mgm", "mgf"]
-    fams = _sim_vc(fam, {"A": 0.35, "C": 0.2, "M": 0.15}, 4000, seed=14)
+    fams = simulate_variance_components(fam, {"A": 0.35, "C": 0.2, "M": 0.15}, 4000, seed=14)
     r = fit_variance_components(
         fams, ("A", "C", "M"), n_iter=900, burn_in=300, seed=1,
         sampling="population")
@@ -596,36 +574,11 @@ def test_moment_fitters_make_population_sampling_contract_explicit():
     assert not recorded
 
 
-def _coherent_varying_bounds(n_fam=30, seed=1, *, mixed_geometry=False):
-    """Simulated liabilities observed through exogenous person-specific bounds."""
-    sim = simulate_under_LTM_single(fam_vec=["m", "f", "s1"], h2=0.5,
-                                    pop_prev=0.1, n_sim=n_fam, seed=seed)
-    roles = [role for role in sim.roles if role != "g"]
-    families = []
-    for i in range(n_fam):
-        members = []
-        for j, role in enumerate(roles):
-            value = float(sim.liabilities[i, sim.roles.index(role)])
-            geometry = (i + 3 * j) % 17
-            if mixed_geometry and geometry == 0:
-                lower = upper = value
-            elif mixed_geometry and geometry == 1:
-                lower, upper = value - 0.05, value + 0.05
-            else:
-                # Deterministic in family/member identity, not in the latent value.
-                threshold = -0.4 + 0.15 * ((i + 2 * j) % 9)
-                lower, upper = ((threshold, np.inf) if value > threshold
-                                else (-np.inf, threshold))
-            members.append(Member(role, lower, upper))
-        families.append(Family(i, members))
-    return families
-
-
-def test_moment_fitters_reject_coherent_person_specific_rectangles():
+def test_moment_fitters_reject_coherent_person_specific_rectangles(coherent_bounds):
     # Personalised/pinned bounds are outside this implementation's validated
     # fitting scope. Their geometry alone triggers the guard; this test does
     # not establish bias or invalidate the total-expectation moment identity.
-    fams = _coherent_varying_bounds(mixed_geometry=True)
+    fams = coherent_bounds(mixed_geometry=True)
     assert any(m.lower == m.upper for f in fams for m in f.members)
     assert any(np.isfinite(m.lower) and np.isfinite(m.upper) and m.lower < m.upper
                for f in fams for m in f.members)
@@ -638,8 +591,8 @@ def test_moment_fitters_reject_coherent_person_specific_rectangles():
                                 inner_sweeps=1, seed=1, sampling="population")
 
 
-def test_general_rectangles_still_receive_standard_bounds_validation():
-    fams = _coherent_varying_bounds()
+def test_general_rectangles_still_receive_standard_bounds_validation(coherent_bounds):
+    fams = coherent_bounds()
     fams[0].members[0].lower = 1.0
     fams[0].members[0].upper = 0.0
     with pytest.raises(ValueError, match="reversed bounds"):
@@ -691,10 +644,9 @@ def test_population_case_rate_guard_catches_proband_ascertainment():
     # every proband affected; relatives at the population rate
     fams = [_cc_family(i, roles, [True] + list(rng.random(3) < 0.05), t)
             for i in range(800)]
-    with pytest.raises(ValueError, match="not consistent with sampling='population'"):
+    with pytest.raises(ValueError, match="not consistent with sampling='population'") as error:
         fit_heritability(fams, n_iter=50, burn_in=10, sampling="population")
-    with pytest.raises(ValueError, match=r"Role 'o'"):
-        fit_heritability(fams, n_iter=50, burn_in=10, sampling="population")
+    assert "Role 'o'" in str(error.value)
 
 
 def test_population_case_rate_guard_flags_relatives_not_just_the_proband():

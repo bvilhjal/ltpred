@@ -131,11 +131,6 @@ def test_correct_positive_definite_fixes_non_pd():
     assert np.allclose(np.diag(fixed), np.diag(bad))  # diagonal preserved
 
 
-def test_invalid_role_raises():
-    with pytest.raises(ValueError):
-        get_relatedness("o", "zzz", 0.5)
-
-
 @pytest.mark.parametrize("bad", ["s1abc", "c1x2", "zzz", "go", "m1", "s1.2"])
 def test_malformed_roles_rejected(bad):
     # fullmatch validation rejects trailing junk instead of silently accepting it

@@ -54,11 +54,7 @@ def _role_stem(role):
 
 
 def _draw_ages(roles, n, rng):
-    """Generation-consistent current ages: parents older than the proband.
-
-    Proband age ~ U(20, 55); role ``r`` gets that plus ``_AGE_GAP[stem]``
-    (0 if unknown) plus N(0, sd) noise, sd 0 for ``o``, 4 for gaps of 20+
-    years, else 3; clipped to [1, 110]."""
+    """Draw current ages around role-specific gaps from the proband."""
     age_o = rng.uniform(20.0, 55.0, size=n)
     ages = {}
     for role in roles:
@@ -107,17 +103,7 @@ class Simulation:
 
 
 def _record_onset(aoo, onset_resolution):
-    """The onset age a register would *record*, at ``onset_resolution`` years.
-
-    Registers record onset on a grid (a year, a quarter), not to the instant, and
-    every case bound is derived from that recorded value -- so the same rounding
-    must apply to whichever ``case_encoding`` is in use, otherwise ``pin`` and
-    ``interval`` would silently describe different observation processes.
-    ``onset_resolution=None`` records the exact simulated onset. That makes the
-    pin reproduce the true liability up to the round trip through the CIP curve,
-    which is lossless except at the extreme upper tail, where
-    `ltpred.thresholds._convert_cir_to_age` clamps the implied onset age
-    at 0 and the liability cannot be recovered from it."""
+    """Record onset in years on the common grid for all case encodings."""
     if onset_resolution is None:
         return aoo
     return round(aoo / onset_resolution) * onset_resolution
@@ -413,9 +399,7 @@ def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "
                       case_encoding=case_encoding, onset_rho=onset_rho)
 
 
-# ---------------------------------------------------------------------------
 # Population-register simulation (use I / use III input, with known truth)
-# ---------------------------------------------------------------------------
 
 def _phensim():
     """phensim (the ``[sim]`` extra), which draws pedigrees and Mendelian values."""
@@ -613,9 +597,7 @@ def simulate_register_liabilities(rng: np.random.Generator, ids: Sequence,
         residual_var=residual_var)
 
 
-# ---------------------------------------------------------------------------
 # Follow-up records for cumulative-incidence (step 2) estimation
-# ---------------------------------------------------------------------------
 
 @dataclass
 class FollowupSimulation:
@@ -699,9 +681,7 @@ def simulate_followup_records(rng: np.random.Generator, n: int, *,
         n_dropped=int(n - int(ok.sum())))
 
 
-# ---------------------------------------------------------------------------
 # Multi-trait families under the liability-threshold model
-# ---------------------------------------------------------------------------
 
 _MULTI_ROLES = ("o", "m", "f", "s1", "s2")
 _MULTI_FATHER = ("f", None, None, "f", "f")

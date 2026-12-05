@@ -14,7 +14,7 @@ Poppler. Changing an equation also requires Tectonic.
 
 # Technical report
 
-`ltpred_methods.pdf` gives the detailed derivation for v0.8.3 (4 December 2026)
+`ltpred_methods.pdf` gives the detailed derivation for v0.8.4 (5 December 2026)
 for colleagues who already know GWAS, pedigree `h²` and Falconer's threshold model.
 Its Figure 1 maps the notes: how records, incidence and covariance become a
 score, and the separate data contract for fitting. The benchmark tables

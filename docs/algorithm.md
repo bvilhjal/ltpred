@@ -330,12 +330,12 @@ $r_e$ and their SEs by the delta method.
 
 ## Methods report
 
-The [methods PDF](https://github.com/bvilhjal/ltpred/blob/main/report/ltpred_methods.pdf)
-is the portable, detailed derivation for v0.8.3 (4 December 2026), retaining the
-historical v0.7.4 benchmark evidence. It is not an additional onboarding guide or a timing
-report for today's checkout. [Report sources and rebuild instructions](https://github.com/bvilhjal/ltpred/blob/main/report/README.md)
-live with the PDF; [the benchmark ledger](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md)
-owns the dated measurements and links to retained data and provenance.
+The detailed derivation is in the
+[methods PDF](https://github.com/bvilhjal/ltpred/blob/main/report/ltpred_methods.pdf).
+The [report README](https://github.com/bvilhjal/ltpred/blob/main/report/README.md)
+gives its version, sources and rebuild instructions. Find dated measurements
+and their provenance in the
+[benchmark ledger](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md).
 
 Method citations are collected in
 [CITATION.cff](https://github.com/bvilhjal/ltpred/blob/main/CITATION.cff) and the

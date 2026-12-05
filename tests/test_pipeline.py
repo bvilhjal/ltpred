@@ -111,7 +111,7 @@ def test_pipeline_selected_relationships_are_bounded_and_cache_size_independent(
     def forbidden(*args, **kwargs):
         raise AssertionError("selected-pair inference constructed full closure kinship")
 
-    monkeypatch.setattr(pipeline_module, "kinship_from_pedigree", forbidden)
+    monkeypatch.setattr(pipeline_module, "_dense_relationships", forbidden)
     for cap, fraction in [(0, 2), (10**6, 10**6)]:  # too deep; too few selected
         monkeypatch.setattr(pipeline_module, "_DENSE_KINSHIP_MAX_MEMBERS", cap)
         monkeypatch.setattr(pipeline_module,

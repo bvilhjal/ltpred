@@ -440,14 +440,9 @@ def _pa_kernel_mixture(cov, lowers, uppers, K_is, K_pops, est, var):
 
 
 def _pin_tolerance(lowers, values, n):
-    """Compatibility tolerance for a pin-determined value against its bounds.
-
-    ``128 * eps * n * max(1, |values|)`` with ``eps`` taken from the bounds'
-    stored dtype: float32 bounds (the batched APIs' memory-saving dtype) carry
-    their own storage rounding, and a coherent float64 configuration whose
-    pin and bound round to opposite sides must not read as a contradiction.
-    Pin-versus-pin contradictions use distinct user-supplied values and keep
-    the tight float64 tolerance inside `_condition_pins`."""
+    """Scale pin-to-bound tolerance by the bounds' storage precision."""
+    # Float32 storage can round a coherent pin and bound to opposite sides.
+    # The pin-to-pin test in _condition_pins uses float64 precision.
     eps = (np.finfo(lowers.dtype).eps if lowers.dtype == np.float32
            else np.finfo(float).eps)
     return 128 * eps * n * np.maximum(1.0, np.abs(values))

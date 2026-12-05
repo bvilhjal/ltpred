@@ -32,11 +32,9 @@ Register the trusted publisher for the `ltpred` project at
 1. Bump `__version__` in `ltpred/__init__.py` (the sole source of truth for the
    distribution; `pyproject.toml` reads it dynamically) and move the
    `## Unreleased` section of `CHANGELOG.md` under the new `## X.Y.Z — <date>`
-   heading. Four files carry the version independently of that attribute and
-   drift when missed: `CITATION.cff` (`version` and `date-released`) and
-   `report/ltpred_methods.tex` (the `v` string and `\date{}`), which
-   `scripts/check_evidence.py` checks, and `report/README.md` and
-   `docs/algorithm.md` (§ Methods report), which nothing checks.
+   heading. Update the version and release date in `CITATION.cff`,
+   `report/ltpred_methods.tex` and `report/README.md`.
+   `scripts/check_evidence.py` checks the citation file and LaTeX source.
 2. Confirm CI is green on `main`: `test` (fast tier, 3.9–3.13 and 3.14t, plus macOS 3.12), `test-slow` (slow tier, 3.12),
    `research-tests`, `lint` (`ruff`), `test-no-numba`, `oldest-deps` (3.9 at the
    minimum NumPy/SciPy), `examples`, `build` (wheel and sdist) and `docs` (strict

@@ -673,17 +673,11 @@ def test_estimator_seed_rejects_values_outside_uint32(seed):
         _seed_probe(seed)
 
 
-def test_base_seeds_none_gives_valid_seeds_and_negatives_raise():
-    # Since review 2026-10-07, seed=None draws fresh per-family entropy seeds;
-    # the kernel's -1 unseeded sentinel is no longer produced by the estimator
-    # path (an unseeded family replayed the leftover Numba RNG state of a
-    # previous seeded call). A negative user seed still raises instead of
-    # landing on the sentinel.
+def test_base_seeds_none_gives_fresh_uint32_seeds():
+    # Explicit seeds prevent families from reusing the kernel's previous RNG state.
     seeds = _base_seeds(None, 3, 100)
     assert (seeds >= 0).all() and (seeds <= (1 << 32) - 1).all()
     assert not np.array_equal(seeds, _base_seeds(None, 3, 100))  # fresh entropy
-    with pytest.raises(ValueError, match="seed must be in"):
-        _base_seeds(-1, 3, 100)
     assert (_base_seeds(0, 3, 100) >= 0).all()
 
 

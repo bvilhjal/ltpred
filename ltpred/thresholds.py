@@ -29,11 +29,7 @@ __all__ = ["convert_age_to_cir", "convert_age_to_thresh",
 
 
 def _validate_pop_prev(pop_prev):
-    """Prevalences must lie in the open interval (0, 1), elementwise.
-
-    At 0 or 1 the liability threshold ``Phi^-1(1 - K)`` is an infinity (a K=0
-    "case" pin at ``(inf, inf)`` reaches the sampler), and outside the interval
-    the ppf is NaN -- both silent on the way in, so reject them here."""
+    """Require prevalences in (0, 1) so liability thresholds are finite."""
     prev = np.asarray(pop_prev, dtype=float)
     if np.any(~np.isfinite(prev) | (prev <= 0.0) | (prev >= 1.0)):
         raise ValueError("pop_prev must lie in the open interval (0, 1); supply a fraction, not a percentage (0.05 for 5%)")
@@ -41,13 +37,8 @@ def _validate_pop_prev(pop_prev):
 
 
 def _validate_status(status):
-    """Return a one-dimensional boolean case/control array.
-
-    Phenotype codes are data, not truth values: coercing arbitrary numbers with
-    ``dtype=bool`` would turn common missing-value codes such as ``-9`` and
-    ``nan`` into cases.  Accept Boolean values or numeric values that are
-    exactly zero or one, and reject everything else before constructing bounds.
-    """
+    """Return a one-dimensional Boolean array from Boolean or exact 0/1 codes."""
+    # Boolean coercion would turn missing codes such as -9 and NaN into cases.
     return validate_binary(status, name="status", ndim=1)
 
 

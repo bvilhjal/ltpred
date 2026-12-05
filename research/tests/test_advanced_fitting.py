@@ -396,33 +396,11 @@ def _sim_ac(fam, a2, c2, n, seed, prev=0.1):
             for i in range(n)]
 
 
-def _sim_vc(fam, props, n, seed, prev=0.1):
-    """Families under liab = sum_c sqrt(props[c]) * N(0, K_c) + e, thresholded at
-    prevalence ``prev``. ``props`` maps a component ('A', 'C', 'M') to its variance
-    proportion; the residual ``e2 = 1 - sum(props)``."""
-    import numpy as np
-    from ltpred.covariance import correct_positive_definite
-    from ltpred.thresholds import liability_threshold
-    from ltpred.fit import _component_matrix
-    tot = sum(props.values())
-    Sig = (1.0 - tot) * np.eye(len(fam))
-    for c, v in props.items():
-        if v > 0:
-            Sig = Sig + v * _component_matrix(fam, c)
-    Sig, _ = correct_positive_definite(Sig)
-    rng = np.random.default_rng(seed)
-    L = rng.multivariate_normal(np.zeros(len(fam)), Sig, size=n)
-    t = float(liability_threshold(prev))
-    return [Family(i, [Member(r, (t if L[i, c] > t else -np.inf),
-                              (np.inf if L[i, c] > t else t)) for c, r in enumerate(fam)])
-            for i in range(n)]
-
-
-def test_component_test_accepts_M():
+def test_component_test_accepts_M(simulate_variance_components):
     # the significance test accepts 'M' (couple env) and rejects 'A' / 'D'
     from research.advanced_fitting import test_variance_component
     fam = ["o", "m", "f", "mgm", "mgf"]
-    fams = _sim_vc(fam, {"A": 0.4, "M": 0.2}, 800, seed=15)
+    fams = simulate_variance_components(fam, {"A": 0.4, "M": 0.2}, 800, seed=15)
     r = test_variance_component(
         fams, "M", n_boot=10, seed=1, n_iter=250, burn_in=80,
         sampling="population")
@@ -665,35 +643,10 @@ def test_variance_components_mcem_loglik_aic():
         fit_variance_components_mcem(fams, ("A",), n_iter=50)
 
 
-def _coherent_varying_bounds(n_fam=30, seed=1, *, mixed_geometry=False):
-    """Simulated liabilities observed through exogenous person-specific bounds."""
-    sim = simulate_under_LTM_single(fam_vec=["m", "f", "s1"], h2=0.5,
-                                    pop_prev=0.1, n_sim=n_fam, seed=seed)
-    roles = [role for role in sim.roles if role != "g"]
-    families = []
-    for i in range(n_fam):
-        members = []
-        for j, role in enumerate(roles):
-            value = float(sim.liabilities[i, sim.roles.index(role)])
-            geometry = (i + 3 * j) % 17
-            if mixed_geometry and geometry == 0:
-                lower = upper = value
-            elif mixed_geometry and geometry == 1:
-                lower, upper = value - 0.05, value + 0.05
-            else:
-                # Deterministic in family/member identity, not in the latent value.
-                threshold = -0.4 + 0.15 * ((i + 2 * j) % 9)
-                lower, upper = ((threshold, np.inf) if value > threshold
-                                else (-np.inf, threshold))
-            members.append(Member(role, lower, upper))
-        families.append(Family(i, members))
-    return families
-
-
-def test_mcem_rejects_person_specific_thresholds():
+def test_mcem_rejects_person_specific_thresholds(coherent_bounds):
     # MCEM shares the pooled-moment augmentation, so it inherits the same
     # personalised-threshold bias and refuses those bounds like the HE fit.
-    fams = _coherent_varying_bounds(n_fam=20)
+    fams = coherent_bounds(n_fam=20)
     with pytest.raises(ValueError, match="single case/control threshold"):
         fit_variance_components_mcem(fams, ("A",), n_iter=12, burn_in=6,
                                      inner_sweeps=1, seed=1,

@@ -55,13 +55,7 @@ def _warn_unused_sampler_controls(method, tol, n_sim, burn_in, seed, max_rounds)
 
 
 def _resolve_method(method, default):
-    """Normalize a supported engine spelling; model restrictions belong to the caller.
-
-    The single method-name -> engine gate shared by `estimate_liability`
-    and `estimate_liability_from_kinship`: ``None`` maps to ``default``,
-    the PA alias ``"pa"`` to ``"pearson-aitken"``; ``"gibbs"`` and
-    ``"quadrature"`` keep their names.
-    Other spellings raise."""
+    """Resolve the default or normalize an inference engine name."""
     if method is None:
         method = default
     name = str(method).lower()
@@ -158,10 +152,7 @@ def _normalise_out(out):
 
 
 def _single_out(out):
-    """Resolve ``out`` to one column index for the APIs that return a single array.
-
-    Accepts ``"genetic"``/``"full"`` or a length-1 sequence, so every estimator
-    takes the same spellings as `estimate_liability`."""
+    """Resolve one output name, given as a string or a length-one sequence."""
     entries = _out_entries(out)
     if len(entries) != 1:
         raise ValueError("this API returns a single column; out must be one of "
@@ -179,11 +170,7 @@ def _validate_mc_se_n_sim(n_sim):
 
 
 def _validate_tol(tol):
-    """Return the Gibbs convergence tolerance as a finite positive float.
-
-    A NaN tolerance never satisfies ``se <= tol``, so the sampler runs to
-    ``max_rounds`` yet the unconverged warning (keyed on the same comparison)
-    stays silent; a non-positive one can never be reached."""
+    """Return the Gibbs convergence tolerance as a finite positive float."""
     if isinstance(tol, (bool, np.bool_)):
         raise TypeError("tol must be a positive real number, not bool")
     try:
@@ -196,8 +183,7 @@ def _validate_tol(tol):
 
 
 def _validate_max_rounds(max_rounds):
-    """Return ``max_rounds`` as a positive int: with none, the convergence loop
-    never runs and every family keeps its all-zero initial estimates."""
+    """Require at least one Gibbs round to produce an estimate."""
     max_rounds = _as_index(max_rounds, "max_rounds must be a positive integer")
     if max_rounds < 1:
         raise ValueError("max_rounds must be at least 1")
@@ -205,19 +191,7 @@ def _validate_max_rounds(max_rounds):
 
 
 def _batch_means(samples: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
-    """Batch-means estimate and Monte-Carlo SE of column means (Jones et al. 2006).
-
-    Splits ``n`` samples into ``a = n // b`` consecutive batches of size
-    ``b = floor(sqrt(n))``; ``est`` is the mean of all ``n`` samples and
-    ``se = sqrt(b * var(batch means) / (a*b))``. R ``batchmeans::bmmat`` instead
-    reports the mean of the batch means and divides by ``n``; the two agree when
-    ``b`` divides ``n``. Accepts a 1-D or 2-D ``(n, ncols)`` array and returns
-    ``(est, se)`` arrays over columns (length-1 arrays for 1-D input).
-    Adapted from R ``batchmeans::bmmat``, the rule LTFHPlus uses to decide the
-    Gibbs sampler has converged. (The estimator applies it online to its
-    streamed values, keeping the first round's batch size as rounds pool; this
-    stays for direct use and tests.) Requires at least 4 samples (two batches),
-    the same minimum the estimator enforces on ``n_sim``."""
+    """Return column means and their batch-means Monte Carlo SEs."""
     x = np.asarray(samples, dtype=float)
     if x.ndim == 1:
         x = x[:, None]
@@ -228,6 +202,8 @@ def _batch_means(samples: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
             "Monte-Carlo SE")
     b = int(np.floor(np.sqrt(n)))
     a = n // b
+    # Keep all n draws in the estimate and use a*b complete-batch draws for the
+    # SE. R batchmeans::bmmat averages the complete batches and divides by n.
     used = x[:a * b].reshape(a, b, x.shape[1])
     batch_mean = used.mean(axis=1)             # (a, ncols)
     mu = batch_mean.mean(axis=0)               # (ncols,)
@@ -467,15 +443,9 @@ def _warn_if_corrected(n_corrections, engine):
 
 
 def _group_by_structure(families):
-    """Bucket families by their role *set* so a bucket shares one covariance.
-
-    Step G1 of Algorithm G (methods report), also used by PA and quadrature.
-    The key is the **sorted** roles, so families with the same relatives in a
-    different row order (``[o, m, f]`` vs ``[o, f, m]``) land in one bucket
-    rather than fragmenting into smaller Numba batches; bounds are then aligned
-    by role name. The key fixes the bucket, not the covariance row order (see
-    the module docstring). Yields ``(role_tuple, [global_index, ...])`` in
-    order of first appearance."""
+    """Group family indices by role set in first-seen order (Algorithm G, G1)."""
+    # Sorting groups families whose input rows differ in order. Bounds are
+    # later aligned to the covariance by role name.
     groups = {}
     for i, fam in enumerate(families):
         key = tuple(sorted(m.role for m in fam.members))

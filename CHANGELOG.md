@@ -13,6 +13,11 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
+## 0.8.4 — 2026-12-05
+
+- Fix tutorial section links in the repository and give the report README
+  responsibility for the methods PDF's release details.
+
 ## 0.8.3 — 2026-12-04
 
 Fixes from the 4 December review.

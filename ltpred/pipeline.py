@@ -24,8 +24,7 @@ from numpy.typing import ArrayLike
 
 from ._validation import validate_binary
 from ._selected_kinship import _SelectedKinship, _covariance_reduction_is_safe
-from .covariance import (kinship_from_pedigree, _kinship_A,
-                         _PSD_CERTIFIED, _PD_CERTIFIED)
+from .covariance import _kinship_A, _PSD_CERTIFIED, _PD_CERTIFIED
 from .estimate import estimate_liability_from_kinship
 from .pedigree import build_parent_graph, extract_pedigree
 from .thresholds import _cip_bounds, _validate_cip_curve
@@ -92,16 +91,7 @@ class PopulationScores(_TableExport):
 
 
 def _dense_relationships(ped):
-    """Dense A over one extracted pedigree, without the id round trip.
-
-    ``extract_pedigree`` already holds the member and parent indices, so
-    `_kinship_A` builds A directly; a hand-assembled ``Pedigree`` without
-    index fields falls back to the ids route. Either way A is exactly
-    symmetric and PSD by construction, which is what the caller certifies
-    downstream.
-    """
-    if ped.sire_index is None or ped.dam_index is None:
-        return kinship_from_pedigree(ped.ids, ped.father, ped.mother)[1]
+    """Build symmetric, PSD relationship matrix A from extracted parent indices."""
     return _kinship_A(ped.sire_index, ped.dam_index)
 
 
@@ -379,9 +369,7 @@ def estimate_liabilities(
     for k, proband in enumerate(probands):
         ped = extract_pedigree(graph, proband, max_degree=max_degree)
         m = len(ped.ids)
-        member_index = (ped.member_index if ped.member_index is not None
-                        else np.fromiter((pos[pid] for pid in ped.ids),
-                                         dtype=np.intp, count=m))
+        member_index = ped.member_index
         member_status = status_array[member_index].copy()
         member_age = age_array[member_index].copy()
         not_born = np.zeros(m, dtype=bool)

@@ -20,7 +20,7 @@ this tutorial simplifies are at the end.
 | 4 | What does a score made at age 40 lose? | correlation falls to about 0.31 |
 | 5 | Can one fit recover two traits? | each estimate within about 2 SE of its truth |
 
-## Step 1 — Simulate a population cohort
+## Step 1. Simulate a population cohort
 
 **Question.** If we know the genetic liability, can we still see a realistic
 diagnosis register?
@@ -70,7 +70,7 @@ estimates a curve instead of plugging in 0.10. `cohort.genetic` is the truth
 later steps correlate against. The register columns are `status`, `age`, and
 `birth_time`.
 
-## Step 2 — Estimate the incidence curve
+## Step 2. Estimate the incidence curve
 
 **Question.** When death competes with diagnosis, which estimator moves?
 
@@ -138,7 +138,7 @@ per stratum, while the threshold-crossing model with death independent of
 liability implies the net curve. See
 [CIP estimation](cip-estimation.md#the-estimand-choice-the-most-important-decision-on-this-page).
 
-## Step 3 — Score the population
+## Step 3. Score the population
 
 **Question.** If the proband's own diagnosis is included, how close is the
 score to the genetic liability from step 1?
@@ -181,7 +181,7 @@ posterior uncertainty, so the score is not a measurement.
 984 scores are overlapping pedigrees, not 984 independent people. Unresolved
 parents are 0 because every parent id was in the table.
 
-## Step 4 — Score prospectively, without the proband's own diagnosis
+## Step 4. Score prospectively, without the proband's own diagnosis
 
 **Question.** What does a score made at each proband's 40th birthday lose?
 
@@ -224,7 +224,7 @@ Restricting `probands` to people undiagnosed at 40 is part of that question:
 scoring someone already diagnosed and calling it prospective is leakage, and
 the driver warns. `proband_state` is that check.
 
-## Step 5 — Two traits at once
+## Step 5. Two traits at once
 
 **Question.** On a second cohort, can one fit recover both heritabilities,
 the genetic correlation, and the residual correlation?
