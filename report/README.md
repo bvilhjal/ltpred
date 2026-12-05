@@ -1,3 +1,17 @@
+# LTpred methods seminar
+
+The [PowerPoint talk](talk/LTpred_methods_talk.pptx) and [slide PDF](talk/LTpred_methods_talk.pdf)
+use two families to explain the score, the inference engines and the evidence
+for association mapping. Revision 1 covers LTpred 0.8.3 in 13 main slides and
+two backup slides on fitting and scaling. The [speaker notes](talk/LTpred_methods_talk_notes.md)
+give the sources. The [worked example](talk/worked_example.py) checks the public
+Python API against an exact Gaussian calculation.
+
+Run `python report/talk/build_deck.py --pdf --previews` from the checkout to
+regenerate the talk. The builder uses python-pptx, Pillow, lxml, fontTools,
+Matplotlib, NumPy and SciPy. PDF and slide previews use LibreOffice and
+Poppler. Changing an equation also requires Tectonic.
+
 # Technical report
 
 `ltpred_methods.pdf` gives the detailed derivation for v0.8.3 (4 December 2026)

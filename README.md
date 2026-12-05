@@ -65,6 +65,8 @@ Each page has one job:
 The [software overview](report/ltpred_overview.pdf) shows the workflow and the
 measured speed and association results. The [methods PDF](report/ltpred_methods.pdf)
 supplies the detailed derivation.
+The [methods slides](report/talk/LTpred_methods_talk.pptx) ([PDF](report/talk/LTpred_methods_talk.pdf))
+work through two families and compare the resulting scores.
 [Numerical checks](docs/validation.md) explains reproducible simulation examples;
 [benchmark results](benchmarks/RESULTS.md) owns dated accuracy, runtime and memory
 measurements. `python scripts/check_evidence.py` checks the release-defining
