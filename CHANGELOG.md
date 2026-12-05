@@ -13,6 +13,12 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
+- Reports and seminar deck revised: the seven report figures are redrawn at
+  print size, the methods report gains an introduction, a worked example and
+  figure-led evidence with its tables in an appendix, and the deck (revision 3)
+  is rebuilt around the report figures. No plotted value or quoted number
+  changed.
+
 ## 0.8.4 — 2026-12-05
 
 - Fix tutorial section links in the repository and give the report README

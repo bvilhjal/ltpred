@@ -1,29 +1,37 @@
 # LTpred methods seminar
 
 The [PowerPoint talk](talk/LTpred_methods_talk.pptx) and [slide PDF](talk/LTpred_methods_talk.pdf)
-use two families to explain the score, the inference engines and the evidence
-for association mapping. Revision 1 covers LTpred 0.8.3 in 13 main slides and
-two backup slides on fitting and scaling. The [speaker notes](talk/LTpred_methods_talk_notes.md)
-give the sources. The [worked example](talk/worked_example.py) checks the public
-Python API against an exact Gaussian calculation.
+follow two families from their records to a score, then show the report's own
+figures for solver agreement, speed, association signal and prediction, and the
+published real-data results. Revision 3 covers LTpred 0.8.4 in 19 slides between
+the cover and the closing slide, with six backup slides. The
+[speaker notes](talk/LTpred_methods_talk_notes.md) give the sources. The [worked example](talk/worked_example.py) checks posterior
+means and variances from the public Python API against exact Gaussian conditioning.
 
 Run `python report/talk/build_deck.py --pdf --previews` from the checkout to
 regenerate the talk. The builder uses python-pptx, Pillow, lxml, fontTools,
-Matplotlib, NumPy and SciPy. PDF and slide previews use LibreOffice and
-Poppler. Changing an equation also requires Tectonic.
+Matplotlib, NumPy, SciPy and PyMuPDF. It crops the result panels from
+`figures/overview_*.pdf` and reads the numbers from
+`tables/overview_numbers.tex`, so rebuild the talk after regenerating the
+figures. PDF and slide previews use LibreOffice and Poppler. Changing an
+equation also requires Tectonic.
 
 # Technical report
 
 `ltpred_methods.pdf` gives the detailed derivation for v0.8.4 (5 December 2026)
 for colleagues who already know GWAS, pedigree `h²` and Falconer's threshold model.
-Its Figure 1 maps the notes: how records, incidence and covariance become a
-score, and the separate data contract for fitting. The benchmark tables
-summarize archived campaigns, including the comparison of v0.6.0 and v0.6.1
-runtime and memory.
+Its Figure 1 maps the report: how records, incidence and covariance become a
+score, and the separate data contract for fitting. Figure 2 takes one family
+through the estimand. The evidence section is led by five figures shared with
+the overview report (`figures/overview_*.pdf`), and Appendix A holds the
+benchmark tables. The comparison of v0.6.0 and v0.6.1 runtime and memory is in
+Section 5.6.
 `ltpred_methods.tex`
 and `efficient_inference.tex` are its source; the six tables it `\input`s from
-`paper/tables/` are static LaTeX snapshots of committed benchmark CSVs. What
-the note covers, and how it relates to the user documentation, is on the
+`paper/tables/` are static LaTeX snapshots of committed benchmark CSVs, and
+`tables/overview_numbers.tex` supplies the numbers quoted with the figures.
+Regenerate the figures (see below) before rebuilding if their evidence changed. What
+the report covers, and how it relates to the user documentation, is on the
 documentation site's [model reference](../docs/algorithm.md#methods-report).
 
 Rebuild (requires [Tectonic](https://tectonic-typesetting.github.io/)), then
@@ -43,14 +51,17 @@ distribution.
 
 ## Overview report
 
-[From family records to genetic liability](ltpred_overview.pdf) (revision 5)
+[From family records to genetic liability](ltpred_overview.pdf) (revision 7)
 explains why and how to use LTpred: the liability-threshold intuition, the
 model and inference engines, the scoring and fitting contracts, a worked
 three-generation register analysis, and the speed, association, calibration
 and fitting evidence. The [LaTeX source](ltpred_overview.tex) uses seven
-deterministic figures and generated macros (`tables/overview_numbers.tex`)
-from the saved evidence. Its measurements are from v0.8.2; rerunning the worked
-example at v0.8.3 reproduced every score summary, and only timings changed.
+deterministic plots and generated macros (`tables/overview_numbers.tex`)
+from saved evidence. The plots are drawn at their printed size (183 mm wide,
+Arial, 5 to 7 pt lettering) and included unscaled. The report describes LTpred v0.8.4. The figures keep the
+versions and timings of their original runs, including the v0.8.2 worked
+example. Reruns at v0.8.3 and v0.8.4 reproduced its score summaries. The v0.8.4
+rerun also reproduced every plotted value.
 Rebuild from the repository root with NumPy, SciPy, Matplotlib and Tectonic
 installed.
 

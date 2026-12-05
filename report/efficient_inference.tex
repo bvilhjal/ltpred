@@ -138,6 +138,15 @@ censoring mixture. It requires $q<1$ because a parental residual becomes
 singular at $q=1$; $q=0$ is an analytic special case. PA and Gibbs retain
 their broader model support.
 
+We compared all three engines within the quadrature scope
+(\texttt{benchmarks/RESULTS.md} \S35). Across 54 cells of 200 families,
+the score RMSE against quadrature averaged $0.00147\pm0.00013$ for PA and
+$0.00327\pm0.00010$ for Gibbs. The $\pm$ values are descriptive SEs across
+cells. The classic and pinned encodings use the same families within each
+structure, prevalence and seed. Every pin used the lifetime threshold,
+creating duplicate rows that quadrature could reuse. Person-specific pins
+can require a separate integral per family.
+
 \subsection{Compute selected relationships with bounded reuse}
 
 Ancestral closure is needed to calculate exact relatedness, but its entire
@@ -218,12 +227,14 @@ assumptions. Ascertainment is not repaired by changing the numerical engine;
 personalized/pinned thresholds and overlapping extracted register families
 remain outside this initial fitter's contract.
 
-Pairwise fitting estimates the same covariance parameters with a different
-statistical criterion from the stochastic moment fitter. One recovery campaign
-(\texttt{benchmarks/RESULTS.md} \S32: $o,m,f,s_1,s_2$ families, $K=0.10$,
-$(A,C,M)=(0.30,0.15,0.10)$, $11{,}364$ cohorts) found sandwich SE/SD
-$0.96$--$1.10$ and interior $95\%$ coverage $0.940$--$0.975$; other designs
-and statistical efficiency remain unvalidated. The new method is explicit and opt-in.
+One recovery campaign used $11{,}364$ independently sampled cohorts of
+parents and three offspring at $K=0.10$, with
+$(h^2,c^2,m^2)=(0.30,0.15,0.10)$ (\texttt{benchmarks/RESULTS.md} \S32).
+Mean sandwich SE divided by empirical SD ranged from $0.96$ to $1.10$
+across components and cohort sizes. Coverage of the nominal $95\%$
+interval ranged from $0.940$ to $0.975$ among fits with an interior SE.
+At 1,500 families, $10.2\%$ of cohorts reached a boundary and were
+excluded from the coverage calculation.
 
 \subsection{Joint genetic and environmental covariance}
 \label{sec:joint-pairwise}
@@ -265,7 +276,7 @@ Multi-trait liability scoring
 still uses $G\otimes A+E\otimes I$; folding $S+T$ into its residual would change
 the model.
 
-\subsection{Time and memory in v0.6.0 and v0.6.1}
+\subsection{Measured time and memory}
 \label{sec:time-memory}
 
 The 9 September 2026 rerun compares clean v0.6.1 (\texttt{b516271}) with

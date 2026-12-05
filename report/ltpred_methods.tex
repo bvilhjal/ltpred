@@ -11,6 +11,7 @@
 \usepackage{xcolor}
 \usepackage{caption}
 \usepackage{placeins}
+\usepackage{float}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
@@ -32,7 +33,6 @@
 
 \title{%
   \vspace{-1.4em}
-  {\large Notes}\\[0.4em]
   {\LARGE\bfseries Posterior mean genetic liability\\[0.15em]
   from family history}\\[0.55em]
   {\large Model, efficient inference, and evidence in \texttt{ltpred}}}
@@ -41,55 +41,57 @@
   {\small\texttt{https://github.com/bvilhjal/ltpred}\quad$\cdot$\quad v0.8.4}}
 \date{5 December 2026}
 
+\input{tables/overview_numbers.tex}
+
 \begin{document}
 \maketitle
 \thispagestyle{plain}
-\begin{center}\small
-Archived benchmarks include a v0.6.0/v0.6.1 time and memory comparison.\\
-Implementation corrections through 4 December 2026.
-\end{center}
-
 \begin{abstract}
 \noindent
-Family-history methods such as LT-FH, LT-FH++, ADuLT and PA-FGRS estimate
-a person's genetic liability, $\mu_i=\E[a_i\mid \text{family data}]$, under a
-Gaussian liability-threshold model. They differ in how disease records
-constrain liability (the observation model), not in the genetic model, and for
-rectangular observations the estimate is ordinary BLUP applied to
-truncated-normal means. In these notes we fix the estimand and its three uses:
-(I)~risk prediction from family history, with the proband's own status held
-out and an optional PGS added downstream; (II)~a quantitative GWAS phenotype,
-with own status included; and (III)~genetic architecture and between-disease
-covariance, for which $\h$, $r_g$ and $K(\,\cdot\,)$ can stand alone. We state
-where the Pearson--Aitken (PA) approximation is exact, derive exact observation
-reduction, at-most-two-dimensional parental-factor quadrature and a pairwise
-likelihood for common-threshold covariance fitting (Section~\ref{sec:reduction}),
-and give the sampling conditions under which a pedigree Haseman--Elston fit
-recovers $\h$.
-In archived simulations under the model's own assumptions, PA agreed with
-Gibbs ($\Corr(\mathrm{PA},\mathrm{Gibbs})\ge 0.9991$ without the censoring
-mixture), classic LT-FH reached $1.47\pm 0.04\times$ the causal-SNP
-noncentrality of case/control (independent SNPs), LT-FH++ added a paired
-$+0.145\pm 0.016$ over matched ADuLT, cohort-specific thresholds removed a
-simulated cohort-confounding $\lambda_{\mathrm{GC}}$ of $16.46\pm 0.40$
-(Table~\ref{tab:confound}), and a PGS combined with $\mu_i$ gave joint
-$R^{2}=0.338$ against $0.236$ and $0.170$ alone (Table~\ref{tab:pgs}).
-These are optimistic scenarios, not estimates of clinical utility: pinned
-onsets are calibrated only when onset is the CIP inverse of liability, and
-the archived runs do not test the pairwise fitter.
-At the same algorithm, ltpred ran $6.79\pm 0.08\times$ faster than LTFHPlus
-Gibbs (four ltpred threads against one R worker; $1.75\times$ at one thread
-each) and $1418\pm 30\times$ faster than LTFGRS PA (Section~\ref{sec:ltfhplus}).
+A relative's diagnosis carries information about a person's own genetic
+liability to disease. LT-FH, LT-FH++, ADuLT and PA-FGRS each turn such
+records into a score. We treat them as four encodings of the records for one
+target, the posterior mean additive genetic liability, and derive the score
+by applying pedigree regression weights to the conditional means of full
+liability. For association mapping, the proband's own diagnosis enters the
+score. For prospective prediction, we withhold it and censor relatives'
+records at the prediction date. Fitting the covariance parameters is a
+separate task, which needs independent families with known sampling. We show
+when a Pearson--Aitken (PA) update is exact and how two parental factors
+suffice for quadrature in additive nuclear families. In archived
+simulations, PA scores without the censoring mixture agreed with Gibbs at
+correlations of $0.9991$ or higher, and on one thread PA ran
+$1425\pm 22$ times faster than the R implementation of the same update.
+With independent SNPs, classic LT-FH reached $1.47\pm 0.04\times$ the
+causal-SNP noncentrality of case/control (mean $\pm$ replicate SE), and
+adding relatives to the same personalised proband bounds increased the ratio
+by $0.145$ (paired $95\%$ CI half-width $0.016$). The personalised
+simulation pins cases to their true liability by construction, so its gains
+describe association in that design. All evidence in this report comes from
+simulations with known truth.
 \end{abstract}
 
 \vspace{0.4em}
 \noindent
-We write for readers who already use GWAS, liability-scale \(\h\) and
-Falconer's threshold construction, and we do not re-derive those.
-The notes are about what is conditioned on, where the sequential
-approximation is exact, which of the three uses the score serves,
-and which simulation claims survive their generative assumptions.
-Figure~\ref{fig:overview} shows how the pieces fit together.
+A case/control GWAS gives every control the same phenotype, although a
+control with two affected parents is likely to carry more genetic liability
+than a control with none. Liability threshold models of family history use
+this information. LT-FH \cite{hujoel2020} conditions on the case/control
+status of the proband and their relatives. LT-FH++ \cite{pedersen2022} adds
+age of onset, sex and birth cohort, and ADuLT \cite{pedersen2023} applies the
+same personalised thresholds to the proband alone. PA-FGRS \cite{krebs2024}
+handles arbitrary pedigrees and treats a young control as a mixture of a
+lifetime control and a future case. In real data the gain has depended on
+the outcome. For mortality in UK Biobank, LT-FH++ found ten independent
+genome-wide significant associations where LT-FH found two and case/control
+status none, whereas for ADHD in iPSYCH the counts were seven, five and
+five \cite{pedersen2022}.
+
+This report gives the model and the computations behind \texttt{ltpred},
+which implements the four encodings for one estimand. We assume familiarity
+with GWAS, liability-scale \(\h\) and Falconer's threshold model.
+Figure~\ref{fig:overview} starts from the records available for scoring,
+shows where covariance fitting enters and gives the section for each step.
 
 \begin{figure}[t]
 \centering
@@ -108,10 +110,10 @@ Figure~\ref{fig:overview} shows how the pieces fit together.
   % lanes
   \draw[fill=ltsoft!70,draw=ltline,rounded corners=4pt] (-1.85,0.75) rectangle (14.3,-4.45);
   \node[anchor=north west,font=\footnotesize\bfseries\color{ltink}] at (-1.8,0.7)
-      {Scoring: uses I and II};
+      {Scoring for prediction or association};
   \draw[fill=ltteal!6,draw=ltteal!35,rounded corners=4pt] (-1.85,-4.75) rectangle (14.3,-6.75);
   \node[anchor=north west,font=\footnotesize\bfseries\color{ltteal}] at (-1.8,-4.8)
-      {Fitting: use III, a separate data contract};
+      {Covariance fitting with common-threshold families};
 
   % inputs
   \node[box=3.3cm] (rec) at (-0.1,-0.75) {\textbf{Disease records}\\\dtl{status, onset or}\\\dtl{follow-up age}};
@@ -120,8 +122,8 @@ Figure~\ref{fig:overview} shows how the pieces fit together.
 
   % observation model and covariance
   \node[box=3.5cm] (obs) at (3.85,-1.25)
-      {\textbf{Observation model} $D_F$\\\dtl{LT-FH: one threshold}\\
-       \dtl{LT-FH++, ADuLT: pins}\\\dtl{PA-FGRS: mixture}};
+      {\textbf{Observation model} $D_F$\\\dtl{LT-FH uses one threshold}\\
+       \dtl{LT-FH++, ADuLT pin cases}\\\dtl{PA-FGRS mixes controls}};
   \node[box=3.5cm] (cov) at (3.85,-3.4)
       {\textbf{Covariance}\\\dtl{$V=\h A+c^2C$}\\\dtl{${}+m^2M+e^2I$}};
   \node[sec,anchor=south east] at (obs.north east) {\S3, \S4.3};
@@ -129,7 +131,7 @@ Figure~\ref{fig:overview} shows how the pieces fit together.
 
   % truncated mean
   \node[box=3.3cm] (red) at (7.95,-0.75)
-      {\textbf{Reduce exactly}\\\dtl{drop absent relatives;}\\\dtl{condition on pins}};
+      {\textbf{Reduce observations}\\\dtl{marginalise absent records}\\\dtl{condition on pins}};
   \node[box=3.3cm] (eng) at (7.95,-2.95)
       {\textbf{Truncated mean}\\$\E[\ell_F\mid D_F]$\\\dtl{PA (default), Gibbs}\\
        \dtl{or quadrature}};
@@ -140,8 +142,8 @@ Figure~\ref{fig:overview} shows how the pieces fit together.
   \node[core=3.75cm] (mu) at (12.35,-0.75)
       {\textbf{Score} $\mu_i$\\\dtl{BLUP weights $\times$}\\\dtl{truncated means}};
   \node[box=3.75cm] (u1) at (12.35,-2.55)
-      {\textbf{I. Prediction}\\\dtl{own status left out;}\\\dtl{PGS added downstream}};
-  \node[box=3.75cm,below=0pt of u1] (u2)
+      {\textbf{I. Prediction}\\\dtl{own diagnosis withheld}\\\dtl{relatives censored at index}};
+  \node[box=3.75cm] (u2) at (12.35,-3.7)
       {\textbf{II. GWAS phenotype}\\\dtl{own status included}};
   \node[sec,anchor=south east] at (mu.north east) {\S1, \S6};
 
@@ -153,28 +155,26 @@ Figure~\ref{fig:overview} shows how the pieces fit together.
   \draw[arr] (red.south) -- (eng.north);
   \draw[arr] (eng.east) -- ++(0.25,0) |- (mu.west);
   \draw[arr] (mu.south) -- (u1.north);
+  \draw[arr] ([xshift=-1.05cm]mu.south) -- ++(0,-0.25) -| (10.25,-3.7) -- (u2.west);
 
   % fitting lane
   \node[fitbox=3.5cm] (fam) at (0.15,-5.95)
-      {\textbf{Independent families}\\\dtl{common threshold;}\\\dtl{population or IPW sampling}};
+      {\textbf{Independent families}\\\dtl{common threshold per trait}\\\dtl{known sampling design}};
   \node[fitbox=3.6cm] (fit) at (5.95,-5.95)
       {\textbf{Fit covariance}\\\dtl{Haseman--Elston (\S7) or}\\\dtl{pairwise likelihood (\S5.4--5.5)}};
   \node[fitbox=3.75cm] (est) at (12.35,-5.95)
-      {\textbf{Estimates}\\\dtl{$\h$, $c^2$, $m^2$, $r_g$ with SEs}};
+      {\textbf{Covariance estimates}\\\dtl{$\h$, $c^2$, $m^2$, $r_g$}};
   \draw[fitarr] (fam) -- (fit);
   \draw[fitarr] (fit) -- (est);
-  \draw[fitarr,dashed] (fit.north) -- (fit.north |- 0,-4.6) -| (par.south);
-  \node[anchor=west,font=\scriptsize\color{ltteal}] at (-0.05,-4.15) {fitted or external $\h$};
 \end{tikzpicture}
-\caption{The notes in one picture. For scoring (uses I and II), disease
-records and the incidence curve define an observation model $D_F$, the pedigree
-and the supplied variance components define the covariance, and the truncated
-mean of the family's liabilities is mapped to the proband's genetic liability
-by the BLUP weights in \eqref{eq:blup-trunc}. Whether the proband's own record
-enters $D_F$ is what separates prediction from a GWAS phenotype. Fitting
-(use III) needs independent families with a common threshold and a known
-sampling design, and can stop at $\h$, $r_g$ and $K(\,\cdot\,)$. Grey labels
-give the sections.}
+\caption{Scoring and covariance fitting use different observations.
+In this schematic, the two scoring routes choose which records enter $D_F$
+before applying the same pedigree regression in \eqref{eq:blup-trunc}.
+Joint conditioning on pins applies to the no-mixture reduction.
+Covariance fitting can supply parameters for scoring or answer a question
+about genetic architecture on its own. Inverse probability weighting (IPW)
+uses known positive family inclusion probabilities. Grey labels give the
+sections.}
 \label{fig:overview}
 \end{figure}
 
@@ -182,39 +182,35 @@ give the sections.}
 \section{Estimand}
 \label{sec:estimand}
 
-Write $a_i$ for the additive genetic liability of a designated
-outbred proband, $\Var(a_i)=\h$ on the usual unit-liability scale, and
-$\ell_F$ for the vector of full liabilities on the people whose
-disease records are used (the proband may or may not be among them).
-Let $D_F$ denote the complete observation model encoded by those
-records. The general target is
+Write $a_i$ for the additive genetic liability of an outbred proband,
+with $\Var(a_i)=\h$ on the unit-liability scale. Let $\ell_F$ be the
+full liabilities of family members whose records we use and $D_F$ their
+encoded observations. Given covariance parameters $\theta$, the target is
 \begin{equation}
   \mu_i
   \;=\;
-  \E\!\bigl[a_i \,\big|\, D_F,\; A,\; \h,\; K(\,\cdot\,)\bigr],
+  \E\!\bigl[a_i \,\big|\, D_F,\; \theta\bigr],
   \label{eq:estimand}
 \end{equation}
-where $A$ is the additive relationship matrix and $K(\,\cdot\,)$ is
-the prevalence or cumulative-incidence model that turns status and
-age into interval endpoints or mixture weights. For LT-FH, LT-FH++
-and ADuLT, $D_F$ is the rectangular event $\ell_F\in C_F$, one interval
-per person. The PA-FGRS censoring mixture is a mixture of truncated
-laws and is not, in general, one rectangle.
-For an inbred target the kinship API reports the standardized genetic
-coordinate in Section~\ref{sec:ltm}; its prior variance need not be $\h$.
+where $\theta$ specifies the relationships and variance components in
+Section~\ref{sec:ltm}. A prevalence or cumulative incidence probability
+(CIP) $K(\,\cdot\,)$ turns status and age into interval endpoints or mixture
+weights in $D_F$. For LT-FH, LT-FH++ and ADuLT, $D_F$ restricts each
+liability to an interval, possibly a point. PA-FGRS uses a mixture of
+truncated laws. For an inbred proband the kinship API reports the standardised
+genetic coordinate of Section~\ref{sec:ltm}.
 
-If $\ell_F$ were observed continuously, \eqref{eq:estimand} would be
-the selection index / animal-model BLUP
+If $\ell_F$ were observed continuously, the selection index or animal-model
+BLUP \cite{hazel1943,henderson1975} would give
 \begin{equation}
   \E[a_i\mid \ell_F]
   \;=\;
-  \Cov(a_i,\ell_F)\,\Var(\ell_F)^{-1}\,\ell_F
+  \Cov(a_i,\ell_F)\,\Var(\ell_F)^{-1}\,\ell_F.
   \label{eq:blup}
 \end{equation}
-\cite{hazel1943,henderson1975}.
-A single relative with relationship $r$ contributes $r\,\h\,\ell_r$.
-Disease records do not give $\ell_F$. They give
-$\ell_F\in C_F$. Under joint normality,
+With just one observed relative of unit liability variance and relationship
+$r$, this is $r\,\h\,\ell_r$. If the event $\ell_F\in C_F$ encodes the
+records, averaging \eqref{eq:blup} over the truncated law gives
 \begin{equation}
   \E[a_i\mid \ell_F\in C_F]
   \;=\;
@@ -222,46 +218,59 @@ $\ell_F\in C_F$. Under joint normality,
   \E[\ell_F\mid \ell_F\in C_F].
   \label{eq:blup-trunc}
 \end{equation}
-The BLUP weights are unchanged; only the right-hand side is replaced
-by a truncated-normal mean.
-The map from the binary (or censored) records to $\mu_i$ is therefore
-nonlinear, and reduces to \eqref{eq:blup} only when every interval
-collapses to a point.
+We use the same regression weights in both equations. The conditional
+mean of $\ell_F$ makes the map from disease records to $\mu_i$ nonlinear.
+Joint conditioning on point observations is detailed in
+Section~\ref{sec:reduction}.
 
-Two immediate consequences, both easy to get wrong in an analysis.
+\paragraph{A worked example.}
+Figure~\ref{fig:concept} takes one family through \eqref{eq:blup-trunc} at
+$\h=0.5$, with the proband's own status withheld. The mother was diagnosed
+at 52. Under the onset-pinned observation model of Section~\ref{sec:obs},
+this fixes her liability at $T(52)=\Nconcepttmom$. If hers were the only
+record, \eqref{eq:blup} would give the score directly as
+$\tfrac12\times 0.5\times\Nconcepttmom=0.48$. The sibling is disease-free at
+33, which says only that $\ell<T(33)=\Nconcepttsib$. This excludes $0.3\%$
+of the liability distribution, so it lowers the score by less than $0.01$,
+and the family scores $+\Nconceptpanela$. The age at diagnosis matters more.
+Because the threshold falls with age, a mother diagnosed at 42 gives
+$+\Nconceptearly$ and a mother diagnosed at 70 gives $+\Nconceptlate$.
+Disease-free parents and a disease-free sibling give $\Nconceptundiag$.
 
-\begin{enumerate}
-\item \textbf{The proband's own diagnosis is optional.}
-  Include it when $\mu_i$ is a GWAS phenotype \emph{constructed from}
-  that diagnosis \cite{hujoel2020,pedersen2022}.
-  Leave the corresponding interval as $(-\infty,\infty)$ when the
-  same diagnosis is the outcome you will later predict or classify.
-  Conditioning on the outcome you will predict leaks it into the score.
-\item \textbf{\eqref{eq:estimand} is not a SNP polygenic score.}
-  No marker effects enter.
-  Combining $\mu_i$ with a PGS is a downstream model
-  \cite{hujoel2022,krebs2026}.
-\end{enumerate}
+\begin{figure}[t]
+\centering
+\makebox[\linewidth][c]{\includegraphics{figures/overview_concept.pdf}}
+\caption{An earlier diagnosis sits higher on the liability scale, and a
+relative's record moves the proband's score in proportion to their
+relationship. Analytical construction with $\h=0.5$ and logistic incidence
+$K(t)=0.10/(1+e^{(60-t)/8})$; the proband's own status is withheld. The
+figure writes $L$ for the full liability $\ell$. (a)~A nuclear family.
+(b)~The threshold $T(t)$ against age, beside the standard normal density of
+liability. The filled circle is the mother's onset pin, the arrow is the
+range left to the sibling, and the dotted line is the lifetime threshold.
+(c)~Posterior mean genetic liability of the proband for six family
+histories (Pearson--Aitken; orange, the family in a).}
+\label{fig:concept}
+\end{figure}
 
-Those two remarks are the split between two uses of $\mu_i$.
-A third use never needs $\mu_i$ (Figure~\ref{fig:overview}).
+The analysis determines which observations to use (Figure~\ref{fig:overview}).
 
 \begin{enumerate}
 \item[I.] \textbf{Risk prediction from family history.}
-  Own status out of $D_F$.
-  An optional PGS is combined afterwards
-  \cite{hujoel2022,krebs2026}, not inside \eqref{eq:estimand}.
+  Give the proband an uninformative interval $(-\infty,\infty)$ and
+  censor relatives' records at the landmark (Section~\ref{sec:impl}).
+  The resulting score uses the pedigree and disease records. A SNP
+  polygenic score (PGS) can enter a downstream model
+  \cite{hujoel2022,krebs2026}.
 \item[II.] \textbf{A quantitative GWAS phenotype.}
-  Own status in.
-  This is the LT-FH association use \cite{hujoel2020}.
-  ADuLT is the no-relative special case \cite{pedersen2023}.
+  Include the proband's diagnosis when constructing the phenotype for
+  association \cite{hujoel2020,pedersen2022}. ADuLT uses the proband's
+  personalised bounds without relatives \cite{pedersen2023}.
 \item[III.] \textbf{Architecture, relationships, aetiology.}
-  Liability-scale $\h$ and $r_g$, and $K(\,\cdot\,)$, are already
-  objects of interest: genetic architecture, between-disease
-  covariance, and the age/sex/cohort pattern of incidence.
-  Pedigree scoring is optional.
-  Fitting $\h$ from the \emph{same} families is a different contract
-  (Section~\ref{sec:fitting}).
+  Liability-scale $\h$ and genetic correlations $r_g$ describe genetic
+  architecture and between-disease covariance. The incidence curve
+  $K(\,\cdot\,)$ describes risk by age, sex and birth cohort. These can
+  be estimated without computing a score (Section~\ref{sec:fitting}).
 \end{enumerate}
 
 The practical order is: (0) supply
@@ -367,18 +376,17 @@ A pedigree in which they have distinct other parents must be built
 from $A$, not from those role labels.
 
 %----------------------------------------------------------------------
-\section{The observation-model menu}
+\section{Observation models}
 \label{sec:obs}
 
-LT-FH, LT-FH++ and ADuLT are names for rectangular $D_F$, not for an
-inference algorithm.
-Gibbs and PA both apply to the first three.
-PA-FGRS, in the published specification and in the implementation,
-is PA-specific.
+LT-FH, LT-FH++ and ADuLT each name a way of turning records into a
+rectangular $D_F$. They do not name an inference algorithm, and both Gibbs
+and PA apply to all three. PA-FGRS is tied to PA, in the published
+specification and in our implementation.
 
 \paragraph{Classic LT-FH \cite{hujoel2020}.}
-One $K$, one $T$.
-Cases $[T,\infty)$, controls $(-\infty,T]$, relatives included.
+There is one prevalence $K$ and one threshold $T$. Cases have liability in
+$[T,\infty)$ and controls in $(-\infty,T]$, and relatives are included.
 This is the configuration-specific successor of GWAX \cite{liu2017}.
 
 \paragraph{LT-FH++ and ADuLT \cite{pedersen2022,pedersen2023}.}
@@ -387,64 +395,46 @@ Age, sex and cohort enter only through a CIP $K(t;s,b)$ and
   T_i \;=\; \Phi^{-1}\!\bigl(1-K(t_i;s_i,b_i)\bigr).
 \end{equation}
 A control at current age $c_i$ is truncated above at $T_i(c_i)$.
-A case with onset $a_i$ is \emph{pinned} at $T_i(a_i)$ (lower $=$
+A case with onset age $t_i$ is \emph{pinned} at $T_i(t_i)$ (lower $=$
 upper).
-The same $T_i$ with relatives is LT-FH++; without them, ADuLT.
+With relatives, these bounds give LT-FH++. Applied to the proband alone,
+they give ADuLT.
 
-Pinning is the strong assumption in this construction, and it is
-easy to understate.
-It says that the CIP is an error-free map from liability to onset,
-that onset dates are exact, and that two cases with the same
-stratum and onset have identical liability---zero residual variance
-given $a_i$.
-The inverse map is then the identity: the observation \emph{is}
-the liability.
-When onset is recorded in a window, an exact likelihood must integrate
-over the recording bin under an explicit onset model. An interval
-$[T_i(a_i),\infty)$ or the lifetime interval $[T_{\mathrm{pop}},\infty)$
-is a conservative partial-information encoding, not that general
-likelihood.
-On the same simulated families, the interval keeps almost all of
-the onset increment except at $K=0.30$, where the pin adds another
-$0.01$--$0.02$ in the squared-correlation proxy.
-When onset only tends to track liability ($\rho=0.6$), the pin
-over-conditions (slope $0.93$ under heavy censoring).
-
-Because the BLUP weights in \eqref{eq:blup-trunc} do not depend on
-the $T_i$, a shared threshold error is mostly a calibration shift.
-A stratum-specific error also reorders scores.
+Pinning assumes that onset is observed exactly and follows deterministic
+threshold crossing. Two cases with the same onset and stratum then
+have the same full liability, $T_i(t_i)$, as the observation fixes that
+coordinate. For an onset recorded only within a window, the likelihood
+uses the probability of that window under the chosen onset model.
+One-sided intervals $[T_i(t_i),\infty)$ and $[T_{\mathrm{pop}},\infty)$
+encode weaker information about case liability. We compare these choices
+in Section~\ref{sec:results}.
 
 \paragraph{Base PA-FGRS \cite{krebs2024}.}
 Observed cases use the \emph{lifetime} interval
 $[\Phi^{-1}(1-K_{\mathrm{pop}}),\infty)$.
 Age enters for censored controls through the mixture in
 Section~\ref{sec:mixture}, not through the case threshold.
-Helpers that put cases above $T_i(a_i)$ are a different observation
-model; they are not PA-FGRS$_{\mathrm{ADT}}$.
-Kendler's FGRS \cite{kendler2021} is a third thing and is not
-implemented.
+Helpers that put cases above $T_i(a_i)$ define a different observation
+model from PA-FGRS$_{\mathrm{ADT}}$. We do not implement Kendler's FGRS
+\cite{kendler2021}, which is a different score.
 
 \paragraph{PGS and $\mu_i$.}
-Standardise $a$ and split it as $a=s+u$ with $\Var(s)=p:=\h_{\mathrm{SNP}}/\h$.
-Write $a_{\mathrm{PGS}}=\Corr(\mathrm{PGS},s)$, $b_\mu=\Corr(\mu,a)$,
-$R^{2}_{\mathrm{PGS}}=a_{\mathrm{PGS}}^{2}$ and $R^{2}_{\mu}=b_\mu^{2}$.
-If two standardised scores satisfy
-$\mathrm{PGS}\ind\mu\mid a$ and $\mathrm{PGS}\ind a\mid s$, then
+Standardise $a$ and write $a=s+u$, where the SNP component $s$ explains
+variance $p=\h_{\mathrm{SNP}}/\h$. Write $a_{\mathrm{PGS}}=\Corr(\mathrm{PGS},s)$
+and $b_\mu=\Corr(\mu,a)$. Suppose the PGS is uncorrelated with $u$,
+its conditional mean given $a$ is linear, and the two scores are
+conditionally uncorrelated given $a$. Taking covariance conditional on $a$
+then gives
 \begin{equation}
   \Corr(\mathrm{PGS},\mu)
   \;=\;
-  a_{\mathrm{PGS}}\,b_{\mu}\,\sqrt{p}
-  \;=\;
-  \sqrt{R^{2}_{\mathrm{PGS}}\,R^{2}_{\mu}\,p}.
+  a_{\mathrm{PGS}}\,b_{\mu}\,\sqrt{p}.
   \label{eq:pgs-fh}
 \end{equation}
-The scores can each be genuinely predictive of $a$ and still almost
-uncorrelated, because each is mostly noise relative to $a$
-\cite{hujoel2022,krebs2026}.
-Non-overlapping discovery and family samples remove one shared
-noise term.
-They do not imply the residual is zero (ancestry, assortment,
-indirect effects, selection).
+The scores can each correlate with $a$ and share little variation
+\cite{hujoel2022,krebs2026}. A separate discovery sample removes the
+overlap in estimation. Ancestry, assortment, indirect effects and
+selection can still couple the scores after conditioning on $a$.
 
 %----------------------------------------------------------------------
 \section{Computing the truncated mean}
@@ -554,9 +544,8 @@ traits \cite{mendell1974}.
 
 After one truncation the selected law is no longer Gaussian.
 Algorithm~P keeps the first two moments and proceeds as if it
-were.
-Hence: exact for pins followed by at most one interval; a sequential
-two-moment approximation for multiple remaining intervals.
+were. It is therefore exact for pins followed by at most one interval, and
+a sequential two-moment approximation when several intervals remain.
 On singular covariance support, low-level PA requires the remaining
 non-deterministic interval coordinates to be linearly independent.
 Dependent intervals are rejected even when feasible: moment projection
@@ -568,7 +557,6 @@ was high for the posterior \emph{mean}
 (Section~\ref{sec:results}).
 It has not been characterised for the mixture, and PA's reported
 conditional variance is itself an approximation.
-A PA standard error of zero means no Monte Carlo error.
 
 \subsection{Algorithm M (censored-control mixture)}
 \label{sec:mixture}
@@ -607,11 +595,10 @@ eventually be cases, time-to-onset is independent of liability,
 and censoring is non-informative given the stratum.
 If higher liability advances onset, the not-yet-onset component is
 not the above-threshold tail assigned to it.
-A PA generative check at $\rho=0.6$ finds statistically detectable
-but practically negligible ranking shifts and the usual downward
-slope shift; the pin, not the mixture, is what breaks materially
-(Section~\ref{sec:results}).
-There is still no Gibbs implementation of \eqref{eq:mix}.
+In a generative check at $\rho=0.6$, the mixture shifted the ranking by a
+detectable but negligible amount and lowered the slope, whereas pinned
+onsets lost calibration (Section~\ref{sec:results}).
+We have not implemented \eqref{eq:mix} for Gibbs.
 
 %----------------------------------------------------------------------
 \input{efficient_inference.tex}
@@ -680,26 +667,14 @@ The output counts distinguish the observation neighbourhood
 (\texttt{n\_closure\_only}).
 
 \paragraph{Marginalisation without repair.}
-Dropping uninformative rows is exact, but the positive-definiteness repair
-acts on the whole matrix, so the driver drops them only when a bound shows
-that the repair is a no-op. Write $q=h^2$, $s_j^2=qA_{jj}+1-q$ with
-$A_{jj}\in[1,2]$, the target's genetic coordinate $g=\sqrt q\,a_t/s_t$, and
-each relative's liability $o_j=G_j+R_j$ with $G_j=\sqrt q\,a_j/s_j$ and an
-independent residual of variance $r_j=(1-q)/s_j^2\ge r=(1-q)/(1+q)$.
-Regressing $G_j=\beta_jg+U_j$ with $U$ independent of $g$ gives
-$\Sigma\succeq T=\mathrm{Cov}(g,\beta g+R)$, and
-$\operatorname{tr}T^{-1}=1/a+\sum_j(1+\beta_j^2)/r_j$ with
-$a=qA_{tt}/s_t^2\ge q$. Cauchy--Schwarz on $A$ gives
-$\beta_j^2=A_{jt}^2s_t^2/(A_{tt}^2s_j^2)\le A_{jj}/s_j^2\le 2/(1+q)$, so for
-$n$ relatives
-\[
-\lambda_{\min}(\Sigma)\ \ge\ 1/\operatorname{tr}T^{-1}\ \ge\
-\Bigl(\frac1q+\frac{3n}{r}\Bigr)^{-1}.
-\]
-Every principal block containing $g$ has the same form with fewer
-relatives. When this bound exceeds $10^{-6}$, a hundred times the repair
-threshold, the full matrix and every such block need no repair. Near
-$h^2=0$ or $1$ the bound fails, and the full matrix is kept and repaired.
+Dropping uninformative rows is exact in the model. The driver also has to
+preserve the numerical covariance repair, which acts on the whole matrix.
+Appendix~\ref{sec:repair-bound} gives a lower bound on the smallest eigenvalue of
+the family covariance in terms of $\h$ and the number of liability
+coordinates. When this bound exceeds $10^{-6}$, a hundred times the repair
+threshold, neither the full matrix nor any block containing the target needs
+repair, and the driver drops the rows. Near $h^2=0$ or $1$ the bound fails,
+and the full matrix is kept and repaired.
 
 \paragraph{Prediction uses calendar time.}
 The required \texttt{use} argument selects the observation model.
@@ -719,52 +694,41 @@ Birth, index, and attained-age values must share one numeric unit.
 An earlier exit stays an earlier exit, and a post-index diagnosis becomes
 a control at that member's cutoff age, not the proband's attained age.
 Single or stratified supplied CIPs then produce pinned-onset bounds.
-The caller still chooses the eligible prediction cohort and horizon.
-The driver neither selects disease-free probands nor returns clinical
-risks. Other encodings, C/M, and Gibbs use the lower-level interfaces.
+The caller still defines the prediction cohort and horizon. Use
+\texttt{proband\_state} to distinguish those disease-free and still followed
+at the landmark from prevalent cases and earlier exits. The driver returns
+liability scores. Other encodings, C/M and Gibbs use the lower-level
+interfaces.
 
 \paragraph{Algorithm G.}
 The inner sweep is Numba-JIT'd and \texttt{prange}-parallel across
 families in a group.
-Each family's untruncated coordinates are integrated out of its
-sweep; genetic means are the Gaussian conditionals given the
-truncated draws.
-Batch-means summaries---running sums and sums of squares---are
+Batch-means summaries (running sums and sums of squares) are
 streamed, so Monte-Carlo-SE memory is $O(F)$ rather than
 $O(n_{\mathrm{sim}}F)$.
-The posterior variance is the streamed second moment of the
-target, plus the constant residual variance of any collapsed
-coordinate.
 When seeded, each family carries its own RNG seed: for a given
 covariance row order (G1) the draw does not depend on which worker picked it up, nor on the chunk or batch
 it arrived in.
 Without Numba the identical code runs serially.
-Far-tail inverse-CDF draws switch to a leading-order log-scale
-Rayleigh approximation once the tail probability drops below $2^{-1050}$.
 
 \paragraph{PA.}
 The same grouping applies.
 On the object and role-array paths fold order is canonicalised to a sorted role set,
-so the result is a function of the pedigree shape, not of input row
-order---reproducibility, not a claim of smaller approximation error;
-kinship callers and direct callers of \texttt{pa\_estimate\_batched} fix
-the order themselves
+so the result depends on the pedigree shape and not on input row order.
+This makes results reproducible; it does not make the approximation error
+smaller. Kinship callers and direct callers of
+\texttt{pa\_estimate\_batched} fix the order themselves
 (Section~\ref{sec:pa}).
 
 \paragraph{What the timings measure.}
 Section~\ref{sec:results} quotes a $392$--$518\times$ object-path
 speed-up of PA over grouped Gibbs at four threads.
-That includes Python-side assembly.
-The array path, on already-aligned inputs, ran at $2.02$--$6.29$
-million families per second in the same warmed run---another
-$13$--$29\times$ over the object path as measured at v0.4.0
-on four threads. The grid has not been re-measured since;
-later releases sped up the object path, so the ratio on the
-current tree is smaller, and no committed artifact measures it.
-Those array rates are a hot-kernel measurement, not end-to-end
-register ingestion.
-Neither set of timings establishes throughput for the per-proband
-extraction and dense-kinship driver in Table~\ref{tab:interfaces}.
+The object path includes Python-side bounds assembly. The PA array path
+reached $2.02$--$6.29$ million families per second, as measured at v0.4.0
+on four threads. Those calls start with aligned bounds and reuse the same
+role structure. For end-to-end throughput, see the separate register
+measurements, which include pedigree extraction and kinship construction.
+All timings refer to the recorded versions and workloads.
 
 \paragraph{Two different uncertainties.}
 Write $\widehat{\mu}_i$ for the reported estimate of \eqref{eq:estimand}.
@@ -772,8 +736,8 @@ Then \texttt{var} is $\Var(a_i\mid D_F)$, the posterior spread.
 It does not shrink with more Gibbs draws.
 \texttt{se} is the estimator's own error in $\widehat{\mu}_i$:
 batch-means Monte Carlo for Gibbs, identically zero for PA.
-A PA standard error of zero means no Monte Carlo error, not zero
-approximation error, and not zero posterior variance.
+A PA standard error of zero means that there is no Monte Carlo error.
+The approximation error and the posterior variance are not zero.
 On a seven-observation fold---the regime where PA \texttt{var} is
 itself an approximation---the sequential-moment variance sits within
 $5\%$ of the Gibbs Monte-Carlo variance.
@@ -828,10 +792,10 @@ maternal effect is not $M$.
 \section{Fitting heritability}
 \label{sec:fitting}
 
-Uses~I and~II \emph{condition} on $\h$.
-Use~III may stop at $\h$ (or $r_g$) itself.
-Bring a liability-scale estimate; if what you have is observed-scale
-(OLS / GREML / LDSC on $0/1$), Lee et al.\ \cite{lee2011} give
+Uses~I and~II take $\h$ as an input, and use~III may stop at $\h$ or $r_g$
+itself. The input must be on the liability scale. For an observed-scale
+estimate (OLS, GREML or LDSC on $0/1$ status), Lee et al.\ \cite{lee2011}
+give
 \begin{equation}
   \h_{\mathrm{liab}}
   \;=\;
@@ -846,8 +810,8 @@ Bring a liability-scale estimate; if what you have is observed-scale
 \end{equation}
 with $P$ the sample case fraction ($P=K$ drops the second factor).
 
-A pedigree fit of $\h$ from the same family records is available,
-but it is not ``LT-FH++ with $\h$ free.''
+We also provide a pedigree fit of $\h$ from the same family records. Note
+that this is a different procedure from running LT-FH++ with $\h$ free.
 The shipped $\h$ and A+C+M fitters use role-defined relationship classes;
 the arbitrary-kinship kernels are scoring inputs, not a new fitter for
 overlapping extracted pedigrees.
@@ -861,10 +825,9 @@ The additive regression estimate is
        {\sum_{\mathrm{pairs}} A_{ij}^{2}}.
   \label{eq:he}
 \end{equation}
-This is a stochastic-approximation fixed point, not a posterior.
-The number it reports as a standard error is within-chain Monte
-Carlo noise.
-Across-cohort SD is $19$--$27\times$ larger
+The result is a stochastic-approximation fixed point and should not be read
+as a posterior. The standard error it reports is within-chain Monte Carlo
+noise, and the SD across cohorts is $19$--$27\times$ larger
 (Table~\ref{tab:h2}).
 
 At the true parameter $\theta_0$, let $Z$ include known person-specific
@@ -882,8 +845,8 @@ only for a common binary threshold per trait and independent families under
 the declared sampling contract. Personalised bounds and onset pins remain
 outside that supported scope and are refused. Exploratory failures motivated
 this restriction; it is not a necessity of total expectation.
-Ascertainment is not cured by more sweeps.
-The damage is severe and silent: on families selected through an
+More sweeps do not remove ascertainment bias, and the fitter gives no sign
+of it: on families selected through an
 affected proband with a \emph{true} $\h$ of zero, \eqref{eq:he}
 returns $\h=1.0$, and a realised case share of $7.6\%$ against an
 asserted $5.0\%$ ($1.51\times$) already inflates $\h$ by $+0.484$
@@ -948,7 +911,6 @@ If the question is $\h$ from population-sampled nuclear families
 with one threshold, the pedigree HE is a reasonable moment
 estimator and is calibrated in that design
 (Section~\ref{sec:results}).
-Those are not the same analysis.
 The benchmark's ``Lee arm'' is only a diagnostic: it standardises
 each family role by its sample case rate, pools multi-relative HE
 moments, and applies the proband's sample fraction in \eqref{eq:lee}.
@@ -959,78 +921,487 @@ unrelated-sample LDSC or GREML.
 \section{Evidence}
 \label{sec:results}
 
-Unless noted, $\pm$ is the SE of a mean across independent simulated
-cohorts.
-The numbers below are from committed benchmark artifacts
-(campaigns of 31~July, 1~August, 10--15 and 20~August, and 3, 14, 21
-and 23~September 2026), except the misspecification stress values,
-which are recorded only in \texttt{benchmarks/RESULTS.md} \S18.
-They do not automatically validate later code.
-Every association panel uses independent SNPs and a lightweight marginal score
-statistic on non-overlapping simulated families; a real-LD,
-relatedness-aware mixed-model run has not been done.
-A locked comparison to R LTFHPlus 2.2.0 and LTFGRS 1.0.1 is in
-Section~\ref{sec:ltfhplus}.
-Table~\ref{tab:headlines} is an index of those quantities: each row
-is a different estimand, the middle column is its value, and the
-right-hand column is the design that produced it.
-The rest of this section says what each value is allowed to mean.
+All results in this section come from simulations with known truth. Unless
+noted, $\pm$ is the SE of a mean across independent simulated cohorts. The
+benchmark ledger in \texttt{benchmarks/RESULTS.md} identifies the source CSV
+and version behind each number. Where retained, run records are in
+\texttt{run\_manifest.jsonl} and the capsules under \texttt{benchmarks/}.
+The misspecification runs in Section~18 of the ledger retain only their
+logged results. Appendix~\ref{sec:supp-tables} collects the tables, starting
+with the headline quantities (Table~\ref{tab:headlines}).
 
-Two ratios appear later and are not interchangeable.
-An \emph{NCP ratio} is
-$(\overline{\chi^{2}}_{\mathrm{causal}}-1)$ over the same quantity
-for case/control.
-An \emph{eff-$N$ proxy} is a squared-correlation ratio to the
-case/control label.
+The association panels use a marginal score statistic on non-overlapping
+simulated families. The SNPs have no simulated LD beyond the designed
+stratification. An \emph{NCP ratio} divides
+$\overline{\chi^{2}}_{\mathrm{causal}}-1$ by the same quantity for
+case/control. The \emph{eff-$N$ proxy} divides squared correlations with
+true genetic liability, taking case/control as the baseline.
 
-\begin{table}[ht]
+\subsection{The sequential approximation}
+
+PA is an approximation once several intervals remain, so we first asked how
+far its scores are from a reference. For nuclear families the quadrature of
+Section~\ref{sec:parent-factors} is exact. On \Nenginefam\ nuclear families
+with age-dependent bounds, PA had RMSE \Nengineparmse\ against quadrature,
+and Gibbs at its default tolerances had \Nenginegbrmse\
+(Figure~\ref{fig:agreement}a). The largest PA deviation was
+\Nenginepasamplemax, in high-liability families where several truncations
+interact.
+
+For other pedigrees we compared PA with Gibbs. On a $27$-cell grid of classic
+LT-FH rectangles (three family structures $\times$ three $\h$ $\times$ three
+$K$; five cohorts of $1{,}500$ families),
+$\Corr(\mathrm{PA},\mathrm{Gibbs})$ was $0.9995$--$1.0000$
+(Figure~\ref{fig:agreement}b; Table~\ref{tab:acc} gives the $\h=0.5$,
+$K=0.05$ slice). Stress pedigrees remained $\ge 0.9991$ (worst single seed
+$0.99916$). The fold order matters little: in the largest pedigree, the
+$95$th percentile of each proband's score SD across fold orders was
+$3.24\pm0.05\%$ of the between-proband score SD
+(\texttt{benchmarks/RESULTS.md} \S14). These results support PA as the
+default in the tested scenarios. They do not cover the censoring mixture,
+for which we have no Gibbs reference.
+
+\begin{figure}[ht]
 \centering
-\caption{Headline quantities from the committed simulation artifacts.
-Each row is a different quantity.
-Value is that quantity: a range, a mean $\pm$ replicate SE, or
-(the NCP-increment row only) a paired $95\%$ CI half-width.
-Setting is the design.
-Independent SNPs throughout; no row uses the censoring mixture
-\eqref{eq:mix}.}
+\makebox[\linewidth][c]{\includegraphics{figures/overview_agreement.pdf}}
+\caption{PA agreed with exact quadrature as closely as Gibbs did, and with
+Gibbs across 27 designs. (a)~Solver score minus quadrature score for
+1{,}500 sampled families with age-dependent bounds
+(\texttt{report/evidence/overview\_demo.json}). PA had its largest
+deviations in the upper tail. (b)~Distance from perfect PA--Gibbs
+correlation by pedigree structure and prevalence $K$: means across five
+seeds $\pm 1$ SE. Within each pedigree structure, $\h$ increases from $0.2$
+to $0.5$ to $0.8$ from bottom to top (\texttt{bench\_accuracy.csv}).}
+\label{fig:agreement}
+\end{figure}
+
+\subsection{Speed, and agreement with LTFHPlus and LTFGRS}
+\label{sec:ltfhplus}
+
+We compared each solver with the R package that implements the same
+algorithm: Gibbs with LTFHPlus 2.2.0, and PA with LTFGRS 1.0.1
+(\texttt{method="PA"}, \texttt{useMixture=FALSE}). Both comparisons used
+classic LT-FH bounds on three cohorts of $200$ nuclear families, with
+$\h=0.5$, $K=0.05$ and LTFHPlus's Gibbs settings ($n_{\mathrm{sim}}=10^5$,
+burn-in $1000$, $\mathrm{tol}=0.01$). Section~30 of the benchmark ledger
+records the seeds, runtime versions and resolved thread settings. Wall-clock
+is the estimator call after in-process warm-up. Peak RSS is that of an
+isolated child process, so it includes the interpreter
+(Table~\ref{tab:ltfhplus}).
+
+The scores agreed closely. Against LTFHPlus Gibbs, the other three
+estimators had correlations of $0.9999$ and an RMSE of $0.0041$--$0.0046$,
+which is the scale of the Gibbs Monte Carlo error. The two PA
+implementations use the same sequential two-moment update, and the RMSE
+between them was $8.7\times 10^{-5}$.
+
+The running times differed. With one R worker and four LTpred threads,
+LTFHPlus Gibbs took $6.79\pm 0.08\times$ LTpred's Gibbs time, and LTFGRS PA
+took $1418\pm 30\times$ LTpred's PA time (mean $\pm$ SE of per-replicate
+ratios). A matched one-thread rerun over $12$ independently seeded
+replicates gave $1.751\pm 0.012\times$ for Gibbs and $1425\pm 22\times$ for
+PA (Figure~\ref{fig:speed}a). The Gibbs ratio depends on the thread
+allocation, because LTpred's Gibbs runs families in parallel, while the
+serial PA ratio is similar in both runs. Per-replicate load was unrecorded.
+
+\begin{figure}[ht]
+\centering
+\makebox[\linewidth][c]{\includegraphics{figures/overview_speed.pdf}}
+\caption{PA in LTpred was \Nfoldpa$\times$ faster than its R counterpart on
+identical bounds, and register scoring time grew in proportion to the number
+of probands. All timings on an Apple M2 Pro. (a)~Warm single-thread calls on
+\Nlockfamilies\ nuclear families; points are means over \Nlockreps\
+replicates and segments are the observed ranges
+(\texttt{bench\_ltfhplus\_compare\_1thread.csv}). (b)~Four threads, 2{,}000
+families (\texttt{bench\_scaling.csv}). (c)~End-to-end register scoring
+(pedigree extraction, bounds and PA), each size timed once. Blue circles are
+two-generation registers (\texttt{bench\_population\_scale.csv}); the orange
+diamond is a three-generation register with a median of \Ndemorel\ relatives
+per proband (\texttt{report/evidence/overview\_demo.json}).}
+\label{fig:speed}
+\end{figure}
+
+Within LTpred, the object-path PA sweep was $392$--$518\times$ faster than
+grouped Gibbs at four threads ($2{,}000$ families, $25{,}000$ draws; medians
+of five warmed calls per structure; Figure~\ref{fig:speed}b;
+\texttt{benchmarks/RESULTS.md} \S2). Gibbs runs families in parallel, so its
+time and this ratio depend on the thread count. A register analysis also has
+to extract pedigrees and build bounds, so we timed the whole path from
+register rows to scores. LTpred scored \Npopn\ two-generation probands from
+\Npoppeople\ register rows in \Npopsecs\,s at \Npoprss\,MiB peak process
+memory (Figure~\ref{fig:speed}c).
+
+A separate age-dependent benchmark tested personalised Gibbs and the PA-FGRS
+mixture on three cohorts of 200 families (\texttt{benchmarks/RESULTS.md}
+\S34). The mean score RMSE was $0.00457\pm0.00002$ between Gibbs
+implementations and $0.00001\pm0.00001$ between PA mixture implementations.
+The mixture comparison used each package's own bounds contract: LTpred
+constructs the lifetime split from $K_{\mathrm{pop}}$, while LTFGRS uses the
+upper bound passed to it.
+
+\FloatBarrier
+
+\subsection{Classic LT-FH as a GWAS phenotype}
+
+We next asked whether the score carries more association signal than
+case/control status. We simulated three replicates of $10{,}000$ probands
+with parents and one sibling, and $5{,}000$ independent SNPs of which $30$
+were causal, at $\h=0.5$ and $K=0.05$ (Table~\ref{tab:gwas}). The classic
+LT-FH score, inferred by either solver, gave an NCP ratio of
+$1.47\pm 0.04\times$ over case/control, with $\lambda_{\mathrm{GC}}$
+consistent with $1$. The oracle phenotype, true $a_i$, reached
+$8.77\pm0.57\times$ in the same design, so a score from parents and one
+sibling recovers a small part of what the true genetic liability would give.
+
+\subsection{What personalisation is worth}
+
+We then asked what age, sex, birth cohort and relatives each add. The
+integrated LT-FH++ panel uses a CIP that depends on age, sex and cohort,
+with coherent follow-up, competing death, ascertainment and stratified null
+SNPs. Each of the ten paired replicates uses 4,000 ascertained probands and
+1,200 simulated SNPs, including 30 causal SNPs and 300 stratified nulls.
+Accuracy, slope and NCP are adjusted for proband sex and birth year
+(\texttt{benchmarks/RESULTS.md} \S15). Onset is the CIP inverse of true
+$\ell$ and cases are pinned at that $T_i$, so a case's full liability is
+essentially observed. The gains below therefore apply under a known CIP and
+deterministic threshold crossing.
+
+Relative to case/control status, the NCP ratio was \Nncpadult\ for ADuLT,
+\Nncpsinglek\ for classic LT-FH, \Nncpage\ for LT-FH with age-specific
+incidence and \Nncpfull\ for LT-FH++ (Figure~\ref{fig:power}a;
+Table~\ref{tab:ltfhpp}). The paired LT-FH++ minus ADuLT increment, which is
+the effect of adding relatives to the same proband bounds, was
+$+0.145\pm 0.016$ NCP-ratio units ($95\%$ CI half-width). Age accounted for
+most of the step beyond classic LT-FH ($+0.040\pm 0.007$), and adding cohort
+after age increased the ratio by $+0.005\pm 0.002$. The adjusted increment
+from adding sex after age was $-0.0004\pm 0.0010$. Sex-specific incidence
+did improve calibration within each sex: in a prespecified sex-only panel it
+closed a female-minus-male gap in mean score error of $0.050\pm 0.001$,
+with an adjusted NCP increment of $0.0041\pm0.0044$ (paired $95\%$ CI
+half-width).
+
+\begin{figure}[ht]
+\centering
+\makebox[\linewidth][c]{\includegraphics{figures/overview_power.pdf}}
+\caption{Relatives and ages each added causal-marker signal,
+cohort-specific thresholds removed a cohort-trend inflation, and a family
+score added to a polygenic score. (a)~Each phenotype's mean causal
+$\chi^2-1$ divided by the case/control value in the same replicate; means
+across ten paired simulations of 4{,}000 case-enriched probands, adjusted
+for sex and birth year (\texttt{bench\_ltfhpp\_personalization.csv}).
+(b)~Genomic inflation on cohort-stratified null markers, without covariates
+(three replicates per point, $\pm 1$ SE; \texttt{bench\_confounding.csv}).
+(c)~Five paired train/test simulations; the PGS and classic LT-FH were
+combined by two-fold cross-fitted OLS (\texttt{bench\_pgs\_comparison.csv}).
+Bars in (a) and (c) are $t$-based 95\% CIs.}
+\label{fig:power}
+\end{figure}
+
+\subsection{Cohort confounding}
+\label{sec:confound}
+
+A family score can also create association where there is none. The
+thresholds enter the conditional means in \eqref{eq:blup-trunc}, so an
+incorrect incidence curve can shift scores differently across strata, and
+markers correlated with those strata can then pick up these shifts. We
+simulated a secular trend, an $R$-fold change in lifetime prevalence per 30
+birth years, with null SNPs correlated with birth year
+(Figure~\ref{fig:power}b; Table~\ref{tab:confound}). At $R=1$ there was no
+trend-driven inflation. At $R=4$, cohort-blind family thresholds reached
+$\lambda_{\mathrm{GC}}=16.46\pm 0.40$, and case/control status was also
+inflated (\Nlgccc, SE \Nlgcccse), while the same family model with
+cohort-specific $K$ stayed at $1.007\pm 0.040$. These runs use no covariates
+and so isolate the mechanism. Table~\ref{tab:ltfhpp} shows the step of
+adjusting for covariates in the association model. We recommend
+cohort-specific incidence whenever prevalence has changed over the birth
+years in the study.
+
+\FloatBarrier
+
+\subsection{Calibration when heritability is misspecified}
+
+A correctly specified posterior mean is self-calibrating: the regression of
+true $a_i$ on $\widehat{\mu}_i$ has slope $1$. On a six-cell calibration grid
+(five $3{,}000$-family cohorts per cell, $\h=0.5$), the slope of correctly
+specified PA was $1$ to within simulation error, for example
+$1.006\pm 0.008$ at $K=0.05$ with parents and two sibs. One replicated
+departure remains: at $K=0.01$ with an extended pedigree the top-decile
+realised/predicted ratio was $0.946\pm 0.018$, about $3$\,SE below $1$.
+
+The heritability is an input to the score, so we asked what happens when it
+is wrong. With true $\h=0.5$ and $K=0.05$, assumed values from $0.2$ to
+$0.8$ moved the slope from $2.240\pm 0.015$ down to $0.678\pm 0.006$, while
+$\Corr(\widehat{\mu},a)$ stayed in $0.429$--$0.431$ (SE $\le 0.004$;
+Figure~\ref{fig:calibration}a). In other words, a wrong $\h$ changes the
+spread of the scores and hardly changes their ranking. This holds for the
+tested design and may not hold for another pedigree or observation model, so
+we recommend varying the population parameters over their plausible range
+and reporting both ranking and scale.
+
+Three other departures from the model moved the slope less. Heavy tails,
+generative assortment at phenotypic $\rho\approx 0.3$ and an unmodelled
+sibship $c^{2}=0.15$ each moved it by $0.01$--$0.03$, at a cost in
+correlation of $0.007$ for assortment, $0.005$ for sibship and $0.016$ for
+heavy tails (about $3$ SE). A factor-of-two error in prevalence moved the
+slope to $0.89$ or $1.13$, so in this grid the source of the thresholds
+mattered more for calibration. These few misspecifications do not establish
+robustness of the Gaussian family model in general.
+
+\begin{figure}[ht]
+\centering
+\makebox[\linewidth][c]{\includegraphics{figures/overview_calibration.pdf}}
+\caption{A wrong $\h$ changed the scale of the score and left its ranking,
+and no case encoding was calibrated under every onset model. (a)~Five
+replicates of 3{,}000 families generated at $\h=0.5$ and $K=0.05$
+(\texttt{bench\_calibration.csv}). The dotted line marks the true value.
+(b)~Four encodings under heavy mid-life censoring and three onset models
+(five replicates of 20{,}000 families; \texttt{bench\_pafgrs\_mixture.csv}).
+Dashed lines mark a slope of one; bars are $t$-based 95\% CIs.}
+\label{fig:calibration}
+\end{figure}
+
+\subsection{The censoring mixture}
+
+The mixture \eqref{eq:mix} assumes that onset timing among eventual cases is
+independent of liability, so we tested it under three onset models, with
+mid-life and old-age censoring, in five replicates of $20{,}000$ nuclear
+families. Its effect on ranking was small. Four of the ten paired
+$\Delta\Corr$ contrasts excluded zero, the largest being $-0.00034$ with a
+95\% CI half-width of $0.00011$, and all ten CIs were tighter than
+$\pm 0.0002$. A cost of $3\times 10^{-4}$ in correlation is detectable in
+this design and too small to matter in practice. The mixture always lowered
+the slope, by $0.008$--$0.027$ and most strongly under heavy censoring, and
+every $\Delta$slope CI excluded zero.
+
+The case encoding mattered more (Figure~\ref{fig:calibration}b). Under
+threshold crossing and heavy mid-life censoring, pinned onsets were
+calibrated (slope \Nmixcrosspin) and lifetime intervals gave \Nmixcrossbase.
+The third onset model is a Gaussian copula of strength $\rho=0.6$ between
+liability and the CIP quantile among lifetime cases, so higher liability
+advances onset with residual noise. Plain age truncation is then no longer
+exact, and neither is the pin: the pinned slope fell to $0.93$ under heavy
+censoring, and the lifetime-interval slope was $1.13$, between its values
+under crossing ($1.20$) and stochastic onset ($1.03$). No encoding was
+calibrated under all three onset models. Our recommendation is to pin cases
+at their onset threshold when the crossing model is believed, and to use the
+lifetime interval when onset ages are unreliable or only partly
+liability-dependent. As there is no Gibbs implementation of \eqref{eq:mix},
+none of this is a PA--Gibbs comparison.
+
+\FloatBarrier
+
+\subsection{Combining a PGS with classic LT-FH}
+
+We also asked whether a family score adds to a PGS. In each of five
+replicates, we simulated 10,000 probands and 2,000 independent SNPs and
+fitted the PGS in a case/control GWAS of half the probands. In the other
+half, the two-score model reached $R^{2}=0.338$ against true additive
+liability, where the PGS alone reached \Nrspgs\ and classic LT-FH alone
+\Nrsltfh\ (Figure~\ref{fig:power}c; Table~\ref{tab:pgs}). The joint model is
+a two-fold cross-fitted OLS within the held-out half, and the classic LT-FH
+score includes each proband's own status. The incremental $R^{2}$ was
+$+0.103\pm 0.007$ for LT-FH over the PGS and $+0.168\pm 0.018$ for the PGS
+over LT-FH ($95\%$ CI half-widths).
+
+The two scores had a correlation of $0.2009\pm 0.0046$, against
+$0.2003\pm 0.0050$ from \eqref{eq:pgs-fh} at $p=1$. Two noisy scores of the
+same liability share little variation, which is the reason to combine them.
+The agreement is for this simulation with $p=1$. The combiner was trained
+on simulated true $a_i$, and its inputs include the proband's diagnosis.
+Applying it prospectively would require a family-history score constructed
+at the index date and training on an observable outcome.
+
+\subsection{Recovering heritability and shared environment}
+
+We checked the fitters where their model holds, in unascertained population
+samples with one threshold. Across \Npwcohorts\ simulated cohorts of
+$1{,}500$ to $24{,}000$ nuclear families, the pairwise composite likelihood
+recovered the additive ($0.30$), sibling-environment ($0.15$) and couple
+($0.10$) components with a bias below $0.001$ at the largest sizes
+(Figure~\ref{fig:fitting}a). Section~\ref{sec:pairwise-theory} gives its
+standard errors and coverage.
+
+For the Haseman--Elston fitter we used twenty-five population cohorts of
+$3{,}000$ families with parents and two sibs at $K=0.10$
+(Table~\ref{tab:h2}). The bias was small relative to the across-cohort SD.
+Note that the Monte Carlo SE this fitter reports is not a sampling SE. In a
+joint $A+C$ fit with parents and four sibs, true $(0.4,0.2)$ was recovered
+as $0.399$ (empirical SD $0.057$) and $0.190$ ($0.034$), and true $(0.6,0)$
+as $0.583$ ($0.057$) and $0.013$ ($0.012$). The last estimate lies at the
+boundary of the parameter space, so its mean says nothing about a Type~I
+error rate. Omitting a real $C$ changes the interpretation of $\h$ more than
+the prediction of $a_i$: with parents and three sibs and true $c^{2}=0.3$,
+the additive-only fit gave $\widehat{\h}\approx 0.75$, against
+$\approx 0.48$ with $C$ in the model.
+
+\begin{figure}[ht]
+\centering
+\makebox[\linewidth][c]{\includegraphics{figures/overview_fitting.pdf}}
+\caption{The pairwise fit recovered three variance components from
+population samples, and weighting corrected two of the three selected
+designs. (a)~Mean fitted component $\pm$ SD across cohorts from
+\texttt{fit\_pairwise} (\Npwcohorts\ cohorts in total;
+\texttt{bench\_pairwise\_recovery.csv}). Dotted lines mark the true additive
+(A), sibling-environment (C) and couple (M) components. (b)~Fitted $\h$
+without weights (orange squares) and with inverse-probability weights (blue
+circles): mean $\pm$ SD over five cohorts of \Nipwn\ families per design
+(\texttt{bench\_ascertainment.csv}). With affected probands only, controls
+have zero inclusion probability.}
+\label{fig:fitting}
+\end{figure}
+
+\subsection{What selection does to the same fit}
+\label{sec:ascertainment}
+
+The fitters assume a population sample, so we asked what the
+Haseman--Elston fit returns when families are selected on phenotype. Each of
+five replicates draws a population of nuclear pedigrees at $K=0.05$ and true
+$\h=0.5$, applies one selection rule and fits the $3{,}000$ selected
+families, so that only the rule differs between designs
+(Figure~\ref{fig:fitting}b; Table~\ref{tab:ascertainment}). A control design
+keeps half the population independently of phenotype through the identical
+code path, which separates selection on phenotype from the machinery.
+
+Every phenotype-selected design ran to the upper boundary in every
+replicate, whereas the population sample gave $0.515$ (\Nipwpop\ in the
+independent draws of the weighting arm shown in
+Figure~\ref{fig:fitting}b). With known, positive inclusion probabilities,
+inverse-probability weighting gave $0.468$ in cohorts with $50\%$ cases and
+$0.521$ in cohorts enriched to $20\%$ cases. If only affected probands are
+sampled, controls have zero inclusion probability and the weights are
+undefined. The result at a true $\h$ of zero is more striking: the
+population arm returned $0.018$ and the control $0.025$, while all five
+selected designs returned $1.000$.
+
+This is a bias. It is not sampling noise, and it is not an unfinished chain.
+The gap was $+0.500$ at $N=1{,}000$, $3{,}000$ and $10{,}000$ while the
+population arm's shrank toward zero, and the same $0.9999$ was reached from
+$\h_{\mathrm{init}}\in\{0.05,0.5,0.95\}$, so the iteration climbs to the
+ceiling from below.
+
+Intuitively, the fitter never sees the liabilities. It sees truncated draws
+conditioned on the selected status pattern, so under proband ascertainment
+every augmented proband is redrawn above $T$, its relatives are pulled with
+it, and the cross-products stay positive whatever the truth.
+
+\FloatBarrier
+
+\subsection{Register depth and prospective evidence}
+
+Finally, we tested the register driver on five independent synthetic
+three-generation registers of 2{,}529--2{,}719 persons with remarriages
+(\texttt{benchmarks/RESULTS.md} \S\S20--21). Closure-only ancestors keep
+uninformative bounds, and the prospective arm censors each relative at
+\eqref{eq:calendar-censor}.
+
+Extraction is exact. With the full ancestral closure, the extracted
+sub-pedigree's kinship equalled the full-population kinship over 300
+probands (maximum absolute difference $0.0$). The degree limit selects which
+relatives are conditioned on, and it never changes the kinship among them.
+
+Relatives beyond the named roles carry information. On 300 probands per
+register, all relatives up to third degree gave a correlation with true $g$
+of $0.569\pm 0.013$, against $0.498\pm 0.016$ for the fixed role subset, a
+paired gain of $+0.0706\pm 0.0060$ (95\% CI $[+0.054,+0.087]$). Through the
+driver of Section~\ref{sec:impl}, degree~3 gave $0.567\pm 0.029$ and
+degree~1 gave $0.522\pm 0.031$, a paired difference of $+0.0451\pm 0.0092$
+(95\% CI $[+0.020,+0.071]$), and both calibration slopes were
+$1.05\pm 0.05$. Estimating the CIP in the same simulated register changed
+the correlation with true $g$ by $+0.0003\pm 0.0003$ (paired $95\%$ CI
+$[-0.0006,+0.0012]$) in the GWAS observation set.
+
+The prospective result is modest. The target is diagnosis in $(40,70]$
+after index age $40$, and the future-case rate was $0.081\pm 0.006$. With
+familywise censoring the score reached rank AUC $0.654\pm 0.021$ and
+correlation $0.167\pm 0.007$. Adding relatives' post-index events gave AUC
+$0.697\pm 0.027$, but the paired difference was unresolved at five registers
+on both metrics ($\Delta\mathrm{AUC}=+0.043$, 95\% CI $[-0.026,+0.112]$), so
+we do not claim a gain from relatives' later events. Leaking the proband's
+own future outcome, in contrast, gave AUC $0.991\pm 0.002$ and a paired
+$\Delta\mathrm{corr}$ of $+0.524\pm 0.014$.
+
+These are simulated registers under the crossing model with a logistic CIP.
+The six-person example in \texttt{examples/validation.py} checks the
+software contracts (closure and post-index invariance). It does not test
+accuracy.
+
+%----------------------------------------------------------------------
+\section{Limitations}
+\label{sec:limits}
+
+The method still has limitations. First, the score is the additive-model
+projection of the family history we feed it. Household transmission,
+dominance, epistasis, indirect genetic effects and generative assortment are
+not in $A$, so when they are in the data they end up in $\mu_i$.
+
+Second, diagnosis and family-history reporting are part of the observation
+model. Parental-history Alzheimer GWAS is a documented example of survival and
+participation bias \cite{wu2024}, and shallow psychiatric phenotypes can carry
+heritable confounding \cite{cai2026}. A CIP estimated from an ascertained
+biobank sample is the wrong $K(\,\cdot\,)$. Kaplan--Meier estimates net risk
+under independent censoring, whereas competing death needs Aalen--Johansen;
+the mixture \eqref{eq:mix} inherits both requirements.
+
+Third, related probands can share records and thus have correlated scores.
+Zhuang et al.\ \cite{zhuang2022} observed type I error inflation for
+classic LT-FH phenotypes with BOLT-LMM, especially in related samples.
+With related probands, check null calibration with an association model
+that accounts for the shared family phenotypes and the outcome imbalance.
+
+Fourth, all the evidence in this report is simulated. The register results
+come from simulated populations, and prospective utility requires follow-up
+data with incidence curves estimated from records available by the
+prediction date. The independent-SNP experiments leave open whether a
+mixed-model GWAS with real linkage disequilibrium and related targets
+retains the association gain with calibrated nulls.
+
+Finally, parts of the evidence are narrow. The pairwise coverage checks use
+independent families and common thresholds. In the affected-proband design,
+some selection probabilities are zero, so the IPW fit is undefined. The
+liability-dependent onset experiment varies censoring at one copula strength
+($\rho=0.6$), and the mixture comparison with LTFGRS checks only that two PA
+implementations agree.
+
+\paragraph{Software.}
+\texttt{ltpred} is a Python implementation of the construction above
+(NumPy and SciPy, with optional Numba). It does not run a GWAS and it does not
+fit a PGS; combining $\mu_i$ with a PGS is the downstream half of use~I.
+Heavier prototypes (sex-limited $A$, genetic nurture, onset-age decay of $r_g$,
+a common-factor summary of $r_g$, a Monte Carlo EM likelihood) are
+checkout-only and are not covered here. We wrote the source and this report
+together with AI, with support from SMARTbiomed.
+Source: \url{https://github.com/bvilhjal/ltpred}.
+Please cite the method actually used
+\cite{hujoel2020,pedersen2022,pedersen2023,krebs2024} and the software.
+
+\clearpage
+\appendix
+
+%----------------------------------------------------------------------
+\section{Supplementary tables}
+\label{sec:supp-tables}
+
+These tables give the values behind Section~\ref{sec:results}, in the order in
+which the text cites them.
+
+\begin{table}[H]
+\centering
+\caption{Headline quantities from the archived benchmarks. Values are
+ranges, point estimates or means $\pm$ replicate SE. The
+LT-FH++ minus ADuLT row gives a mean difference $\pm$ its paired $95\%$
+CI half-width. Panels with genotypes use independent SNPs.}
 \label{tab:headlines}
 \small
 \input{../paper/tables/headlines.tex}
 \end{table}
 
-\subsection{The sequential approximation}
-
-On a $27$-cell grid of classic LT-FH rectangles
-(three family structures $\times$ three $\h$ $\times$ three $K$;
-five cohorts of $1{,}500$ families),
-$\Corr(\mathrm{PA},\mathrm{Gibbs})$ is $0.9995$--$1.0000$.
-Stress pedigrees remain $\ge 0.9991$ (worst single seed $0.99916$).
-Table~\ref{tab:acc} is the $\h=0.5$, $K=0.05$ slice.
-In a separate six-cell calibration grid (five $3{,}000$-family cohorts per
-cell, $\h=0.5$), slopes of correctly specified PA sit on $1$ to within
-simulation error (e.g.\ $1.006\pm 0.008$ at $K=0.05$, parents + two
-sibs).
-That is the argument for using PA as the default engine when the
-mixture is off.
-It is not a licence to treat PA and Gibbs as interchangeable once
-\eqref{eq:mix} is on.
-
-At four threads on one machine the object-path PA sweep is
-$392$--$518\times$ faster than grouped Gibbs
-($2{,}000$ families, $25{,}000$ draws).
-The ratio moves with thread count because Gibbs is the parallel
-engine.
-Both engines are this package.
-The useful intra-package statement is that the approximation is
-cheap enough for biobank-scale $C_F$ relative to this Gibbs, not
-a hardware-independent constant.
-The comparison to public LTFHPlus and LTFGRS is Section~\ref{sec:ltfhplus}.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{PA versus Gibbs, classic LT-FH bounds, $\h=0.5$, $K=0.05$,
-five seeds.
-Correlation is with simulated $a_i$.
-The eff-$N$ proxy is not an NCP ratio.}
+\caption{PA and Gibbs give similar mean scores with classic LT-FH
+bounds. Five cohorts of 1,500 families per structure, $\h=0.5$ and
+$K=0.05$. The Gibbs and PA columns each correlate scores with simulated
+$a_i$. The eff-$N$ proxy divides PA's squared correlation by that of
+case/control. Uncertainties are replicate SEs.}
 \label{tab:acc}
 \small
 \begin{tabular}{@{}lcccc@{}}
@@ -1051,34 +1422,13 @@ extended
 \end{tabular}
 \end{table}
 
-\subsection{Public LTFHPlus and LTFGRS}
-\label{sec:ltfhplus}
-
-ltpred is much more computationally efficient than both public
-packages when the algorithm is held fixed.
-The same classic LT-FH rectangles, three cohorts of $200$ nuclear
-families, $\h=0.5$, $K=0.05$, and LTFHPlus 2.2.0's own Gibbs
-settings ($n_{\mathrm{sim}}=10^{5}$, burn-in $1000$,
-$\mathrm{tol}=0.01$).
-The artifact records distinct LTFHPlus seeds per replicate, runtime
-versions, and resolved R/Numba/OMP/OpenBLAS thread settings.
-LTFHPlus 2.2.0 is Gibbs-only.
-Public Pearson--Aitken is LTFGRS 1.0.1
-(\texttt{method="PA"}, \texttt{useMixture=FALSE}).
-Table~\ref{tab:ltfhplus} is the lock.
-
-Wall-clock is the estimator call after in-process warmup, as a
-cohort total and as milliseconds per family (total$/200$).
-Peak RSS is the isolated child via \texttt{wait4} (the ldpred3
-inherited-floor launcher), so it includes the interpreter.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{Same families and bounds.
-R packages used one \texttt{future} worker; ltpred Gibbs used four
-Numba threads.
-RMSE is against LTFHPlus Gibbs except the PA--PA sentence below.
-Peak RSS is the isolated process, in MiB.}
+\caption{LTpred and the R packages give similar mean scores on the same
+classic LT-FH bounds. Values are means $\pm$ SEs over three cohorts of
+200 nuclear families. Correlations and RMSE use LTFHPlus Gibbs as the
+reference. Each R package used one \texttt{future} worker. LTpred Gibbs
+used four Numba threads. Peak RSS includes the interpreter.}
 \label{tab:ltfhplus}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lccccc@{}}
@@ -1103,265 +1453,56 @@ ltpred PA
 \end{tabular}}
 \end{table}
 
-The Gibbs scores agree at the scale of the Monte Carlo error.
-ltpred PA and LTFGRS PA agree much more tightly
-($\mathrm{RMSE}=8.7\times 10^{-5}$): the same sequential two-moment
-update, not two approximations.
-
-Table~\ref{tab:ltfhplus-fold} is the fold-time lock
-(mean of the three per-replicate ratios, not the ratio of the means).
-Same-algorithm: LTFHPlus Gibbs is $6.79\pm 0.08\times$ the ltpred
-Gibbs wall-clock at four ltpred threads; LTFGRS PA is $1418\pm 30\times$ the ltpred PA
-wall-clock (R \texttt{future\_lapply} versus compiled Python, not a
-different update).
-Mixing algorithms, LTFHPlus / ltpred PA is $8086\pm 250\times$;
-that is not ``LT-FH++, but faster.''
-The mixture \eqref{eq:mix} is not in this comparison.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{Fold wall-clock on this machine.
-Mean $\pm$ SE of per-replicate ratios.
-$200$ nuclear families; one R \texttt{future} worker; four Numba threads.}
-\label{tab:ltfhplus-fold}
-\small
-\begin{tabular}{@{}lcc@{}}
-\toprule
-Comparison & fold & same algorithm \\
-\midrule
-LTFHPlus Gibbs / ltpred Gibbs
-  & $6.79\pm 0.08\times$ & yes \\
-LTFGRS PA / ltpred PA
-  & $1418\pm 30\times$ & yes \\
-LTFHPlus Gibbs / ltpred PA
-  & $8086\pm 250\times$ & no \\
-LTFGRS PA / ltpred Gibbs
-  & $1.19\pm 0.01\times$ & no \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-A matched one-thread rerun over $12$ independently seeded replicates gives
-$1.751\pm 0.012\times$ for LTFHPlus Gibbs / ltpred Gibbs and
-$1425\pm 22\times$ for LTFGRS PA / ltpred PA.  Thus most of the
-four-thread Gibbs fold is the $4{:}1$ resource asymmetry, whereas the
-serial PA fold is essentially unchanged.  Per-replicate load was not
-recorded, so these remain machine-specific ratios.
-
-\subsection{Classic LT-FH as a GWAS phenotype}
-
-Three genotype/effect/cohort replicates; $10{,}000$ probands,
-$5{,}000$ independent SNPs, $30$ causal, $\h=0.5$, $K=0.05$,
-parents plus one sibling (Table~\ref{tab:gwas}).
-The same classic LT-FH $C_F$, inferred by either engine, gives an
-NCP ratio of $1.47\pm 0.04\times$ over case/control, with
-$\lambda_{\mathrm{GC}}$ consistent with $1$.
-A single-seed $1.53\times$ does not survive replication.
-The oracle (true $a_i$) is $8.8\times$: most of the liability is
-still unused, as it should be when $\h=0.5$ and relatives are few.
-
-\begin{table}[ht]
-\centering
-\caption{Independent-SNP marginal-association simulation.
-NCP uses $\overline{\chi^{2}}-1$.
-Power is the fraction of causal SNPs at $p<5\times 10^{-8}$.}
+\caption{Classic LT-FH increases causal-SNP noncentrality in the
+independent-SNP simulation. Estimates are means $\pm$ SEs across three
+cohorts of 10,000 probands. Power is the fraction of 30 causal SNPs at
+$p<5\times 10^{-8}$. $\lambda_{\mathrm{GC}}$ uses the 4,970 null SNPs.}
 \label{tab:gwas}
 \small
 \resizebox{\textwidth}{!}{\input{../paper/tables/gwas_power.tex}}
 \end{table}
-\FloatBarrier
 
-\subsection{What personalisation is worth}
-
-The integrated LT-FH++ panel uses age/sex/cohort CIP, coherent
-follow-up, competing death, ascertainment, and stratified null
-SNPs (Table~\ref{tab:ltfhpp}).
-Onset is the CIP inverse of true $\ell$, and cases are pinned at
-that $T_i$---so a case's full liability is essentially observed.
-Ten paired replicates.
-Accuracy, slope and NCP are adjusted for proband sex and birth
-year.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{Integrated personalised LT-FH++ independent-SNP marginal association, ten paired
-replicates.
-NCP is $(\overline{\chi^{2}}-1)$ over case/control.
-The last column is stratified-null $\lambda_{\mathrm{GC}}$ before
-and after the same covariate adjustment.}
+\caption{Adding relatives to personalised proband bounds improves
+causal-SNP NCP in the integrated simulation. Values are means $\pm$ SEs
+over ten paired replicates. Correlation and slope use true genetic
+liability as the target. The NCP ratio is relative to case/control.
+Adjustment uses sex and birth year.}
 \label{tab:ltfhpp}
 \small
-\resizebox{\textwidth}{!}{\input{../paper/tables/integrated_panel.tex}}
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.1}
+\input{../paper/tables/integrated_panel.tex}
 \end{table}
 
-The paired LT-FH++ minus ADuLT increment is
-$+0.145\pm 0.016$ NCP-ratio units ($95\%$ CI half-width).
-Age accounts for most of the step beyond classic LT-FH
-($+0.040\pm 0.007$); cohort adds a further
-$+0.005\pm 0.002$; sex adds nothing to adjusted NCP
-($-0.0004\pm 0.0010$).
-A prespecified sex-only panel nevertheless closes a
-female--minus--male mean-score-error gap of
-$0.050\pm 0.001$.
-Sex-specific CIP is a calibration device in this design, not a
-proven power device.
-
-Read Table~\ref{tab:ltfhpp} as: under a known CIP and a
-deterministic onset map, family history still adds association
-signal after the proband's own $T_i$ is personalised, and most of
-that increment is already present once age is in the CIP.
-Do not read it as the increment you will see in a register, where
-onset is noisy and $K(t;s,b)$ is estimated.
-The pin-equals-liability identity is an assumption of the
-observation model, and the simulation honours it.
-A separate, no-SNP ablation on the same families (section~3 of
-the benchmark report) finds that replacing the pin with the
-interval $[T(\mathrm{onset}),\infty)$ keeps almost all of the
-onset increment except at high prevalence, where the pin adds
-another $0.01$--$0.02$ in the squared-correlation proxy.
-Most of what age of onset contributes is the lower bound, not the
-point mass.
-
-\subsection{Cohort confounding}
-\label{sec:confound}
-
-Because the BLUP weights in \eqref{eq:blup-trunc} do not depend on
-the $T_i$, a \emph{shared} threshold error is mostly a calibration
-shift.
-A \emph{stratum-specific} error also reorders scores, and---if the
-stratum is correlated with a marker---induces association on that
-marker.
-Table~\ref{tab:confound} is the designed case: a secular prevalence
-trend plus null SNPs correlated with birth year.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{Stratified-null $\lambda_{\mathrm{GC}}$ under a lifetime
-prevalence trend of $R$ per $30$ birth years.
-Three replicates.
-Truly independent null SNPs stay near $1$ for every method.}
+\caption{Cohort-specific thresholds control the inflation caused by
+the simulated birth-cohort trend. Entries are stratified-null
+$\lambda_{\mathrm{GC}}$, mean $\pm$ SE over three replicates, for an
+$R$-fold lifetime prevalence change per 30 birth years. Independent
+null SNPs stayed near $1$ for each phenotype.}
 \label{tab:confound}
 \small
 \input{../paper/tables/confounding.tex}
 \end{table}
 
-At $R=1$ there is no trend-driven inflation.
-At $R=4$, cohort-blind family thresholds reach
-$\lambda_{\mathrm{GC}}=16.46\pm 0.40$; the same family model with
-cohort-specific $K$ stays at $1.007\pm 0.040$.
-Case/control is also inflated, just less so.
-This is the argument for treating personalised CIP as a
-confounding-control device, not only as a power tweak.
-It is an independent-SNP illustration of the cohort component; it
-is not the full age/sex/cohort LT-FH++ design of
-Table~\ref{tab:ltfhpp}.
-
-\subsection{Calibration when heritability is misspecified}
-
-A correctly specified posterior mean is self-calibrating: the
-regression of true $a_i$ on $\widehat{\mu}_i$ has slope $1$.
-On the six-cell calibration grid that slope sits on $1$ to within
-simulation error (e.g.\ $1.006\pm 0.008$ at $K=0.05$, parents $+$
-two sibs).
-One replicated departure remains: at $K=0.01$ with an extended
-pedigree the top-decile realised/predicted ratio is
-$0.946\pm 0.018$, about $3$\,SE below $1$.
-
-In this sensitivity grid, a wrong assumed $\h$ leaves the ranking
-almost untouched and tilts the scale.
-With true $\h=0.5$ and $K=0.05$, assumed $\h$ from $0.2$ to $0.8$
-sweeps the slope from $2.240\pm 0.015$ down to $0.678\pm 0.006$
-while $\Corr(\widehat{\mu},a)$ stays in $0.429$--$0.431$
-(SE $\le 0.004$).
-This is evidence of ranking robustness in the tested design, not a
-guarantee for another pedigree or observation model. Vary plausible
-population parameters and report both ranking and scale sensitivity.
-
-Heavy tails, generative assortment at phenotypic $\rho\approx 0.3$,
-and an unmodelled sibship $c^{2}=0.15$ each move the slope by only
-$0.01$--$0.03$.
-The ranking cost is small but not uniformly negligible: assortment
-costs $0.007$ and sibship $0.005$ in correlation, while heavy tails
-cost $0.016$ ($0.4983\pm 0.0045$ against $0.4820\pm 0.0024$), about
-$3\%$ of the control correlation and roughly $3$ SE.
-A factor-of-two error in prevalence moves the slope to $0.89$ or
-$1.13$.
-Threshold provenance is a substantial calibration hazard in this
-grid. These few misspecifications do not establish robustness of the
-Gaussian family model in general.
-
-\subsection{Complementarity with a PGS}
-
-Five replicates, $10{,}000$ probands, $2{,}000$ independent SNPs,
-$50/50$ train/test, PGS trained on the train case/control GWAS
-(infinitesimal weights; no LD to shrink).
-Table~\ref{tab:pgs} is scored against held-out $a_i$.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{PGS and classic LT-FH on a held-out test half.
-$R^{2}$ is against true $a_i$.
-The joint model is two-fold cross-fitted OLS on the two scores.}
+\caption{The two-score model predicts more of the simulated additive
+genetic liability than either score alone. Means $\pm$ SEs across five
+replicates use the 5,000 probands held out of each discovery GWAS.
+$R^2$ is squared correlation with true $a_i$. The joint model uses
+two-fold cross-fitted OLS within the held-out half.}
 \label{tab:pgs}
 \small
 \input{../paper/tables/pgs_comparison.tex}
 \end{table}
 
-Incremental $R^{2}$: $+0.103\pm 0.007$ for LT-FH over PGS,
-$+0.168\pm 0.018$ for PGS over LT-FH
-($95\%$ CI half-widths).
-Observed $\Corr(\mathrm{PGS},\mu)=0.2009\pm 0.0046$ against
-\eqref{eq:pgs-fh} at $p=1$ ($0.2003\pm 0.0050$).
-Conditional independence holds by construction here.
-That is a verification of the identity, not a test of the
-failure modes.
-Neither the absolute $R^{2}$ nor its increment is portable without the
-architecture and sample assumptions: $2{,}000$ independent SNPs are a
-friendlier multiple-testing regime than a genome-wide panel.
-
-\subsection{The censoring mixture}
-
-The mixture \eqref{eq:mix} is PA-only.
-A generative check (five replicates of $20{,}000$ nuclear
-families; mid-life and old-age censoring; three onset models)
-finds ranking costs that are resolvable but negligible in size:
-four of the ten paired $\Delta\Corr$ contrasts exclude zero, the
-largest being $-0.00034$ with a 95\% CI half-width of $0.00011$, and all ten CIs are tighter
-than $\pm 0.0002$.
-A cost of $3\times 10^{-4}$ in correlation is statistically real
-and practically irrelevant; the honest statement is that the
-mixture does not meaningfully change ranking, not that no cost is
-detectable.
-Every $\Delta$slope CI excludes zero; the mixture always lowers
-the slope, by $0.008$--$0.027$, and most strongly under heavy
-censoring.
-
-The third onset model is a Gaussian copula of strength
-$\rho=0.6$ between liability and the CIP quantile among lifetime
-cases.
-Higher liability then advances onset, with residual noise.
-Plain age truncation is no longer exact, and neither is the pin.
-Pinned slope falls to $0.93$ under heavy censoring.
-The lifetime-interval slope sits at $1.13$, between the crossing
-($1.20$) and stochastic ($1.03$) extremes.
-
-Case encoding still dominates calibration, but the right encoding
-depends on the onset model.
-Pin cases at their onset threshold when the crossing model is
-believed; use the lifetime interval when onset ages are unreliable
-or only partly liability-dependent.
-There is still no Gibbs implementation of \eqref{eq:mix}, so this
-paragraph is not a PA--Gibbs comparison.
-
-\subsection{Recovering heritability and shared environment from moments}
-
-Twenty-five unascertained population cohorts, $3{,}000$ families,
-parents + two sibs, $K=0.10$, one threshold
-(Table~\ref{tab:h2}).
-Bias is small relative to across-cohort SD.
-The fitter's Monte Carlo SE is not a sampling SE.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
 \caption{Haseman--Elston data-augmentation fit of liability-scale
 $\h$ under the design it is identified in.}
@@ -1370,32 +1511,7 @@ $\h$ under the design it is identified in.}
 \input{../paper/tables/fit_heritability.tex}
 \end{table}
 
-Joint $A+C$ with parents + four sibs (mean, emp.\ SD):
-true $(0.4,0.2)$ recovers $0.399\,(0.057)$, $0.190\,(0.034)$;
-true $(0.6,0)$ recovers $0.583\,(0.057)$ and a boundary
-$0.013\,(0.012)$.
-A point near zero is not a Type~I rate.
-Omitting a real $C$ is mostly a problem for interpreting $\h$
-(parents + three sibs, true $c^{2}=0.3$: additive-only $\widehat{\h}\approx 0.75$
-versus $\approx 0.48$ with $C$ in the model), not for predicting
-$a_i$.
-
-A research-only cross-trait HE, $25$ cohorts, recovers $r_g=0$ as
-$-0.006$ (SD $0.080$) in the presence of phenotypic correlation
-$0.2$, and $r_g=0.6$ as $0.598$ (SD $0.071$).
-
-\subsection{What selection does to the same fit}
-\label{sec:ascertainment}
-
-Five replicates, $3{,}000$ analysed families, $K=0.05$, true
-$\h=0.5$, nuclear pedigrees.
-Each replicate draws a population, applies one selection rule, and
-fits the selected subset; only the rule differs between rows.
-\texttt{random\_50} keeps half the population \emph{independently of
-phenotype} through the identical code path, and is the control that
-separates selection-on-phenotype from the machinery.
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
 \caption{Fitted $\h$ under selection, and the inverse-probability
 weighted refit. Truth is $0.5$; $\dagger$ marks a design whose
@@ -1418,124 +1534,33 @@ affected relative only & $0.000$ & $1.000$ & $\dagger$ \\
 \end{tabular}
 \end{table}
 
-Every phenotype-selected design in Table~\ref{tab:ascertainment} is
-pinned at the clamp in every replicate.
-The sharper cell is $\h=0$: the population arm returns $0.018$ and
-the control $0.025$, while all five selected designs return
-$1.000$---complete heritability in a population with none.
-
-It is bias, not variance, and not an unfinished chain.
-The gap is $+0.500$ at $N=1{,}000$, $3{,}000$ and $10{,}000$ while
-the population arm's shrinks toward zero; the same $0.9999$ is
-reached from $\h_{\mathrm{init}}\in\{0.05,0.5,0.95\}$, so the
-iteration climbs to the ceiling from below rather than failing to
-leave a high start.
-
-The clamp censors the magnitude.
-Evaluating \eqref{eq:he} on the selected families' own liabilities
-is uncensored and gives $1.69$ under proband ascertainment,
-$3.4\times$ the truth.
-That statistic is a decomposition and \emph{not} the mechanism: at
-$\h=0$ it sits near zero while the fitter reports $1.0$.
-The fitter never sees those liabilities.
-It sees truncated draws conditioned on the selected status pattern,
-so under proband ascertainment every augmented proband is redrawn
-above $T$, its relatives are pulled with it, and the cross-products
-stay positive whatever the truth.
-
-\subsection{Register depth and prospective evidence}
-
-Both benchmarks were regenerated under the repaired observation contract.
-Closure-only ancestors keep uninformative bounds, and the prospective
-arm censors each relative at \eqref{eq:calendar-censor}.
-Each benchmark uses five independent synthetic three-generation
-registers of 2{,}529--2{,}719 persons with remarriages
-(\texttt{benchmarks/RESULTS.md} \S\S20--21).
-The pipeline benchmark draws one consistent liability field
-$G\sim N(0,\h A)$ by Cholesky.
-
-Extraction is exact.
-With the full ancestral closure, the extracted sub-pedigree's kinship
-equals the full-population kinship over 300 probands (max abs
-difference $0.0$).
-The degree limit selects which relatives are conditioned on.
-It never changes the kinship among them.
-
-Relatives beyond the named-role grammar carry information.
-On 300 probands per register, all relatives up to third degree give
-corr(est, $g$) $0.569\pm 0.013$ against $0.498\pm 0.016$ for the fixed
-role subset.
-The paired gain is $+0.0706\pm 0.0060$, 95\% CI $[+0.054,+0.087]$.
-Through the driver of Section~\ref{sec:impl}, degree~3 gives
-$0.567\pm 0.029$ and degree~1 gives $0.522\pm 0.031$.
-The paired difference is $+0.0451\pm 0.0092$ (95\% CI
-$[+0.020,+0.071]$), and both calibration slopes are $1.05\pm 0.05$.
-A CIP estimated from the register itself matches the oracle curve to
-$+0.0003\pm 0.0003$.
-
-The prospective result is modest.
-The target is diagnosis in $(40,70]$ after index age $40$, and the
-future-case rate is $0.081\pm 0.006$.
-With familywise censoring the score reaches rank AUC $0.654\pm 0.021$
-and corr $0.167\pm 0.007$.
-Adding relatives' post-index events gives AUC $0.697\pm 0.027$, but
-the paired difference is unresolved at five registers on both metrics
-($\Delta\mathrm{AUC}=+0.043$, 95\% CI $[-0.026,+0.112]$), so no
-relatives'-events payoff is claimed.
-Leaking the proband's own future outcome is unambiguous: AUC
-$0.991\pm 0.002$, paired $\Delta\mathrm{corr}=+0.524\pm 0.014$.
-The driver scores 987 probands/s at one BLAS thread (v0.7.1).
-
-These are simulated registers under the crossing model with a logistic
-CIP.
-The six-person example in \texttt{examples/validation.py} checks software contracts (closure,
-post-index invariance), not accuracy.
+\FloatBarrier
 
 %----------------------------------------------------------------------
-\section{Limitations}
-\label{sec:limits}
+\section{A bound that rules out covariance repair}
+\label{sec:repair-bound}
 
-The method still has limitations. First, the score is the additive-model
-projection of the family history we feed it. Household transmission,
-dominance, epistasis, indirect genetic effects and generative assortment are
-not in $A$, so when they are in the data they end up in $\mu_i$.
-
-Second, diagnosis and family-history reporting are part of the observation
-model. Parental-history Alzheimer GWAS is a documented example of survival and
-participation bias \cite{wu2024}, and shallow psychiatric phenotypes can carry
-heritable confounding \cite{cai2026}. A CIP estimated from an ascertained
-biobank sample is the wrong $K(\,\cdot\,)$. Kaplan--Meier estimates net risk
-under independent censoring, whereas competing death needs Aalen--Johansen;
-the mixture \eqref{eq:mix} inherits both requirements.
-
-Third, related target families produce related $\mu_i$ by construction. A
-linear GWAS of those scores without a mixed model, or without pruning to
-non-overlapping families, is the analysis Zhuang et al.\ \cite{zhuang2022}
-warned about. We recommend either of those two remedies.
-
-Finally, the evidence has gaps. Three results would materially strengthen the
-current claims: a clean-source register benchmark with the corrected
-observation sets; a real-LD mixed-model GWAS with calibrated nulls among
-related targets; and an ascertainment likelihood that recovers $\h\approx0$ in
-the null affected-proband design. A Gibbs implementation of \eqref{eq:mix} is
-missing. The LTFHPlus / LTFGRS lock (Section~\ref{sec:ltfhplus}) covers only
-no-mixture classic bounds on $200$ equal nuclear families; the later
-personalised-bound and mixture lock (\texttt{benchmarks/RESULTS.md} \S34) is
-outside this v0.7.4 snapshot. We report liability-dependent onset at a single
-copula strength ($\rho=0.6$), so the pinned encoding's behaviour under weaker
-dependence is untested.
-
-\paragraph{Software.}
-\texttt{ltpred} is a Python implementation of the construction above
-(NumPy and SciPy, with optional Numba). It does not run a GWAS and it does not
-fit a PGS; combining $\mu_i$ with a PGS is the downstream half of use~I.
-Heavier prototypes (sex-limited $A$, genetic nurture, onset-age decay of $r_g$,
-a common-factor summary of $r_g$, a Monte Carlo EM likelihood) are
-checkout-only and are not covered here. We wrote the source and these notes
-together with AI, with support from SMARTbiomed.
-Source: \url{https://github.com/bvilhjal/ltpred}.
-Please cite the method actually used
-\cite{hujoel2020,pedersen2022,pedersen2023,krebs2024} and the software.
+This appendix derives the bound used by the register driver in
+Section~\ref{sec:impl}.
+Write $q=h^2$ and $s_j^2=qA_{jj}+1-q$ with $A_{jj}\in[1,2]$. Here $a_j$
+already has covariance $qA$, so the target genetic coordinate is $g=a_t/s_t$
+and a relative's liability coordinate is $o_j=G_j+R_j$ with $G_j=a_j/s_j$ and an
+independent residual of variance $r_j=(1-q)/s_j^2\ge r=(1-q)/(1+q)$.
+Regressing $G_j=\beta_jg+U_j$ with $U$ independent of $g$ gives
+$\Sigma\succeq T=\mathrm{Cov}(g,\beta g+R)$, and
+$\operatorname{tr}T^{-1}=1/a+\sum_j(1+\beta_j^2)/r_j$ with
+$a=qA_{tt}/s_t^2\ge q$. Cauchy--Schwarz on $A$ gives
+$\beta_j^2=A_{jt}^2s_t^2/(A_{tt}^2s_j^2)\le A_{jj}/s_j^2\le 2/(1+q)$, so with
+$n$ full liability coordinates, including the proband when used,
+\[
+\lambda_{\min}(\Sigma)\ \ge\ 1/\operatorname{tr}T^{-1}\ \ge\
+\Bigl(\frac1q+\frac{3n}{r}\Bigr)^{-1}.
+\]
+Every principal block containing $g$ has the same form with fewer
+coordinates. The driver uses the total extracted member count for $n$.
+When this bound exceeds $10^{-6}$, a hundred times the repair
+threshold, the full matrix and every such block need no repair. Near
+$h^2=0$ or $1$ the bound fails, and the full matrix is kept and repaired.
 
 \begin{thebibliography}{99}
 
@@ -1560,8 +1585,8 @@ A.~C. Aitken.
 
 \bibitem{cai2026}
 N.~Cai et~al.
-\newblock A Perspective on heritable confounding in psychiatric genetics.
-\newblock \emph{Nature Genetics}, 2026.
+\newblock The predicament of heritable confounders.
+\newblock \emph{Nature Genetics}, 58:264--270, 2026.
 \newblock \doi{10.1038/s41588-025-02465-y}.
 
 \bibitem{falconer1965}
@@ -1609,8 +1634,9 @@ G.~L. Jones, M.~Haran, B.~S. Caffo, and R.~Neath.
 
 \bibitem{kendler2021}
 K.~S. Kendler, H.~Ohlsson, J.~Sundquist, and K.~Sundquist.
-\newblock The family genetic risk score.
-\newblock \emph{JAMA Psychiatry}, 78(6):637--643, 2021.
+\newblock Family Genetic Risk Scores and the Genetic Architecture of Major
+  Affective and Psychotic Disorders in a Swedish National Sample.
+\newblock \emph{JAMA Psychiatry}, 78(7):735--743, 2021.
 \newblock \doi{10.1001/jamapsychiatry.2021.0336}.
 
 \bibitem{kotecha1999}
@@ -1709,10 +1735,10 @@ Y.~Wu et~al.
 \newblock \doi{10.1038/s41588-024-01963-9}.
 
 \bibitem{zhuang2022}
-Z.~Zhuang et~al.
-\newblock Relatedness, case--control imbalance and tail behaviour in
-  family-history phenotypes.
-\newblock \emph{Bioinformatics}, 2022.
+Y.~Zhuang et~al.
+\newblock Incorporating family disease history and controlling case--control
+  imbalance for population-based genetic association studies.
+\newblock \emph{Bioinformatics}, 38(18):4337--4343, 2022.
 \newblock \doi{10.1093/bioinformatics/btac459}.
 
 \bibitem{haseman1972}

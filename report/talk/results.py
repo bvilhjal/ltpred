@@ -1,118 +1,157 @@
-"""Build the three results slides from the retained simulations and the published study."""
+"""Results slides: the report's own figures, one panel per slide, and the published GWAS."""
 
-import csv
-from math import sqrt
-from pathlib import Path
-from statistics import mean, stdev
-
-from scipy.stats import t
-
-
-BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
-
-
-def _read_csv(filename):
-    with (BENCHMARKS / filename).open(newline="", encoding="utf-8") as source:
-        return list(csv.DictReader(source))
+from report_sources import figure_and_numbers, numbers
 
 
 def add_results(d):
-    quadrature = _read_csv("bench_quadrature.csv")
-    rows = []
-    for engine, name, color in [("pa", "Pearson–Aitken", d.look["accent"]),
-                                ("gibbs", "Gibbs", d.look["gray"])]:
-        errors = [float(r["rmse"]) for r in quadrature if r["engine"] == engine + "_vs_quadrature"]
-        avg = mean(errors)
-        se = stdev(errors) / sqrt(len(errors))
-        rows.append((name, avg, avg - se, avg + se, color))
+    n = numbers()
 
     s = d.content(
-        "Both solvers agree closely with quadrature",
-        beat="result", evidence="simulation", kicker="Numerical validation",
-        link="So we can check the estimated genetic liability against a numerical reference on the same families.",
-        sub="Figure 5. Error in the posterior mean for simulated nuclear families",
-        source="LTpred v0.7.4 · bench_quadrature.csv · benchmark 35",
-        band="In each of 54 comparisons, all three solvers scored the same 200 families.",
-        key_points=["Zero means agreement with the quadrature reference.",
-                    "Intervals show one standard error across the 54 benchmark cells."],
-        notes="Each point is the mean of 54 within-cell root mean square errors (RMSE). "
-              "There were three nuclear structures, three disease prevalences (1%, 5% and 20%), "
-              "two case encodings and three simulation seeds, with 200 families per cell and "
-              "h² = 0.5. Cases had either a one-sided interval or a point at the lifetime threshold. "
-              "The interval describes dispersion of the mean across design cells. "
-              "Quadrature supplies a numerical reference for additive families with unrelated, "
-              "noninbred parents. Gibbs ran with 25,000 requested draws, burn-in 800 and tolerance 0.03. "
-              "Its discrepancy includes Monte Carlo variation at those settings. Run "
-              "20260928T183633.280104Z-bench_quadrature-93182 used an Apple M2 Pro, four Numba threads "
-              "and single-threaded BLAS. 8.00",
+        "The fast solver agrees with the exact one",
+        sub=f"Report Figure 5a: {n['Nenginefam']} simulated nuclear families with age-dependent bounds",
+        beat="result", evidence="simulation",
+        link="So does the approximation in the default solver cost anything? For nuclear families we can check, "
+             "because quadrature gives the exact answer.",
+        source="Report Figure 5a · report/evidence/overview_demo.json · run " + n["Ndemorun"],
+        key_points=["Each point is one family: solver minus quadrature.",
+                    "Pearson–Aitken is as close to the reference as Gibbs at its default settings."],
+        notes="The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in "
+              "thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on "
+              "the line. Its deviations are in the upper tail, where a family has several affected or bounded members "
+              "and the two-moment approximation is applied more than once. Across a separate grid of 27 designs, the "
+              f"correlation between PA and Gibbs never fell below {n['Naccmin']}.\n\nElapsed time 11:10.",
     )
-    top, _ = d.body_box(sub=True, band=True)
-    d.forest(s, d.mx, top + 0.72, d.cw, rows,
-             ref=0, ref_label="Exact agreement", xlim=(0, 0.004),
-             ticks=[0, 0.001, 0.002, 0.003, 0.004], fmt="{:.5f}", label_w=2.35,
-             value_w=3.7, row_h=0.88, size=20, axis_label="RMSE in liability units (mean ± 1 SE)")
-
-    integrated = [r for r in _read_csv("bench_ltfhpp_personalization.csv")
-                  if r["scenario"] == "integrated_age_sex_cohort"]
-    adult, classic, full = "ADuLT (no family history)", "LT-FH (single K)", "LT-FH++ (full CIP)"
-    rows = []
-    for key, name, color in [(adult, "ADuLT", d.look["gray"]), (classic, "LT-FH", d.look["gray"]),
-                             (full, "LT-FH++", d.look["accent"])]:
-        values = [float(r["effN_vs_cc_adjusted"]) for r in integrated
-                  if r["row_type"] == "replicate" and r["phenotype"] == key]
-        avg = mean(values)
-        half_width = t.ppf(0.975, len(values) - 1) * stdev(values) / sqrt(len(values))
-        rows.append((name, avg, avg - half_width, avg + half_width, color))
-
-    paired = next(r for r in integrated if r["contrast_left"] == adult and r["contrast_right"] == full)
-    delta = float(paired["delta_effN_vs_cc_adjusted"])
-    hw = float(paired["delta_effN_vs_cc_adjusted_ci95"])
-    s = d.content(
-        "Relatives strengthen the association signal",
-        beat="result", evidence="simulation", kicker="Association",
-        link="Because the solvers give similar scores, we can ask what information changes the association signal.",
-        sub="Figure 6. Causal-SNP signal in 10 simulated cohorts of 4,000 probands each",
-        source="LTpred v0.6.2 · bench_ltfhpp_personalization.csv · benchmark 15",
-        band=f"Adding relatives raised ADuLT’s ratio by {delta:.3f} (paired 95% CI {delta-hw:.3f}–{delta+hw:.3f}).",
-        key_points=["Each cohort contributed 4,000 probands, 1,200 independent SNPs and 30 causal SNPs.",
-                    "ADuLT and LT-FH++ used identical age-, sex- and cohort-specific bounds for the proband."],
-        notes="The outcome is the causal-SNP noncentrality ratio. Within each replicate we subtract one "
-              "from the mean causal-SNP chi-square for each phenotype and divide by the corresponding "
-              "case/control quantity. Sex and birth year enter the association model. The plot gives "
-              "means and t-based 95% confidence intervals across ten independent replicates. Each "
-              "cohort included 25% cases and two parents plus two siblings per family. The band compares "
-              "the two scores within the same cohort before taking the interval. This simulation measures "
-              "signal at independent causal SNPs. 9.15",
-    )
-    top, _ = d.body_box(sub=True, band=True)
-    d.forest(s, d.mx, top + 0.59, d.cw, rows,
-             ref=1.0, ref_label="Case/control", xlim=(1.00, 1.22),
-             ticks=[1.0, 1.05, 1.10, 1.15, 1.20], fmt="{:.3f}", label_w=2.0,
-             value_w=3.4, row_h=0.76, size=20, axis_label="Causal-SNP noncentrality ratio (95% CI)")
+    figure_and_numbers(d, s, "agreement", "a", [
+        (n["Nengineparmse"], "RMSE of Pearson–Aitken against quadrature"),
+        (n["Nenginegbrmse"], "RMSE of Gibbs at default settings"),
+    ], f"The largest PA deviation was {n['Nenginepasamplemax']}, in rare families where several bounds interact.",
+       alt="Residuals of Pearson–Aitken and Gibbs scores against nuclear-family quadrature.")
 
     s = d.content(
-        "Discovery gains differed by outcome",
-        beat="result", evidence="published", kicker="Real data",
-        link="But when disease, age at diagnosis and family histories are observed, the size of the gain can change.",
-        sub="Table 2. Independent genome-wide significant associations in two published GWAS",
-        source="Pedersen et al., American Journal of Human Genetics, 2022 · doi.org/10.1016/j.ajhg.2022.01.009",
-        band="All three found zero significant loci for depression and schizophrenia.",
-        key_points=["Compare methods within each outcome.",
-                    "The original LT-FH++ study ran these GWAS with BOLT-LMM."],
-        notes="In UK Biobank, 13,819 deaths and 323,656 surviving participants contributed to the "
-              "mortality GWAS. In iPSYCH, the ADHD analysis included 21,255 cases and 36,584 controls. "
-              "The two additional ADHD variants approached significance in both alternative analyses. "
-              "The authors found similar association statistics at previously implicated ADHD variants "
-              "across the three approaches. These are counts at the genome-wide threshold in the original "
-              "study. The discovery counts have no reported sampling intervals. Sample sizes come from "
-              "Tables 1 and 2, counts from the mortality and iPSYCH results sections. "
-              "https://pmc.ncbi.nlm.nih.gov/articles/PMC8948165/ 10.25",
+        f"The same scores arrive {n['Nfoldpa']} times sooner",
+        sub=f"Report Figure 4a: identical bounds, one thread, {n['Nlockfamilies']} nuclear families, {n['Nlockreps']} replicates",
+        beat="result", evidence="timing",
+        link="So the default solver is accurate. Because it is also deterministic, it can be compiled, and that is "
+             "where the time goes.",
+        source="Report Figure 4a · benchmarks/bench_ltfhplus_compare_1thread.csv · LTpred v0.4.1, LTFGRS 1.0.1, "
+               "LTFHPlus 2.2.0 · Apple M2 Pro",
+        key_points=["The axis is logarithmic: milliseconds per family.",
+                    "Same algorithm on each row; the difference is the implementation."],
+        notes="We gave LTpred and the R packages the same bounds and one thread each. Pearson–Aitken in LTFGRS takes "
+              f"9.12 milliseconds per family and LTpred takes 0.0064, which is {n['Nfoldpa']} times faster. For Gibbs the gain "
+              f"over LTFHPlus is {n['Nfoldgibbs']} times. LTFHPlus is our own package, so this is mostly a comparison "
+              "with ourselves.\n\nElapsed time 12:20.",
     )
-    top, _ = d.body_box(sub=True, band=True)
-    d.table(s, d.mx, top + 0.44, d.cw,
-            [["Outcome", "Participants", "Case/control", "LT-FH", "LT-FH++"],
-             ["UK Biobank mortality", "337,475", "0", "2", "10"],
-             ["iPSYCH ADHD", "57,839", "5", "5", "7"]],
-            col_w=[3.78, 2.12, 2.35, 1.62, d.cw - 9.87], size=20, row_h=0.94,
-            align={1: "r", 2: "c", 3: "c", 4: "c"},
-            colors={(1, 4): d.look["accent"], (2, 4): d.look["accent"]})
+    figure_and_numbers(d, s, "speed", "a", [
+        (n["Nfoldpa"] + "×", "Pearson–Aitken against LTFGRS in R"),
+        (n["Nfoldgibbs"] + "×", "Gibbs against LTFHPlus in R"),
+    ], f"Scores agree with the R packages to RMSE {n['Nlockpa']} (PA) and {n['Nlockgibbs']} (Gibbs).",
+       alt="Time per family for Pearson–Aitken and Gibbs in LTpred and in the R packages.")
+
+    s = d.content(
+        f"{n['Npopn']} register probands take 28 seconds",
+        sub="Report Figure 4c: pedigree extraction, bounds and scoring, end to end",
+        beat="result", evidence="timing",
+        link="But a register analysis also has to find the relatives and build their bounds, so we timed the "
+             "whole path from register rows to scores.",
+        source="Report Figure 4c · benchmarks/bench_population_scale.csv (v0.7.4) · overview_demo.json (v0.8.2) · "
+               "Apple M2 Pro, four threads",
+        key_points=["Time grows in proportion to the number of probands over this range.",
+                    "The orange point is a deeper pedigree: fewer probands, more relatives each."],
+        notes=f"The blue line is a two-generation register of up to {n['Npoppeople']} people, scoring every child from "
+              f"parent links and ages: {n['Npopsecs']} seconds and {n['Npoprss']} MiB at the largest size, or about {n['Npoprate']} probands "
+              "per second. Each size was timed once after warm-up, so there is no interval on these points. The orange "
+              "diamond is the three-generation example from the report, where each proband has a median of "
+              f"{n['Ndemorel']} relatives within three degrees.\n\nElapsed time 13:20.",
+    )
+    figure_and_numbers(d, s, "speed", "c", [
+        (n["Npopsecs"] + " s", f"for {n['Npopn']} probands from {n['Npoppeople']} register rows"),
+        (n["Npoprss"] + " MiB", "peak process memory"),
+    ], f"A denser three-generation register, {n['Ndemorel']} relatives per proband, took {n['Ndemogwassecs']} s for {n['Ndemopeople']} probands.",
+       alt="Wall time against number of probands scored in simulated registers.")
+
+    s = d.content(
+        "Relatives and ages each add association signal",
+        sub="Report Figure 6a: ten paired simulations of 4,000 case-enriched probands",
+        beat="result", evidence="simulation",
+        link="So the scores are cheap. But are they worth having? The first use is as a GWAS phenotype.",
+        source="Report Figure 6a · benchmarks/bench_ltfhpp_personalization.csv · LTpred v0.6.2",
+        key_points=["The dashed line is case–control status.",
+                    "ADuLT adds ages, LT-FH adds relatives, LT-FH++ adds both."],
+        notes="Each row is the mean chi-square at the causal markers, minus one, relative to case–control status in "
+              f"the same simulated cohort. Ages alone give {n['Nncpadult']}, relatives alone {n['Nncpsinglek']}, and both together "
+              f"{n['Nncpfull']}. Adding relatives to exactly the same proband bounds gave a paired gain of {n['Nncpadded']}. "
+              "Sex and birth year are covariates in every analysis. In this design the relatives contribute more than "
+              "the ages do.\n\nElapsed time 14:40.",
+    )
+    figure_and_numbers(d, s, "power", "a", [
+        (n["Nncpfull"] + "×", "LT-FH++ against case–control status"),
+        ("+" + n["Nncpadded"], f"from adding relatives (95% CI {n['Nncpaddedlow']}–{n['Nncpaddedhigh']})"),
+    ], "Independent markers and separate families; a real GWAS adds LD and relatedness.",
+       alt="Causal-marker signal relative to case–control status for ADuLT, LT-FH and LT-FH++.")
+
+    s = d.content(
+        "Published gains depended on the outcome",
+        sub="Independent genome-wide significant associations (P < 5e−8) in each analysis",
+        beat="result", evidence="published",
+        link="But a simulation only returns what we built into it, so here are the same models on real data, "
+             "from the R implementation.",
+        band="The paper’s own reading: a large gain for mortality, little for ADHD.",
+        source="Pedersen et al., Am J Hum Genet 2022 · doi.org/10.1016/j.ajhg.2022.01.009",
+        key_points=["Compare the three bars within each outcome.",
+                    "These analyses used the R implementation of the same models, with BOLT-LMM."],
+        notes="In UK Biobank, the mortality analysis had 13,819 cases and 323,656 controls: no association with "
+              "case–control status, two with LT-FH and ten with LT-FH++. In iPSYCH, ADHD had 21,255 cases and 36,584 "
+              "controls: five, five and seven, and the two extra associations were close to significance in the other "
+              "two analyses. For autism the counts were three, four and three, and for depression and schizophrenia no "
+              "method found anything. Emil M. Pedersen was first author of that work. The paper itself concludes that "
+              "there was little power improvement for ADHD, so the honest summary is that the gain is large for some "
+              "outcomes and absent for others.\n\nElapsed time 16:00.",
+    )
+    top, bottom = d.body_box(sub=True, band=True)
+    d.bar_chart(s, d.mx + 0.4, top + 0.1, d.cw - 0.8, bottom - top - 0.2,
+                ["UK Biobank mortality (n = 337,475)", "iPSYCH ADHD (n = 57,839)"],
+                [("Case–control", [0, 5]), ("LT-FH", [2, 5]), ("LT-FH++", [10, 7])],
+                colors=["536675", "9CB1BF", d.look["accent"]], size=18, fmt="0")
+
+    s = d.content(
+        "At 40, the score ranks who is diagnosed by 70",
+        sub=f"Report Figure 3c: {n['Ndemopredn']} simulated probands; own status withheld, relatives censored at 40",
+        beat="result", evidence="simulation",
+        link="So the score helps find associations. Because it needs no genotypes, it can also rank people who "
+             "have none.",
+        source="Report Figure 3c · report/evidence/overview_demo.json · run " + n["Ndemorun"],
+        key_points=["Each point is a tenth of the cohort, ranked by the score at age 40.",
+                    "The dashed line is the overall incidence."],
+        notes="This is the prediction use. At each person’s fortieth birthday we withhold their own status, censor "
+              "every relative at that date and score from the family alone, with an incidence curve estimated from "
+              f"earlier records. Thirty years later, {n['Ndemotop']}% of the top tenth had been diagnosed against "
+              f"{n['Ndemobottom']}% of the bottom tenth; overall it was {n['Ndemooverall']}%. The intervals treat people as "
+              "independent, which they are not in a register with overlapping families, so read them as descriptive.\n\nElapsed time 17:10.",
+    )
+    figure_and_numbers(d, s, "demo", "c", [
+        (n["Ndemotop"] + "%", "diagnosed by 70 in the top score decile"),
+        (n["Ndemobottom"] + "%", f"in the bottom decile (overall {n['Ndemooverall']}%)"),
+    ], f"Rank AUC {n['Ndemoauc']}. An absolute risk needs a further calibration against outcomes.",
+       alt="Incidence between ages 40 and 70 by decile of the age-40 family score.")
+
+    s = d.content(
+        "Family history adds to a polygenic score",
+        sub="Report Figure 6c: five paired train and test simulations",
+        beat="result", evidence="simulation",
+        link="But most cohorts with family records also have genotypes, so the practical question is whether "
+             "the two scores overlap.",
+        source="Report Figure 6c · benchmarks/bench_pgs_comparison.csv · LTpred v0.4.1",
+        key_points=["The outcome is held-out R² with the true genetic liability.",
+                    "The combination is a two-fold cross-fitted linear model."],
+        notes=f"A polygenic score trained in half of each cohort reached an R² of {n['Nrspgs']} with true genetic liability "
+              f"in the other half, and LT-FH reached {n['Nrsltfh']}. Combined they reached {n['Nrsjoint']}, a paired gain of "
+              f"{n['Nrsadded']} over the polygenic score alone. Intuitively, the polygenic score sees the common variants it was "
+              "trained on, while the family score sees everything the relatives share, measured with a great deal of "
+              "noise. In real data the combination should be fitted against observed outcomes.\n\nElapsed time 18:10.",
+    )
+    figure_and_numbers(d, s, "power", "c", [
+        (n["Nrsjoint"], f"R² of the combination (PGS alone {n['Nrspgs']})"),
+        ("+" + n["Nrsadded"], f"paired gain (95% CI {n['Nrsaddedlow']}–{n['Nrsaddedhigh']})"),
+    ], f"The two scores correlate {n['Npgsfhcorr']}, so each carries much that the other lacks.",
+       alt="Held-out R² for case–control status, LT-FH, a polygenic score and their combination.")

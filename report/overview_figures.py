@@ -2,6 +2,10 @@
 
 Run from the checkout with NumPy, SciPy and Matplotlib installed. On the
 same plotting stack, unchanged inputs produce byte-identical figures.
+
+The figures are drawn at their printed size: 183 mm wide, lettering of
+5-7 pt in one sans-serif family, 8 pt bold panel letters and strokes of
+0.25-1 pt. Include them in LaTeX without scaling.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from pathlib import Path
 
 import matplotlib
 matplotlib.use("pdf")
+from matplotlib import font_manager  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec  # noqa: E402
 from matplotlib.patches import Circle, Polygon, Rectangle  # noqa: E402
@@ -34,18 +39,66 @@ SOFT = "#EAF0F4"
 GRID = "#DCE5EB"
 TEXT = "#222D35"
 
+WIDTH = 183 / 25.4        # printed width in inches (two journal columns)
+LABEL, SMALL, LETTER = 7.0, 6.0, 8.0
+
+
+def _sans():
+    for family in ("Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=family), fallback_to_default=False)
+            return family
+        except ValueError:
+            continue
+    return "DejaVu Sans"
+
+
+SANS = _sans()
 plt.rcParams.update({
-    "font.family": "DejaVu Sans", "mathtext.fontset": "dejavusans",
-    "font.size": 8.0, "axes.titlesize": 8.6, "axes.titleweight": "bold",
-    "axes.labelsize": 8.0, "xtick.labelsize": 7.3, "ytick.labelsize": 7.3,
-    "legend.fontsize": 7.0, "text.color": TEXT, "axes.labelcolor": TEXT,
+    "font.family": "sans-serif", "font.sans-serif": [SANS],
+    "mathtext.fontset": "custom", "mathtext.rm": SANS, "mathtext.it": f"{SANS}:italic",
+    "mathtext.bf": f"{SANS}:bold", "mathtext.sf": SANS,
+    "font.size": LABEL, "axes.labelsize": LABEL, "axes.titlesize": LABEL,
+    "xtick.labelsize": SMALL, "ytick.labelsize": SMALL, "legend.fontsize": SMALL,
+    "text.color": TEXT, "axes.labelcolor": TEXT,
     "axes.spines.top": False, "axes.spines.right": False,
-    "axes.edgecolor": GREY, "axes.linewidth": 0.6,
+    "axes.edgecolor": GREY, "axes.linewidth": 0.5,
     "xtick.color": TEXT, "ytick.color": TEXT,
     "xtick.major.size": 2.5, "ytick.major.size": 2.5,
+    "xtick.major.width": 0.5, "ytick.major.width": 0.5,
+    "lines.linewidth": 1.0, "lines.markersize": 3.0, "patch.linewidth": 0.5,
     "axes.unicode_minus": True,
     "legend.frameon": False, "pdf.fonttype": 42,
 })
+
+
+def row_figure(height, width_ratios):
+    """One row of panels on a 183 mm page, with room above for the panel letters."""
+    fig, axes = plt.subplots(1, len(width_ratios), figsize=(WIDTH, height),
+                             gridspec_kw={"width_ratios": width_ratios}, layout="constrained")
+    fig.get_layout_engine().set(rect=(0.0, 0.0, 1.0, 1.0 - 13 / 72 / height), wspace=0.07)
+    return fig, axes
+
+
+def panel(ax, letter, heading):
+    """Register a panel letter and its short heading; save() places them."""
+    ax.panel_label = (letter, heading)
+
+
+def label_panels(fig):
+    """Bold 8 pt letters at each panel's left edge, on one line across the row."""
+    labelled = [ax for ax in fig.axes if hasattr(ax, "panel_label")]
+    if not labelled:
+        return
+    fig.draw_without_rendering()
+    fig.set_layout_engine("none")
+    width, height = fig.bbox.width, fig.bbox.height
+    y = max(ax.get_window_extent().y1 for ax in labelled) / height + 5 / 72 / fig.get_figheight()
+    for ax in labelled:
+        letter, heading = ax.panel_label
+        x = ax.get_tightbbox().x0 / width
+        fig.text(x, y, letter, fontsize=LETTER, fontweight="bold", ha="left", va="baseline", gid="panel-label")
+        fig.text(x + 10 / 72 / fig.get_figwidth(), y, heading, fontsize=LABEL, ha="left", va="baseline")
 
 
 def rows(name):
@@ -55,6 +108,7 @@ def rows(name):
 
 def save(fig, name):
     FIG.mkdir(exist_ok=True)
+    label_panels(fig)
     fig.savefig(FIG / name, metadata={"CreationDate": None})
     plt.close(fig)
 
@@ -83,7 +137,7 @@ def category_axis(ax, positions, labels):
 
 
 def _pa_nuclear_mean(rels, h2=0.5):
-    """Exact sequential Pearson-Aitken update for a nuclear family (own status withheld).
+    """Sequential Pearson-Aitken estimate for a nuclear family (own status withheld).
 
     Matches ltpred.estimate_liability(..., method='pa') to machine precision for
     additive noninbred nuclear pedigrees with roles in {'m', 'f', 's1'}.
@@ -138,19 +192,18 @@ def fig_concept(num):
     def thr(age):
         return norm.isf(cip(age))
 
-    fig = plt.figure(figsize=(6.55, 2.58))
-    # Explicit positions give generous clearance for Panel c labels without colliding with Panel b
-    ax_a = fig.add_axes([0.01, 0.12, 0.24, 0.74])
-    ax_b = fig.add_axes([0.33, 0.18, 0.22, 0.68])
-    ax_d = fig.add_axes([0.558, 0.18, 0.068, 0.68], sharey=ax_b)
-    ax_c = fig.add_axes([0.785, 0.18, 0.195, 0.68])
+    fig = plt.figure(figsize=(WIDTH, 2.50))
+    ax_a = fig.add_axes([0.005, 0.10, 0.235, 0.76])
+    ax_b = fig.add_axes([0.315, 0.16, 0.225, 0.70])
+    ax_d = fig.add_axes([0.543, 0.16, 0.062, 0.70], sharey=ax_b)
+    ax_c = fig.add_axes([0.795, 0.16, 0.185, 0.70])
 
     # Panel a: Pedigree diagram (equal aspect so circles are true circles)
     ax_a.set_xlim(0, 10)
     ax_a.set_ylim(0, 10.2)
     ax_a.set_aspect("equal")
     ax_a.axis("off")
-    ax_a.set_title("a   Family records", loc="left", pad=8)
+    panel(ax_a, "a", "Family records")
 
     ax_a.plot([2.5, 7.5], [7.0, 7.0], color=BLUE, lw=1.0, zorder=1)
     ax_a.plot([5.0, 5.0], [7.0, 5.0], color=BLUE, lw=1.0, zorder=1)
@@ -158,20 +211,17 @@ def fig_concept(num):
     ax_a.plot([2.5, 2.5], [5.0, 3.65], color=BLUE, lw=1.0, zorder=1)
     ax_a.plot([7.5, 7.5], [5.0, 3.85], color=BLUE, lw=1.0, zorder=1)
 
-    ax_a.text(5.3, 6.0, r"$r=\frac{1}{2}$", fontsize=6.8, color=GREY, va="center")
-    ax_a.text(5.0, 4.35, r"$r=\frac{1}{2}$", fontsize=6.8, color=GREY, ha="center", va="center")
-
-    ax_a.add_patch(Circle((2.5, 7.0), 0.72, facecolor=ORANGE, edgecolor=ORANGE, lw=1.1, zorder=3))
-    ax_a.add_patch(Rectangle((6.8, 6.28), 1.4, 1.44, facecolor="white", edgecolor=BLUE, lw=1.1, zorder=3))
-    ax_a.add_patch(Circle((2.5, 2.95), 0.72, facecolor=SOFT, edgecolor=BLUE, lw=1.1, zorder=3))
+    ax_a.add_patch(Circle((2.5, 7.0), 0.72, facecolor=ORANGE, edgecolor=ORANGE, lw=1.0, zorder=3))
+    ax_a.add_patch(Rectangle((6.8, 6.28), 1.4, 1.44, facecolor="white", edgecolor=BLUE, lw=1.0, zorder=3))
+    ax_a.add_patch(Circle((2.5, 2.95), 0.72, facecolor=SOFT, edgecolor=BLUE, lw=1.0, zorder=3))
     ax_a.add_patch(Polygon([[7.5, 3.8], [8.35, 2.95], [7.5, 2.1], [6.65, 2.95]],
-                           closed=True, facecolor="white", edgecolor=BLUE, lw=1.4, zorder=3))
+                           closed=True, facecolor="white", edgecolor=BLUE, lw=1.0, zorder=3))
     ax_a.add_patch(Polygon([[7.5, 3.4], [7.95, 2.95], [7.5, 2.5], [7.05, 2.95]],
                            closed=True, facecolor=BLUE, edgecolor="none", zorder=4))
 
-    ax_a.text(2.5, 8.05, "Mother\ndiag. at 52", ha="center", va="bottom", fontsize=7.0, color=ORANGE, fontweight="bold")
+    ax_a.text(2.5, 8.05, "Mother\ndiagnosed at 52", ha="center", va="bottom", fontsize=7.0, color=ORANGE, fontweight="bold")
     ax_a.text(7.5, 8.05, "Father\nno record", ha="center", va="bottom", fontsize=7.0, color=GREY)
-    ax_a.text(2.5, 1.9, "Sibling\nundiag. at 33", ha="center", va="top", fontsize=7.0, color=BLUE)
+    ax_a.text(2.5, 1.9, "Sibling\ndisease-free at 33", ha="center", va="top", fontsize=7.0, color=BLUE)
     ax_a.text(7.5, 1.9, "Proband\nscored here", ha="center", va="top", fontsize=7.0, color=TEXT, fontweight="bold")
 
     # Panel b: Exact threshold curve linked to N(0,1)
@@ -179,48 +229,48 @@ def fig_concept(num):
     t_curve = thr(ages)
     t33, t52, tinf = float(thr(33.0)), float(thr(52.0)), float(norm.isf(k_life))
 
-    ax_b.plot(ages, t_curve, color=BLUE, lw=1.4, zorder=3)
+    ax_b.plot(ages, t_curve, color=BLUE, lw=1.0, zorder=3)
     ax_b.axhline(tinf, color=GREY, lw=0.7, ls=":", zorder=1)
     ax_b.text(84.0, tinf - 0.15, r"$T(\infty)=1.28$", ha="right", va="top", fontsize=6.5, color=GREY)
 
     ax_b.plot([33, 33], [-1.5, t33], color=BLUE, lw=0.6, ls="--", alpha=0.5, zorder=1)
     ax_b.annotate("", xy=(33, 0.85), xytext=(33, t33 - 0.08),
-                  arrowprops=dict(arrowstyle="-|>", color=BLUE, lw=1.1, mutation_scale=8))
-    ax_b.plot(33, t33, "o", ms=4.3, mfc="white", mec=BLUE, mew=1.15, zorder=5)
+                  arrowprops=dict(arrowstyle="-|>", color=BLUE, lw=1.0, mutation_scale=8))
+    ax_b.plot(33, t33, "o", ms=3.4, mfc="white", mec=BLUE, mew=1.0, zorder=5)
     ax_b.text(35.0, t33 + 0.10, f"Age 33\n$L<{t33:.2f}$", fontsize=6.6, color=BLUE, va="bottom")
 
     ax_b.plot([52, 52], [-1.5, t52], color=ORANGE, lw=0.6, ls="--", alpha=0.55, zorder=1)
     ax_b.plot([52, 85], [t52, t52], color=ORANGE, lw=0.6, ls="--", alpha=0.55, zorder=1)
-    ax_b.plot(52, t52, "o", ms=4.6, color=ORANGE, zorder=5)
+    ax_b.plot(52, t52, "o", ms=3.7, color=ORANGE, zorder=5)
     ax_b.text(53.5, t52 + 0.12, f"Age 52\n$L={t52:.2f}$", fontsize=6.6, color=ORANGE, va="bottom", fontweight="bold")
 
-    ax_b.set(xlim=(22, 85), ylim=(-1.5, 3.65), xlabel="Age (years)", ylabel=r"Liability $L$ / $T(t)$")
+    ax_b.set(xlim=(22, 85), ylim=(-1.5, 3.65), xlabel="Age (years)", ylabel="Liability (SD units)")
     ax_b.set_xticks([33, 52, 70])
     ax_b.set_yticks([-1, 0, 1, 2, 3])
-    ax_b.set_title(r"b   Threshold $T(t)$ & $\mathcal{N}(0,1)$", loc="left", pad=8)
+    panel(ax_b, "b", "Threshold and liability")
 
     l_grid = np.linspace(-1.5, 3.65, 300)
     pdf = norm.pdf(l_grid)
     ax_d.plot(pdf, l_grid, color=GREY, lw=0.95, zorder=3)
-    ax_d.fill_betweenx(l_grid[l_grid <= t33], 0, pdf[l_grid <= t33], color=SOFT, zorder=1)
-    ax_d.fill_betweenx(l_grid[l_grid >= tinf], 0, pdf[l_grid >= tinf], color=MUTED_BLUE, alpha=0.35, zorder=2)
+    observed = l_grid <= t33
+    ax_d.fill_betweenx(l_grid[observed], 0, pdf[observed], color=SOFT, zorder=1)
     ax_d.plot([0, norm.pdf(t52)], [t52, t52], color=ORANGE, lw=0.95, zorder=4)
-    ax_d.plot(norm.pdf(t52), t52, "o", ms=3.5, color=ORANGE, zorder=5)
+    ax_d.plot(norm.pdf(t52), t52, "o", ms=2.8, color=ORANGE, zorder=5)
     ax_d.set_xlim(0, 0.46)
     ax_d.set_xticks([])
     ax_d.spines["bottom"].set_visible(False)
     ax_d.spines["left"].set_color(GRID)
     ax_d.tick_params(axis="y", left=False, labelleft=False)
-    ax_d.text(0.23, -1.42, r"$\phi(L)$", ha="center", va="bottom", fontsize=6.8, color=GREY)
+    ax_d.text(0.10, 3.58, "N(0, 1)", ha="left", va="top", fontsize=SMALL, color=GREY)
 
     # Panel c: Posterior genetic liability across concrete family histories
     scenarios = [
-        ("Both parents (52)", [("m", t52, t52), ("f", t52, t52)], BLUE),
-        ("Mother early (42)", [("m", float(thr(42)), float(thr(42)))], BLUE),
-        ("Panel a (52, sib 33)", [("m", t52, t52), ("s1", -np.inf, t33)], ORANGE),
-        ("Mother late (70)", [("m", float(thr(70)), float(thr(70)))], BLUE),
+        ("Both parents diagnosed at 52", [("m", t52, t52), ("f", t52, t52)], BLUE),
+        ("Mother diagnosed at 42", [("m", float(thr(42)), float(thr(42)))], BLUE),
+        ("Family in a", [("m", t52, t52), ("s1", -np.inf, t33)], ORANGE),
+        ("Mother diagnosed at 70", [("m", float(thr(70)), float(thr(70)))], BLUE),
         ("No family records", [], GREY),
-        ("Parents & sib undiag.", [("m", -np.inf, float(thr(70))),
+        ("Parents and sibling disease-free", [("m", -np.inf, float(thr(70))),
                                    ("f", -np.inf, float(thr(70))),
                                    ("s1", -np.inf, float(thr(40)))], MUTED_BLUE),
     ]
@@ -229,22 +279,17 @@ def fig_concept(num):
     category_axis(ax_c, ypos, [lbl for lbl, _, _ in scenarios])
     ax_c.axvline(0.0, color=GREY, lw=0.75, ls="--", zorder=1)
     for y, val, (_, _, col) in zip(ypos, vals, scenarios):
-        ax_c.hlines(y, 0.0, val, color=col, lw=1.6, zorder=2)
-        ax_c.plot(val, y, "o", ms=4.5, color=col, mec="white", mew=0.4, zorder=3)
-        dx = 4.5 if val >= 0 else 4.5
+        ax_c.hlines(y, 0.0, val, color=col, lw=1.0, zorder=2)
+        ax_c.plot(val, y, "o", ms=3.6, color=col, mec="white", mew=0.4, zorder=3)
         lbl_txt = f"{val:+.2f}".replace("-", "\u2212") if abs(val) >= 0.005 else "0.00"
-        if val >= 0:
-            ax_c.annotate(lbl_txt, (val, y), xytext=(dx, 0), textcoords="offset points",
-                          va="center", ha="left", fontsize=6.9,
-                          fontweight="bold" if col == ORANGE else "normal",
-                          color=col if col == ORANGE else TEXT)
-        else:
-            ax_c.annotate(lbl_txt, (0.0, y), xytext=(5, 0), textcoords="offset points",
-                          va="center", ha="left", fontsize=6.9, color=TEXT)
+        ax_c.annotate(lbl_txt, (max(val, 0.0), y), xytext=(4.5, 0), textcoords="offset points",
+                      va="center", ha="left", fontsize=6.9,
+                      fontweight="bold" if col == ORANGE else "normal",
+                      color=col if col == ORANGE else TEXT)
     ax_c.set(xlim=(-0.18, 1.32), ylim=(-0.6, len(scenarios) - 0.4),
-             xlabel=r"$\widehat{A}_i = \mathbb{E}[A_i \mid \mathcal{D}_i]$ ($h^2=0.5$)")
+             xlabel="Posterior mean genetic liability")
     ax_c.xaxis.set_major_locator(FixedLocator([0.0, 0.5, 1.0]))
-    ax_c.set_title("c   Proband score", loc="left", pad=8)
+    panel(ax_c, "c", "Proband score by family history")
 
     num["concepttsib"] = f"{t33:.2f}"
     num["concepttmom"] = f"{t52:.2f}"
@@ -259,7 +304,7 @@ def fig_concept(num):
 def fig_demo(num, demo):
     sc, stg = demo["scatter"], demo["stages"]
     cip, gwas, prediction, fit = (stg[key] for key in ("cip", "gwas_scores", "prediction_scores", "fit_h2"))
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.55, 2.48), layout="constrained")
+    fig, (a, b, c) = row_figure(2.45, [1.0, 1.0, 1.0])
 
     # Panel a: incidence curve + age-40 landmark
     ages = np.array(sc["cip_age"])
@@ -267,15 +312,15 @@ def fig_demo(num, demo):
     est_pct = 100 * np.array(sc["cip_est"])
     a.axvspan(40, 70, color=SOFT, alpha=0.75, zorder=0)
     a.axvline(40, color=GREY, lw=0.7, ls=":", zorder=1)
-    a.plot(ages, true_pct, color=GREY, lw=1.1, ls="--", label="Generating curve", zorder=2)
-    a.plot(ages, est_pct, color=BLUE, lw=1.35, label="Historical KM", zorder=3)
+    a.plot(ages, true_pct, color=GREY, lw=1.0, ls="--", label="Generating curve", zorder=2)
+    a.plot(ages, est_pct, color=BLUE, lw=1.0, label="Historical KM", zorder=3)
     a.text(56.0, 0.35, "Prospective\n(40–70)", fontsize=6.4, color=GREY, ha="center", va="bottom")
-    a.text(2.5, 5.5, f"Max |err|\n= {100 * cip['max_abs_error_to_70']:.2f} pp",
+    a.text(2.5, 5.5, f"Max. gap\n{100 * cip['max_abs_error_to_70']:.2f} pp",
            fontsize=6.9, color=BLUE, fontweight="bold")
     a.set(xlim=(0, 70), ylim=(0, 9.2), xlabel="Age (years)", ylabel="Cumulative incidence (%)")
     a.xaxis.set_major_locator(MultipleLocator(20))
     a.legend(loc="upper left", handlelength=1.3, labelspacing=0.28, fontsize=6.8)
-    a.set_title("a   Historical incidence", loc="left")
+    panel(a, "a", "Historical incidence")
 
     # Panel b: GWAS score vs true liability + binned calibration overlay
     truth = np.array(sc["truth"])
@@ -296,15 +341,14 @@ def fig_demo(num, demo):
             bx.append(score[mask].mean())
             by.append(truth[mask].mean())
             bci.append(1.96 * truth[mask].std(ddof=1) / np.sqrt(mask.sum()))
-    b.errorbar(bx, by, yerr=bci, fmt="o-", ms=3.3, lw=0.9, capsize=1.5,
-               color=ORANGE, mec="white", mew=0.35, label="Binned mean ± 95% CI", zorder=5)
-    b.text(0.04, 0.96, f"$r = {gwas['corr_truth']:.2f}$ (c/c {gwas['corr_case_status_truth']:.2f})\n"
-                       f"slope = {gwas['slope_truth_on_score']:.3f}",
+    b.errorbar(bx, by, yerr=bci, fmt="o", ms=2.6, lw=0.9, capsize=1.5,
+               color=ORANGE, mec="white", mew=0.35, label="Bin mean, 95% CI", zorder=5)
+    b.text(0.04, 0.96, f"$r = {gwas['corr_truth']:.2f}$\nSlope = {gwas['slope_truth_on_score']:.3f}",
            transform=b.transAxes, va="top", ha="left", fontsize=6.8,
            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=GRID, lw=0.6))
     b.set(xlabel="LTpred GWAS score", ylabel="True genetic liability")
     b.legend(loc="lower right", markerscale=1.2, handletextpad=0.22, labelspacing=0.22, fontsize=6.5)
-    b.set_title("b   GWAS phenotype", loc="left")
+    panel(b, "b", "GWAS phenotype")
 
     # Panel c: Prospective deciles with Wilson 95% CIs
     people = np.array(prediction["decile_people"])
@@ -313,8 +357,7 @@ def fig_demo(num, demo):
     lo_ci, hi_ci = wilson_ci(cases, people)
     yerr = np.vstack([rates - 100.0 * lo_ci, 100.0 * hi_ci - rates])
     deciles = np.arange(1, 11)
-    c.bar(deciles, rates, 0.72, color=[MUTED_BLUE] * 9 + [BLUE], zorder=2)
-    c.errorbar(deciles, rates, yerr=yerr, fmt="none", ecolor=TEXT, elinewidth=0.75, capsize=1.8, zorder=3)
+    c.errorbar(deciles, rates, yerr=yerr, fmt="o", color=BLUE, ms=2.8, elinewidth=0.75, capsize=1.8, zorder=3)
     overall = 100.0 * cases.sum() / people.sum()
     c.axhline(overall, color=GREY, lw=0.9, ls="--", zorder=1)
     c.annotate(f"Overall {overall:.1f}%", xy=(1.0, overall), xytext=(0, 3),
@@ -322,12 +365,12 @@ def fig_demo(num, demo):
     c.text(1, rates[0] + yerr[1, 0] + 0.45, f"{rates[0]:.1f}%", ha="center", va="bottom", fontsize=6.7, color=TEXT)
     c.text(10, rates[-1] + yerr[1, -1] + 0.45, f"{rates[-1]:.1f}%", ha="center", va="bottom",
            fontsize=6.9, fontweight="bold", color=BLUE)
-    c.text(0.05, 0.95, f"AUC = {prediction['auc_future']:.2f}\nD10 / D1 = {rates[-1] / rates[0]:.1f}×",
+    c.text(0.05, 0.95, f"AUC = {prediction['auc_future']:.2f}",
            transform=c.transAxes, va="top", ha="left", fontsize=6.8,
            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=GRID, lw=0.6))
-    c.set(xticks=[1, 5, 10], ylim=(0, 19.5), xlabel="Score decile at age 40", ylabel="Diagnosed by age 70 (%)")
+    c.set(xticks=[1, 5, 10], xlim=(0.2, 10.8), ylim=(0, 19.5), xlabel="Score decile at age 40", ylabel="Diagnosed by age 70 (%)")
     c.yaxis.set_major_locator(MultipleLocator(5))
-    c.set_title("c   Age-40 risk ranking", loc="left")
+    panel(c, "c", "Age-40 risk ranking")
     save(fig, "overview_demo.pdf")
 
     p = demo["provenance"]
@@ -354,9 +397,7 @@ def fig_speed(num, demo):
     pop = sorted((r for r in rows("bench_population_scale.csv") if r["arm"] == "register"),
                  key=lambda r: int(r["n"]))
 
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.55, 2.30),
-                                  gridspec_kw={"width_ratios": [1.22, 1.05, 1.02]},
-                                  layout="constrained")
+    fig, (a, b, c) = row_figure(2.30, [1.22, 1.05, 1.02])
 
     # Panel a: 1-thread locked comparison against R packages
     arms = [
@@ -370,8 +411,8 @@ def fig_speed(num, demo):
     for key, _, color, y in arms:
         ms = np.array([float(r[f"ms_per_fam_{key}"]) for r in one])
         means[key] = ms.mean()
-        a.hlines(y, ms.min(), ms.max(), color=color, lw=1.4)
-        a.plot(ms.mean(), y, "o", ms=4.5, color=color, mec="white", mew=0.4, zorder=3)
+        a.hlines(y, ms.min(), ms.max(), color=color, lw=1.0)
+        a.plot(ms.mean(), y, "o", ms=3.6, color=color, mec="white", mew=0.4, zorder=3)
         a.annotate(f"{ms.mean():.3g}", (ms.max(), y), xytext=(4, 0),
                    textcoords="offset points", va="center", fontsize=6.9, color=TEXT)
     fold_pa = np.mean([float(r["seconds_ltfgrs_pa"]) / float(r["seconds_ltpred_pa"]) for r in one])
@@ -380,16 +421,16 @@ def fig_speed(num, demo):
                arrowprops=dict(arrowstyle="<->", color=ORANGE, lw=0.85, mutation_scale=7))
     a.text(np.sqrt(means["ltpred_pa"] * means["ltfgrs_pa"]), 2.97, f"{int(round(fold_pa)):,}× faster",
            ha="center", va="bottom", fontsize=6.9, fontweight="bold", color=ORANGE)
-    a.hlines(0.5, means["ltpred_gibbs"], means["ltfhplus"], color=TEAL, lw=1.1)
+    a.hlines(0.5, means["ltpred_gibbs"], means["ltfhplus"], color=TEAL, lw=1.0)
     a.text(17.0, 0.5, f"{fold_gb:.2f}× faster", ha="right", va="center", fontsize=6.9,
            fontweight="bold", color=TEAL)
 
     a.set_xscale("log")
-    a.set(xlim=(0.0025, 240), ylim=(-0.55, 3.95), xlabel="ms / family (log scale)")
+    a.set(xlim=(0.0025, 240), ylim=(-0.55, 3.95), xlabel="Time per family (ms, log scale)")
     a.xaxis.set_major_locator(FixedLocator([0.01, 0.1, 1, 10, 100]))
     a.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
     a.xaxis.set_minor_locator(FixedLocator([]))
-    a.set_title("a   R lock (1 thread)", loc="left")
+    panel(a, "a", "Matched R runs (1 thread)")
 
     num["foldpa"] = fmt_int(fold_pa)
     num["foldgibbs"] = f"{fold_gb:.2f}"
@@ -405,24 +446,22 @@ def fig_speed(num, demo):
     tarr = np.array([float(r["t_pa_array"]) for r in scale])
     speedups = np.array([float(r["speedup"]) for r in scale])
 
-    b.plot(nrel, tg, "s-", ms=3.8, lw=1.2, color=GREY)
-    b.plot(nrel, tpa, "o-", ms=3.8, lw=1.2, color=BLUE)
-    b.plot(nrel, tarr, "^-", ms=3.8, lw=1.2, color=TEAL)
-    b.text(10.25, tg[-1], "Gibbs", va="center", ha="left", fontsize=6.8, color=GREY)
-    b.text(10.25, tpa[-1], "PA obj.", va="center", ha="left", fontsize=6.8, color=BLUE, fontweight="bold")
-    b.text(10.25, tarr[-1], "PA arr.", va="center", ha="left", fontsize=6.8, color=TEAL)
-    b.annotate("", xy=(5, tpa[2] * 1.45), xytext=(5, tg[2] * 0.72),
-               arrowprops=dict(arrowstyle="<->", color=ORANGE, lw=0.85, mutation_scale=7))
-    b.text(5.3, np.sqrt(tpa[2] * tg[2]), f"{int(round(speedups.min()))}–{int(round(speedups.max()))}×",
-           va="center", ha="left", fontsize=6.9, fontweight="bold", color=ORANGE)
+    b.plot(nrel, tg, "s-", ms=3.0, lw=1.0, color=GREY)
+    b.plot(nrel, tpa, "o-", ms=3.0, lw=1.0, color=BLUE)
+    b.plot(nrel, tarr, "^-", ms=3.0, lw=1.0, color=TEAL)
+    b.text(10.6, tg[-1], "Grouped\nGibbs", va="center", ha="left", fontsize=SMALL, color=GREY)
+    b.text(10.6, tpa[-1], "PA,\nobject API", va="center", ha="left", fontsize=SMALL, color=BLUE, fontweight="bold")
+    b.text(10.6, tarr[-1], "PA,\narray kernel", va="center", ha="left", fontsize=SMALL, color=TEAL)
+    b.text(2.0, 0.35, f"PA object API is {int(round(speedups.min()))}–{int(round(speedups.max()))}×\nfaster than Gibbs",
+           va="center", ha="left", fontsize=SMALL, color=BLUE)
     b.set_yscale("log")
-    b.set(xlim=(1.5, 13.8), ylim=(2e-4, 30), xlabel="Relatives per family", ylabel="Time / 2,000 fam. (s)")
-    b.set_xticks([2, 4, 6, 8, 10])
+    b.set(xlim=(1.5, 14.6), ylim=(2e-4, 30), xlabel="Relatives per family", ylabel="Time for 2,000 families (s)")
+    b.set_xticks(nrel)
     b.yaxis.set_major_locator(FixedLocator([1e-3, 1e-2, 1e-1, 1, 10]))
     b.yaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
     b.yaxis.set_minor_locator(FixedLocator([]))
     b.grid(axis="y", color=GRID, lw=0.55)
-    b.set_title("b   Pedigree size (4 thr.)", loc="left")
+    panel(b, "b", "Pedigree size (4 threads)")
 
     num["scalespeedlo"] = fmt_int(speedups.min())
     num["scalespeedhi"] = fmt_int(speedups.max())
@@ -434,20 +473,19 @@ def fig_speed(num, demo):
     x = [int(r["n"]) / 1000 for r in pop]
     y = [float(r["seconds"]) for r in pop]
     gwas = demo["stages"]["gwas_scores"]
-    c.plot(x, y, "o-", ms=4.3, lw=1.2, color=BLUE)
-    c.plot(gwas["probands"] / 1000, gwas["seconds"], "D", ms=4.8, color=ORANGE, mec="white", mew=0.4, zorder=4)
-    c.text(204, 10.5, f"2-gen: {y[-1]:.1f} s\n({int(round(float(pop[-1]['peak_rss_mib'])))} MiB RSS)",
-           ha="right", va="top", fontsize=6.7, color=BLUE, fontweight="bold")
-    c.annotate("", xy=(197, 27.2), xytext=(178, 12.2),
-               arrowprops=dict(arrowstyle="->", color=BLUE, lw=0.7, alpha=0.7, mutation_scale=7))
-    c.annotate(f"3-gen (med. {int(round(gwas['median_relatives']))} rel.)\n{gwas['seconds']:.1f} s",
-               xy=(gwas["probands"] / 1000, gwas["seconds"]), xytext=(7, -2),
-               textcoords="offset points", ha="left", va="center", fontsize=6.7, color=ORANGE)
+    c.plot(x, y, "o-", ms=3.4, lw=1.0, color=BLUE)
+    c.plot(gwas["probands"] / 1000, gwas["seconds"], "D", ms=3.8, color=ORANGE, mec="white", mew=0.4, zorder=4)
+    c.plot([x[-1], x[-1]], [y[-1] - 2.2, 13.6], color=BLUE, lw=0.5, solid_capstyle="butt")
+    c.text(x[-1] + 6, 12.6, f"Two generations\n{y[-1]:.1f} s, {int(round(float(pop[-1]['peak_rss_mib'])))} MiB RSS",
+           ha="right", va="top", fontsize=6.7, color=BLUE)
+    c.annotate(f"Three generations, {gwas['seconds']:.1f} s\n{int(round(gwas['median_relatives']))} median relatives",
+               xy=(gwas["probands"] / 1000, gwas["seconds"]), xytext=(7, -1),
+               textcoords="offset points", ha="left", va="bottom", fontsize=6.7, color=ORANGE)
     c.set(xlim=(0, 218), ylim=(0, 36.5), xlabel="Probands (thousands)", ylabel="Wall time (s)")
     c.xaxis.set_major_locator(MultipleLocator(50))
     c.yaxis.set_major_locator(MultipleLocator(10))
     c.grid(axis="y", color=GRID, lw=0.55)
-    c.set_title("c   Register scaling", loc="left")
+    panel(c, "c", "Register scaling")
 
     num["popn"] = fmt_int(int(pop[-1]["n"]))
     num["poppeople"] = fmt_int(int(pop[-1]["population"]))
@@ -460,9 +498,7 @@ def fig_speed(num, demo):
 def fig_agreement(num, demo):
     sc, eng = demo["scatter"], demo["engines"]
     acc = rows("bench_accuracy.csv")
-    fig, (a, b) = plt.subplots(1, 2, figsize=(6.55, 2.22),
-                               gridspec_kw={"width_ratios": [1.10, 1.0]},
-                               layout="constrained")
+    fig, (a, b) = row_figure(2.25, [1.10, 1.0])
 
     # Panel a: Residuals vs quadrature (Gibbs underneath, PA on top in high-contrast blue)
     quad = np.array(sc["quadrature"])
@@ -471,37 +507,37 @@ def fig_agreement(num, demo):
     a.axhline(0, color=GRID, lw=0.9, zorder=0)
     a.scatter(quad, gb_diff, s=6, alpha=0.45, color="#9AA7B0", linewidths=0, label="Gibbs", zorder=2)
     a.scatter(quad, pa_diff, s=7, alpha=0.72, color=BLUE, linewidths=0, label="PA", zorder=3)
-    a.text(0.97, 0.95,
-           f"RMSE vs. quad.\nPA: {eng['rmse_pa_quadrature']:.4f}\nGibbs: {eng['rmse_gibbs_quadrature']:.4f}",
-           transform=a.transAxes, ha="right", va="top", fontsize=6.8,
-           bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=GRID, lw=0.6))
-    a.set(xlabel="Quadrature reference score", ylabel=r"Engine $-$ quadrature ($\times 10^{-3}$)",
+    a.text(0.04, 0.82,
+           f"RMSE (all {eng['families']:,} families)\nPA {eng['rmse_pa_quadrature']:.4f}, Gibbs {eng['rmse_gibbs_quadrature']:.4f}",
+           transform=a.transAxes, ha="left", va="top", fontsize=6.8)
+    a.set(xlabel="Quadrature reference score", ylabel=r"Engine minus quadrature ($\times 10^{-3}$)",
           ylim=(-11, 26))
     a.legend(loc="upper left", markerscale=1.7, ncol=2, handletextpad=0.2, columnspacing=0.8)
-    a.set_title("a   Residual vs. exact quadrature", loc="left")
+    panel(a, "a", "Difference from quadrature")
 
-    # Panel b: PA vs Gibbs across 27 settings, encoded by prevalence K
+    # Panel b: PA–Gibbs agreement across prevalence and heritability settings.
     structs = [("parents", "Parents"), ("parents+sibs", "Parents + 2 sibs"), ("extended", "Extended")]
     prev_styles = [
-        ("0.2", "K = 0.20", TEAL, "o"),
-        ("0.05", "K = 0.05", BLUE, "s"),
         ("0.01", "K = 0.01", ORANGE, "^"),
+        ("0.05", "K = 0.05", BLUE, "s"),
+        ("0.2", "K = 0.20", TEAL, "o"),
     ]
     y_pos = np.arange(len(structs))[::-1]
     category_axis(b, y_pos, [label for _, label in structs])
     for yy, (skey, _) in zip(y_pos, structs):
         for pkey, plabel, color, marker in prev_styles:
-            sub = [row for row in acc if row["structure"] == skey and row["prevalence"] == pkey]
+            sub = sorted((row for row in acc if row["structure"] == skey and row["prevalence"] == pkey),
+                         key=lambda row: float(row["h2"]))
             vals = 1e4 * (1.0 - np.array([float(row["gibbs_pa_corr"]) for row in sub]))
-            offsets = np.linspace(-0.14, 0.14, len(vals))
-            b.scatter(vals, yy + offsets, s=22, color=color, marker=marker, alpha=0.85,
-                      edgecolors="white", linewidths=0.35,
-                      label=plabel if yy == y_pos[0] else None, zorder=3)
-    b.set(xlim=(-0.15, 5.4), ylim=(-0.55, 2.95),
-          xlabel=r"$1 - \mathrm{corr}(\mathrm{PA}, \mathrm{Gibbs})$ ($\times 10^{-4}$)")
+            se = 1e4 * np.array([float(row["se_gibbs_pa_corr"]) for row in sub])
+            offsets = np.linspace(-0.22, 0.22, len(vals))
+            b.errorbar(vals, yy + offsets, xerr=se, fmt=marker, ms=2.9, color=color, lw=0.75,
+                       capsize=1.5, label=plabel if yy == y_pos[0] else None, zorder=3)
+    b.set(xlim=(-0.05, 5.4), ylim=(-0.52, 2.92),
+          xlabel=r"1 $-$ correlation of PA with Gibbs ($\times 10^{-4}$)")
     b.legend(loc="upper center", ncol=3, handletextpad=0.12, columnspacing=0.85,
              fontsize=6.9, bbox_to_anchor=(0.5, 1.02))
-    b.set_title("b   PA vs. Gibbs across 27 cells", loc="left")
+    panel(b, "b", "PA and Gibbs across 27 designs")
 
     num["accmin"] = f"{min(float(r['gibbs_pa_corr']) for r in acc):.5f}"
     num["enginefam"] = fmt_int(eng["families"])
@@ -523,17 +559,15 @@ def fig_power(num):
     conf = sorted(rows("bench_confounding.csv"), key=lambda r: float(r["trend_R"]))
     pgs = rows("bench_pgs_comparison.csv")
 
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.55, 2.38),
-                                  gridspec_kw={"width_ratios": [1.18, 1.05, 1.02]},
-                                  layout="constrained")
+    fig, (a, b, c) = row_figure(2.35, [1.18, 1.05, 1.02])
 
     # Panel a: Stepwise GWAS ablation
     arms_a = [
         ("case/control", "Case/control", GREY),
-        ("ADuLT (no family history)", "ADuLT", MUTED_BLUE),
-        ("LT-FH (single K)", "LT-FH", BLUE),
-        ("FH + age CIP", "FH + age CIP", TEAL),
-        ("LT-FH++ (full CIP)", "LT-FH++", ORANGE),
+        ("ADuLT (no family history)", "ADuLT (proband only)", MUTED_BLUE),
+        ("LT-FH (single K)", "LT-FH (one threshold)", BLUE),
+        ("FH + age CIP", "LT-FH + age", TEAL),
+        ("LT-FH++ (full CIP)", "LT-FH++ (age, sex, cohort)", ORANGE),
     ]
     pos_a = np.arange(len(arms_a))[::-1]
     category_axis(a, pos_a, [lbl for _, lbl, _ in arms_a])
@@ -542,13 +576,13 @@ def fig_power(num):
         v = np.array([float(r["effN_vs_cc_adjusted"]) for r in pers
                       if r["row_type"] == "replicate" and r["phenotype"] == key])
         hw = t.ppf(0.975, v.size - 1) * v.std(ddof=1) / np.sqrt(v.size) if v.std(ddof=1) > 0 else 0.0
-        a.errorbar(v.mean(), y, xerr=hw, fmt="o", ms=4.5, lw=1.0, capsize=2, color=color, zorder=3)
+        a.errorbar(v.mean(), y, xerr=hw, fmt="o", ms=3.6, lw=1.0, capsize=2, color=color, zorder=3)
         a.annotate(f"{v.mean():.3f}", (v.mean() + hw, y), xytext=(4, 0),
                    textcoords="offset points", va="center", fontsize=6.8,
                    fontweight="bold" if color == ORANGE else "normal", color=TEXT)
-    a.set(xlim=(0.975, 1.275), ylim=(-0.55, 4.55), xlabel="Causal-SNP NCP ratio")
+    a.set(xlim=(0.975, 1.275), ylim=(-0.55, 4.55), xlabel="Causal-SNP signal relative to case/control")
     a.xaxis.set_major_locator(FixedLocator([1.0, 1.1, 1.2]))
-    a.set_title("a   GWAS signal", loc="left")
+    panel(a, "a", "Association signal")
 
     # Panel b: Cohort confounding lambda_GC
     r_vals = np.array([float(r["trend_R"]) for r in conf])
@@ -563,21 +597,21 @@ def fig_power(num):
         y = np.array([float(r[f"lgc_strat_{key}"]) for r in conf])
         se = np.array([float(r[f"se_lgc_strat_{key}"]) for r in conf])
         ends[key] = y[-1]
-        b.errorbar(r_vals, y, yerr=se, fmt=f"{marker}-", ms=4.2, lw=1.15, capsize=2, color=color, zorder=3)
+        b.errorbar(r_vals, y, yerr=se, fmt=f"{marker}-", ms=3.4, lw=1.0, capsize=2, color=color, zorder=3)
     # Place direct labels in clean empty wedges (zero line crossings)
-    b.text(1.02, 16.4, f"Single-K FH ({ends['single_K']:.2f})", ha="left", va="center",
+    b.text(1.05, 15.6, f"One threshold for\nall cohorts ({ends['single_K']:.2f})", ha="left", va="center",
            fontsize=6.6, fontweight="bold", color=ORANGE)
-    b.text(4.32, 9.5, f"Case/ctrl\n({ends['casecontrol']:.2f})", ha="right", va="center",
+    b.text(4.32, 9.5, f"Case/control\n({ends['casecontrol']:.2f})", ha="right", va="center",
            fontsize=6.4, color=GREY)
-    b.text(4.30, 2.7, f"Cohort CIP\n({ends['cohort']:.2f})", ha="right", va="center",
+    b.text(4.30, 2.7, f"Cohort-specific\nthresholds ({ends['cohort']:.2f})", ha="right", va="center",
            fontsize=6.5, fontweight="bold", color=BLUE)
-    b.set(xlim=(0.8, 4.38), ylim=(0, 18.8), xlabel="30-yr prevalence trend",
+    b.set(xlim=(0.8, 4.38), ylim=(0, 18.8), xlabel="Rise in prevalence over 30 birth years",
           ylabel=r"Stratified-null $\lambda_{\mathrm{GC}}$")
     b.set_xticks([1, 2, 3, 4])
     b.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{int(x)}×"))
     b.yaxis.set_major_locator(MultipleLocator(5))
     b.grid(axis="y", color=GRID, lw=0.55)
-    b.set_title("b   Cohort confounding", loc="left")
+    panel(b, "b", "Null inflation under a cohort trend")
 
     # Panel c: PGS complementarity
     arms_c = [
@@ -593,17 +627,18 @@ def fig_power(num):
         v = np.array([float(r["r2_g"]) for r in pgs if r["row_type"] == "replicate" and r["arm"] == key])
         hw = t.ppf(0.975, v.size - 1) * v.std(ddof=1) / np.sqrt(v.size)
         c_means[key] = v.mean()
-        c.errorbar(v.mean(), y, xerr=hw, fmt="o", ms=4.5, lw=1.0, capsize=2, color=color, zorder=3)
+        c.errorbar(v.mean(), y, xerr=hw, fmt="o", ms=3.6, lw=1.0, capsize=2, color=color, zorder=3)
         c.annotate(f"{v.mean():.3f}", (v.mean() + hw, y), xytext=(4, 0),
                    textcoords="offset points", va="center", fontsize=6.8,
                    fontweight="bold" if color == ORANGE else "normal", color=TEXT)
     c.annotate("", xy=(c_means["PGS + LT-FH joint"], 0.5), xytext=(c_means["PGS"], 0.5),
                arrowprops=dict(arrowstyle="<->", color=ORANGE, lw=0.85, mutation_scale=7))
-    c.text(0.5 * (c_means["PGS"] + c_means["PGS + LT-FH joint"]), 0.56, "+0.103",
+    pgs_added = next(r for r in pgs if r["comparison"] == "PGS + LT-FH joint - PGS" and r["metric"] == "r2_g")
+    c.text(0.5 * (c_means["PGS"] + c_means["PGS + LT-FH joint"]), 0.56, f"{float(pgs_added['delta_mean']):+.3f}",
            ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=ORANGE)
-    c.set(xlim=(0.06, 0.445), ylim=(-0.55, 3.55), xlabel=r"Held-out $R^2$ with true $g$")
+    c.set(xlim=(0.06, 0.445), ylim=(-0.55, 3.55), xlabel=r"Held-out $R^2$ with true genetic liability")
     c.xaxis.set_major_locator(FixedLocator([0.1, 0.2, 0.3, 0.4]))
-    c.set_title("c   Joint with PGS", loc="left")
+    panel(c, "c", "Combination with a PGS")
 
     adult = "ADuLT (no family history)"
     single_k = "LT-FH (single K)"
@@ -628,8 +663,7 @@ def fig_power(num):
     num["rsjoint"] = f"{np.mean(joint):.3f}"
     num["pgsfhcorr"] = f"{np.mean(corr_obs):.3f}"
     num["pgsfhtheory"] = f"{np.mean(corr_th):.3f}"
-    added = next(r for r in pgs if r["comparison"] == "PGS + LT-FH joint - PGS" and r["metric"] == "r2_g")
-    paired_interval(num, "rsadded", added["delta_mean"], added["delta_ci95"])
+    paired_interval(num, "rsadded", pgs_added["delta_mean"], pgs_added["delta_ci95"])
 
     trend = conf[-1]
     for key, name in [("single_K", "lgcsingle"), ("cohort", "lgccohort"), ("casecontrol", "lgccc")]:
@@ -643,9 +677,9 @@ def fig_calibration(num):
     mix = [r for r in rows("bench_pafgrs_mixture.csv")
            if r["row_type"] == "replicate" and r["regime"] == "mid"]
 
-    fig = plt.figure(figsize=(6.55, 2.75))
+    fig = plt.figure(figsize=(WIDTH, 2.60))
     outer = GridSpec(1, 2, figure=fig, width_ratios=[1.05, 1.25],
-                     wspace=0.35, left=0.09, right=0.98, top=0.84, bottom=0.16)
+                     wspace=0.34, left=0.075, right=0.985, top=0.91, bottom=0.175)
 
     # Panel a: stacked subpanels (NO dual axes) for assumed h2 sensitivity
     left = GridSpecFromSubplotSpec(2, 1, subplot_spec=outer[0], height_ratios=[1.45, 1.0], hspace=0.15)
@@ -661,7 +695,7 @@ def fig_calibration(num):
 
     a1.axvline(0.5, color=GREY, ls=":", lw=0.75, zorder=0)
     a1.axhline(1.0, color=GREY, ls="--", lw=0.75, zorder=0)
-    a1.errorbar(h2_vals, slope, yerr=t_crit * slope_se, fmt="o-", ms=4.2, lw=1.2,
+    a1.errorbar(h2_vals, slope, yerr=t_crit * slope_se, fmt="o-", ms=3.4, lw=1.0,
                 capsize=2, color=ORANGE, zorder=3)
     a1.annotate(f"{slope[0]:.2f}", (h2_vals[0], slope[0]), xytext=(5, -2),
                 textcoords="offset points", fontsize=6.8, color=ORANGE)
@@ -669,18 +703,18 @@ def fig_calibration(num):
                 textcoords="offset points", fontsize=6.7, color=BLUE, fontweight="bold")
     a1.annotate(f"{slope[-1]:.2f}", (h2_vals[-1], slope[-1]), xytext=(-3, 6),
                 textcoords="offset points", ha="right", fontsize=6.8, color=ORANGE)
-    a1.set(ylim=(0.45, 2.55), ylabel="Calib. slope")
+    a1.set(ylim=(0.45, 2.55), ylabel="Calibration slope")
     a1.yaxis.set_major_locator(FixedLocator([0.5, 1.0, 1.5, 2.0, 2.5]))
     a1.tick_params(axis="x", labelbottom=False)
     a1.grid(axis="y", color=GRID, lw=0.55)
-    a1.set_title(r"a   Sensitivity to assumed $h^2$ (true 0.5)", loc="left", pad=16)
+    panel(a1, "a", r"Assumed $h^2$ (true value 0.5)")
 
     a2.axvline(0.5, color=GREY, ls=":", lw=0.75, zorder=0)
-    a2.errorbar(h2_vals, corr, yerr=t_crit * corr_se, fmt="s-", ms=3.8, lw=1.1,
+    a2.errorbar(h2_vals, corr, yerr=t_crit * corr_se, fmt="s-", ms=3.0, lw=1.0,
                 capsize=2, color=BLUE, zorder=3)
-    a2.text(0.5, 0.368, f"Flat ranking: r = {corr.min():.3f}–{corr.max():.3f}",
+    a2.text(0.5, 0.368, f"{corr.min():.3f}–{corr.max():.3f}",
             ha="center", va="bottom", fontsize=6.7, color=BLUE, fontweight="bold")
-    a2.set(xlim=(0.15, 0.85), ylim=(0.35, 0.50), xlabel=r"Assumed liability-scale $h^2$", ylabel=r"Corr($\widehat{A}, g$)")
+    a2.set(xlim=(0.15, 0.85), ylim=(0.35, 0.50), xlabel=r"Assumed liability-scale $h^2$", ylabel="Correlation\nwith truth")
     a2.set_xticks([0.2, 0.4, 0.5, 0.6, 0.8])
     a2.yaxis.set_major_locator(FixedLocator([0.35, 0.43, 0.50]))
     a2.grid(axis="y", color=GRID, lw=0.55)
@@ -693,10 +727,10 @@ def fig_calibration(num):
         ("stochastic", "Stochastic\nonset"),
     ]
     encodings = [
-        ("pinned + no-mixture", "Pinned case", BLUE, "o", 0.20),
+        ("pinned + no-mixture", "Case pinned at onset", BLUE, "o", 0.20),
         ("base + no-mixture", "Lifetime interval", GREY, "s", 0.02),
-        ("base + mixture", "Lifetime + mix", TEAL, "D", -0.16),
-        ("interval + mixture", "Age interval + mix", ORANGE, "^", -0.32),
+        ("base + mixture", "Lifetime interval, mixture", TEAL, "D", -0.16),
+        ("interval + mixture", "Age interval, mixture", ORANGE, "^", -0.32),
     ]
     y_m = np.arange(len(models))[::-1]
     category_axis(ax_b, y_m, [lbl for _, lbl in models])
@@ -711,22 +745,23 @@ def fig_calibration(num):
             hw = t.ppf(0.975, vals.size - 1) * vals.std(ddof=1) / np.sqrt(vals.size)
             lbl = alabel if alabel not in seen else None
             seen.add(alabel)
-            ax_b.errorbar(vals.mean(), yy + dy, xerr=hw, fmt=marker, ms=4.4, lw=1.0,
+            ax_b.errorbar(vals.mean(), yy + dy, xerr=hw, fmt=marker, ms=3.5, lw=1.0,
                           capsize=1.8, color=color, label=lbl, zorder=3)
             if (mkey == "crossing" and akey in ("pinned + no-mixture", "base + no-mixture", "interval + mixture")) or \
                (mkey == "dependent" and akey == "pinned + no-mixture") or \
                (mkey == "stochastic" and akey == "base + mixture"):
                 dx = -5 if vals.mean() < 0.96 else 5
                 ha = "right" if dx < 0 else "left"
-                ax_b.annotate(f"{vals.mean():.2f}", (vals.mean() + (hw if dx > 0 else -hw), yy + dy),
+                digits = 3 if akey in ("pinned + no-mixture", "base + mixture") and mkey != "dependent" else 2
+                ax_b.annotate(f"{vals.mean():.{digits}f}", (vals.mean() + (hw if dx > 0 else -hw), yy + dy),
                               xytext=(dx, 0), textcoords="offset points", va="center", ha=ha,
                               fontsize=6.7, color=color, fontweight="bold")
-    ax_b.set(xlim=(0.74, 1.31), ylim=(-0.52, 2.52), xlabel="Calibration slope (heavy mid-life censoring)")
+    ax_b.set(xlim=(0.74, 1.31), ylim=(-0.52, 2.52), xlabel="Calibration slope under heavy mid-life censoring")
     ax_b.xaxis.set_major_locator(FixedLocator([0.8, 0.9, 1.0, 1.1, 1.2]))
-    # External 2x2 legend tucked cleanly between title and plot (zero overlap!)
-    ax_b.legend(loc="lower left", bbox_to_anchor=(-0.02, 0.99), ncol=2,
-                handletextpad=0.22, columnspacing=0.9, labelspacing=0.2, fontsize=6.5)
-    ax_b.set_title("b   Case encoding across onset models", loc="left", pad=22)
+    ax_b.legend(loc="lower right", bbox_to_anchor=(1.0, 0.0), handletextpad=0.22,
+                labelspacing=0.3, borderaxespad=0.2, title="Case and control encoding",
+                title_fontsize=SMALL, alignment="left")
+    panel(ax_b, "b", "Case encoding under three onset models")
 
     num["calslopelo"] = f"{slope[-1]:.2f}"
     num["calslopehi"] = f"{slope[0]:.2f}"
@@ -750,87 +785,77 @@ def fig_fitting(num):
     pw = rows("bench_pairwise_recovery.csv")
     asc = [r for r in rows("bench_ascertainment.csv") if r["arm"] == "ipw"]
 
-    fig, (a, b) = plt.subplots(1, 2, figsize=(6.55, 2.40),
-                               gridspec_kw={"width_ratios": [1.05, 1.15]},
-                               layout="constrained")
+    fig, (a, b) = row_figure(2.35, [1.05, 1.15])
 
-    # Panel a: Pairwise composite-likelihood recovery across N
+    # Panel a: Pairwise composite-likelihood recovery across cohort sizes.
     comps = [
         ("A", "A (0.30)", BLUE, "o", 0.30),
         ("C", "C (0.15)", TEAL, "s", 0.15),
         ("M", "M (0.10)", ORANGE, "^", 0.10),
     ]
     n_grid = sorted({int(r["n_fam"]) for r in pw})
-    offsets = {"A": 0.94, "C": 1.00, "M": 1.06}
     for comp, label, color, marker, truth in comps:
         sub = sorted((r for r in pw if r["comp"] == comp), key=lambda r: int(r["n_fam"]))
-        xs = np.array([int(r["n_fam"]) * offsets[comp] for r in sub])
+        xs = np.array([int(r["n_fam"]) for r in sub])
         means = np.array([float(r["truth"]) + float(r["bias"]) for r in sub])
         sds = np.array([float(r["sd"]) for r in sub])
-        a.axhline(truth, color=color, ls=":", lw=0.75, alpha=0.6, zorder=0)
-        a.errorbar(xs, means, yerr=sds, fmt=f"{marker}-", ms=3.9, lw=1.1, capsize=2, color=color, zorder=3)
+        a.axhline(truth, xmax=0.82, color=color, ls=":", lw=0.75, alpha=0.6, zorder=0)
+        a.errorbar(xs, means, yerr=sds, fmt=f"{marker}-", ms=3.1, lw=1.0, capsize=2, color=color, zorder=3)
         a.annotate(label, (xs[-1], truth), xytext=(5, 0), textcoords="offset points",
                    va="center", ha="left", fontsize=6.9, fontweight="bold", color=color)
     a.set_xscale("log")
     a.set(xlim=(1100, 48000), ylim=(0.01, 0.39), xlabel="Independent families $N$ (log scale)",
-          ylabel="Fitted component (mean ± SD)")
+          ylabel="Fitted variance component")
     a.xaxis.set_major_locator(FixedLocator(n_grid))
     a.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{int(x // 1000)}k" if x >= 3000 else "1.5k"))
     a.xaxis.set_minor_locator(FixedLocator([]))
     a.yaxis.set_major_locator(FixedLocator([0.1, 0.2, 0.3]))
     a.grid(axis="y", color=GRID, lw=0.55)
-    a.set_title("a   Pairwise recovery (11,364 cohorts)", loc="left")
-
     covs = [100.0 * float(r["coverage"]) for r in pw]
     ratios = [float(r["se_over_sd"]) for r in pw]
     num["pwcohorts"] = fmt_int(sum(int(r["reps"]) for r in pw if r["comp"] == "A"))
+    panel(a, "a", "Recovery of variance components")
     num["pwcovlo"] = f"{min(covs):.1f}"
     num["pwcovhi"] = f"{max(covs):.1f}"
     num["pwsesdlo"] = f"{min(ratios):.2f}"
     num["pwsesdhi"] = f"{max(ratios):.2f}"
 
-    # Panel b: Ascertainment bias and IPW rescue
+    # Panel b: Weighted and unweighted fits under each sampling design.
     schemes = [
         ("population", "Population"),
-        ("random_50", "Random 50% (ctrl)"),
-        ("enriched_20", "Enriched 20% cases"),
-        ("case_control", "50/50 Case/control"),
-        ("proband_case", "Proband-case only"),
+        ("random_50", "Random half of population"),
+        ("enriched_20", "20% cases"),
+        ("case_control", "50% cases"),
+        ("proband_case", "Affected probands only"),
     ]
     by_scheme = {r["scheme"]: r for r in asc}
     y_s = np.arange(len(schemes))[::-1]
     category_axis(b, y_s, [lbl for _, lbl in schemes])
-    b.axvline(0.5, color=GREY, ls="--", lw=0.8, zorder=0)
-    b.axvline(1.0, color=ORANGE, ls=":", lw=0.8, alpha=0.65, zorder=0)
-    b.text(0.50, 4.44, "Truth 0.50", ha="center", va="bottom", fontsize=6.6, color=GREY)
-    b.text(1.00, 4.44, "Clamp", ha="center", va="bottom", fontsize=6.6, color=ORANGE)
+    truth = float(by_scheme["population"]["truth"])
+    b.axvline(truth, color=GREY, ls="--", lw=0.8, zorder=0)
+    b.axvline(0.9999, color=ORANGE, ls=":", lw=0.8, alpha=0.65, zorder=0)
+    b.text(truth * 0.985, 4.44, f"Truth {truth:.2f}", ha="right", va="bottom", fontsize=6.6, color=GREY)
+    b.text(0.985, 4.44, "Upper bound", ha="right", va="bottom", fontsize=6.6, color=ORANGE)
 
     for yy, (skey, _) in zip(y_s, schemes):
         r = by_scheme[skey]
         if r["target"] == "ipw_undefined":
             uw = float(r["fitted_mean"])
-            b.plot(uw, yy, "s", ms=4.8, color=ORANGE, zorder=4)
-            b.text(0.95, yy, "IPW undefined (0 positivity)", ha="right", va="center",
-                   fontsize=6.6, color=ORANGE, style="italic")
+            b.errorbar(uw, yy, xerr=float(r["sd"]), fmt="s", ms=3.4, color=ORANGE, lw=0.85, capsize=1.8)
+            b.text(0.95, yy, "Weights undefined", ha="right", va="center", fontsize=6.7, color=BLUE)
         else:
             uw = float(r["unweighted_mean"])
             ipw = float(r["fitted_mean"])
             ipw_sd = float(r["sd"])
-            if abs(uw - ipw) > 0.05:
-                b.plot(uw, yy, "s", ms=4.6, color=ORANGE, zorder=3,
-                       label="Unweighted" if skey == "enriched_20" else None)
-                b.annotate("", xy=(ipw + ipw_sd + 0.025, yy), xytext=(uw - 0.025, yy),
-                           arrowprops=dict(arrowstyle="->", color=GREY, lw=0.85, mutation_scale=8), zorder=2)
-            b.errorbar(ipw, yy, xerr=ipw_sd, fmt="o", ms=4.6, lw=1.05, capsize=2, color=BLUE, zorder=4,
-                       label="IPW / Population" if skey == "population" else None)
-            b.annotate(f"{ipw:.2f}", (ipw - ipw_sd, yy), xytext=(-4, 0),
-                       textcoords="offset points", ha="right", va="center", fontsize=6.7, color=BLUE, fontweight="bold")
-    b.set(xlim=(0.24, 1.07), ylim=(-0.55, 4.82), xlabel=r"Fitted $h^2$ (mean $\pm$ across-cohort SD)")
-    b.xaxis.set_major_locator(FixedLocator([0.3, 0.5, 0.7, 0.9, 1.0]))
-    # Empty upper-right quadrant (between Truth 0.50 and Clamp 1.00, rows 3-4)
-    b.legend(loc="upper right", bbox_to_anchor=(0.94, 0.90), handletextpad=0.22,
-             labelspacing=0.22, fontsize=6.6)
-    b.set_title("b   Ascertainment & IPW rescue", loc="left")
+            b.errorbar(uw, yy + 0.12, xerr=float(r["unweighted_sd"]), fmt="s", ms=3.4,
+                       color=ORANGE, lw=0.85, capsize=1.8)
+            b.errorbar(ipw, yy - 0.12, xerr=ipw_sd, fmt="o", ms=3.4,
+                       color=BLUE, lw=0.85, capsize=1.8)
+    b.set(xlim=(0.23, 1.06), ylim=(-0.52, 4.82), xlabel=r"Fitted $h^2$")
+    b.xaxis.set_major_locator(FixedLocator([0.25, 0.5, 0.75, 1.0]))
+    b.text(0.61, 4.13, "Unweighted", va="center", fontsize=SMALL, color=ORANGE)
+    b.text(0.61, 3.87, "Inverse-probability weighted", va="center", fontsize=SMALL, color=BLUE)
+    panel(b, "b", "Family sampling and weighting")
 
     num["ipwcc"] = f"{float(by_scheme['case_control']['fitted_mean']):.3f}"
     num["ipwen"] = f"{float(by_scheme['enriched_20']['fitted_mean']):.3f}"

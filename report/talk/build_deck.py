@@ -1,207 +1,256 @@
 #!/usr/bin/env python3
-"""Build the LTpred methods seminar, revision 1, for package version 0.8.3.
+"""Build the LTpred methods seminar, revision 3, for package version 0.8.4.
 
-From the LTpred checkout, run `python report/talk/build_deck.py --pdf --previews`.
-The deck uses the local scientific-presentation kit, figures from retained
-benchmark CSVs and model calculations checked by worked_example.py.
+    ~/anaconda3/bin/python report/talk/build_deck.py --pdf --previews
+
+The talk follows the overview report: its figures are placed as they are, one
+panel per slide, its numbers are read from report/tables/overview_numbers.tex,
+and the two-family example is computed by worked_example.py.  Regenerate the
+report figures (report/overview_figures.py) before rebuilding the deck.
 """
 
 import argparse
-import csv
 from pathlib import Path
 
 from backup import add_backup
-from deckkit import Deck
-from family_example import add_example, add_opening, add_thresholds
+from deckkit import Deck, MARKS
+from family_example import add_encodings, add_example, add_opening, add_takehome, add_thresholds
+from report_sources import numbers, place
 from results import add_results
 
 HERE = Path(__file__).resolve().parent
-STEM = "LTpred_methods_talk"
+STEM = "LTpred_methods_talk"        # one name per deck; git holds the revisions
 AUTHOR = "Bjarni Jóhann Vilhjálmsson"
+OTHERS = MARKS[4]                   # slate: the published methods
+OURS = MARKS[0]                     # blue: LTpred
+PAPERS = "Hujoel et al. 2020 · Pedersen et al. 2022, 2023 · Dybdahl Krebs et al. 2024"
+COLUMNS = ["Relatives", "Onset ages", "Uncertain onset timing", "Time per family"]
+PUBLISHED = [
+    ("LT-FH", ["yes", ("no", "one threshold"), None, None], OTHERS),
+    ("ADuLT", [("no", "proband only"), "yes", ("part", "pins each onset"), None], OTHERS),
+    ("LT-FH++", ["yes", "yes", ("part", "pins each onset"), ("part", "51 ms in R")], OTHERS),
+    ("PA-FGRS", ["yes", ("part", "for controls only"), "yes", ("part", "9 ms in R")], OTHERS),
+]
 
 
-def add_estimand(d):
+def add_history(d):
     s = d.content(
-        "What can these records tell us about each person?",
-        beat="question", evidence="theory", sub="Total liability is the sum of an additive genetic and a residual component.",
-        link="But before we give either woman a number, we need to say what the number estimates.",
-        band="Average the possible genetic liabilities given this family’s records.",
-        source="LTpred model reference, docs/algorithm.md, equations 1–3.",
-        key_points=["We standardise total liability to variance one.",
-                    "A score of one is one unit of liability. It is not a probability."],
-        notes="Under the basic model, total liability is a normally distributed sum of additive genetic and independent residual contributions. "
-              "Only the diagnosis or age record is observed. A high liability may reflect either component. Relatives help us infer the part that is inherited, "
-              "given the assumed covariance and the disease incidence in the target population. The expectation averages over the liabilities that could have generated the observations. "
-              "Our inputs contain no marker genotypes. 1.55",
+        "Each step used more of the family record",
+        sub="Liability-threshold phenotypes for GWAS, in the order they were published",
+        beat="background",
+        link="But a mother’s age is only the latest detail to be used; the field reached it in steps.",
+        source=PAPERS,
+        key_points=["Each method keeps the liability-threshold model and changes what a record contributes.",
+                    "LT-FH++ and ADuLT are ours; LTpred started as their Python port."],
+        notes="LT-FH replaced case–control status by a posterior mean liability given binary family history. LT-FH++ "
+              "added the ages, with incidence curves by sex and birth cohort, and ADuLT did the same for the proband "
+              "alone. PA-FGRS replaced the sampler by the deterministic Pearson–Aitken calculation and treated "
+              "controls who are still at risk as a mixture. The first commit of LTpred, on 7 July, reads ‘Implement "
+              "LT-FH++ in Python’. The five months since went into checking that it had.\n\n"
+              "[STORY: how did LTpred start, and what did you expect to find? The repository only records the date "
+              "and the title of the first commit.]\n\nElapsed time 2:00.",
     )
-    d.equation(s, d.mx, 1.97, d.cw, 0.88, r"\mu_i = \mathbb{E}[a_i \mid D_F,A,h^2,K] \qquad (1)", size=30)
-    d.symbols(s, d.mx + 0.9, 3.30, d.cw - 1.65, [
-        (r"\mu_i,\ a_i", "estimated mean and underlying additive genetic liability of person i"),
-        (r"D_F", "recorded diagnoses, onset ages and follow-up in the family"),
-        (r"A,\ h^2", "additive relationships and disease-specific liability-scale heritability"),
-        (r"K", "population prevalence or cumulative incidence by age, sex and cohort"),
-    ], sym_w=1.1, size=19, gap=0.15)
+    top, bottom = d.body_box(sub=True)
+    d.timeline(s, d.mx, top, d.cw, [
+        ("2020", "LT-FH: family history as a liability"),
+        ("2022", "LT-FH++: ages, sex and birth cohort"),
+        ("2023", "ADuLT: ages for the proband alone"),
+        ("2024", "PA-FGRS: fast, censored controls"),
+        ("2026", "{b|This talk:} all four in one package"),
+    ], highlight=4, h=bottom - top, size=19)
 
 
-def add_encodings(d):
+def add_gap(d, filled):
+    n = numbers()
+    if filled:
+        ours = ["yes", "yes", ("yes", "choose the encoding"), ("yes", "0.006 ms")]
+        s = d.content(
+            "One package now covers every column", beat="meaning",
+            sub="The matrix from the start of the talk, with our row filled in",
+            link="So what has changed since the matrix we started from? Only the last row.",
+            band="The models are published; LTpred makes them one fast estimator.",
+            source=PAPERS + " · timings: report Figure 4a",
+            key_points=["Nothing in the last row is a new statistical model.",
+                        "The third column is a choice the analyst still has to make."],
+            notes="Every cell in the last row is something one of the published methods already does. What LTpred "
+                  "adds is that they are the same call with a different argument, and that the deterministic solver "
+                  f"is {n['Nfoldpa']} times faster than its R counterpart. The package also fits heritability from "
+                  "independent families and extracts pedigrees from register rows, which are in the report and the "
+                  "backup slides. It is, to a first approximation, a port. It is a fairly quick port.\n\nElapsed time 19:50.",
+        )
+    else:
+        ours = [(None, "to be shown")] * 4
+        s = d.content(
+            "Each method uses part of the record", beat="background",
+            sub="What each published method handles, from its own paper and our timings",
+            link="But each of those steps solved one problem and left another.",
+            source=PAPERS + " · timings: our matched R runs, report Figure 4a",
+            key_points=["Read across a row: what the method does well, then where it stops.",
+                        "No row is green all the way across, and the rows are four different programs."],
+            notes="LT-FH uses the relatives and ignores the ages. ADuLT uses the ages and ignores the relatives. LT-FH++ "
+                  "uses both and pins every case at her onset age, which is right when onset follows the threshold and "
+                  "too confident when recorded ages are noisy. PA-FGRS makes the opposite choice for cases and handles "
+                  "controls still at risk. The last column is time per family on one thread for the two R packages we "
+                  "timed, LTFHPlus and LTFGRS; we did not time the other two. Our row is still empty.\n\nElapsed time 3:10.",
+        )
+    top, _ = d.body_box(sub=True, band=filled)
+    d.gap_matrix(s, d.mx, top + 0.05, d.cw, COLUMNS, PUBLISHED + [("LTpred", ours, OURS)], highlight=4,
+                 row_h=0.6, head_h=0.62, label_w=2.0, size=17)
+
+
+def add_question(d):
     s = d.content(
-        "Which records go into each method?", beat="method",
-        sub="Table 1. Four ways to describe the observations under the liability model.",
-        link="So the choice between methods starts with which records we have and how we interpret them.",
-        band="LT-FH++ and ADuLT use the same age-specific rule for the proband.",
-        source="Hujoel et al. (2020) · Pedersen et al. (2022, 2023) · Dybdahl Krebs et al. (2024).",
-        key_points=["Read down the middle column for whose history is used.",
-                    "Base PA-FGRS treats censored controls as a mixture."],
-        notes="LT-FH uses binary status and a population prevalence. LT-FH++ adds age, sex and birth cohort to the family records. ADuLT uses the same personalised construction for the proband alone. "
-              "In base PA-FGRS the case exceeds the lifetime threshold. An unaffected relative may still develop disease, and age-specific incidence sets the censoring mixture weight. "
-              "Use the published encoding when comparing methods. PA-FGRS and the Pearson–Aitken solver are different choices. "
-              "Hujoel et al. (2020) https://doi.org/10.1038/s41588-020-0613-6. Pedersen et al. (2022, 2023) https://doi.org/10.1016/j.ajhg.2022.01.009 "
-              "and https://doi.org/10.1038/s41467-023-41210-z. Dybdahl Krebs et al. (2024) https://pubmed.ncbi.nlm.nih.gov/39471805/ 4.55",
+        "Can one estimator serve every encoding?",
+        sub="We expected the methods to differ in the bounds and in nothing else",
+        beat="question", evidence="theory",
+        link="So why are there four programs? Because each paper shipped its own, while the quantity they estimate "
+             "is the same.",
+        band="The estimand: mean genetic liability given the records and the model.",
+        source="report/ltpred_methods.pdf, Section 1 · docs/algorithm.md",
+        key_points=["Read every symbol once.",
+                    "The estimand is a liability; a risk in percent is a different quantity."],
+        notes="Total liability is the sum of an additive genetic part and everything else, with variance one. A "
+              "diagnosis tells us about the total. The relatives’ records tell us about the genetic part, because "
+              "that is the part relatives share. What we want is the average genetic liability of person i among all "
+              "the ways the family’s liabilities could be arranged that agree with the records. If the four methods "
+              "differ only in what a record allows, one estimator should serve all of them, and it should agree with "
+              "an exact calculation where one exists.\n\nElapsed time 4:10.",
     )
-    d.table(s, d.mx, 2.10, d.cw, [
-        ["Method", "Whose records?", "How does a record enter?"],
-        ["LT-FH", "Proband and relatives", "Binary status at one population threshold"],
-        ["ADuLT", "Proband only", "Onset or follow-up at an age-specific threshold"],
-        ["LT-FH++", "Proband and relatives", "Personal thresholds throughout the family"],
-        ["Base PA-FGRS", "Family records", "Lifetime case threshold, mixture for censored controls"],
-    ], col_w=[2.19, 3.13, d.cw - 5.32], size=18, row_h=0.69, colors={(3, 0): d.look["accent"]})
+    top, _ = d.body_box(sub=True, band=True)
+    d.equation(s, d.mx, top + 0.1, d.cw, 0.95,
+               r"\widehat{A}_i \;=\; \mathbb{E}\!\left[A_i \mid \mathcal{D}_i,\ \theta\right]", size=30)
+    d.symbols(s, d.mx + 1.3, top + 1.4, d.cw - 2.6, [
+        (r"A_i", "additive genetic liability of person i, in SD of total liability"),
+        (r"\mathcal{D}_i", "diagnoses, onset ages and follow-up in the family of i"),
+        (r"\theta", "incidence curves, relationships and heritability, all supplied"),
+    ], size=19, sym_w=1.0, gap=0.15)
+
+
+def add_overview(d):
+    s = d.content(
+        "Records become bounds, bounds become a score",
+        sub="The method at a glance; the next slides open the second and third stages",
+        beat="method",
+        link="So we built the estimator in stages, and only one of them knows which method is being run.",
+        addresses="The published encodings were introduced as separate methods; here only the Bounds stage differs between them",
+        source="LTpred v0.8.4 · report/ltpred_overview.pdf, Figure 2 · docs/quickstart.md",
+        key_points=["Name what goes into each stage and what comes out.",
+                    "The encodings of LT-FH, LT-FH++, ADuLT and PA-FGRS all live in the orange stage."],
+        notes="Register rows carry a diagnosis, an age and two parent identifiers. The second stage turns each row "
+              "into a bound on that person’s total liability, using the incidence for their age, sex and birth cohort. "
+              "The third stage says how much each relative’s liability tells us about the proband, from the pedigree "
+              "and a supplied heritability. The last stage averages. For a register this is one call, "
+              "estimate_liabilities, which also extracts the pedigrees.\n\nElapsed time 5:00.",
+    )
+    top, bottom = d.body_box(sub=True)
+    d.overview(s, d.mx, top + 0.15, d.cw, bottom - top - 0.35, [
+        ("Records", "Diagnoses, ages and parent links from the register", "slate", "database"),
+        ("Bounds", "Incidence by age, sex and cohort bounds each liability", "orange", "ruler"),
+        ("Family model", "Relationships and h² weigh each relative’s record", "violet", "users"),
+        ("Score", "Mean genetic liability: one number per person", "blue", "sigma"),
+    ])
 
 
 def add_engines(d):
     s = d.content(
-        "Three ways to average over a family’s records", beat="method", evidence="theory",
-        sub="Relatives contribute according to their genetic covariance with the proband.",
-        link="Because most records give only a bound, the remaining task is to average over possible liabilities.",
-        source="LTpred model reference, docs/algorithm.md, equation 7 and inference engines 1–2. See docs/estimation.md for quadrature.",
-        key_points=["A parent and child have additive relationship one half.",
-                    "PA is the single-trait default. Multi-trait scoring uses Gibbs with additive genetic and residual covariance."],
-        notes="In the Gaussian model the genetic projection is linear if we know all full liabilities. To use diagnosis records, substitute the mean full liabilities compatible with the observations. "
-              "For non-inbred relatives under the additive model, the off-diagonal covariance is the additive relationship times heritability. With h² of 0.5, the parent–offspring covariance is 0.25. "
-              "In ordinary PA we condition exact onset pins jointly. Multiple interval observations are then folded in sequentially with a two-moment approximation, so processing order can matter. "
-              "Gibbs samples from the constrained joint distribution and returns a Monte Carlo error. Zero Monte Carlo error for PA leaves approximation and posterior uncertainty. "
-              "Quadrature integrates over parental factors in the supported single-trait, additive, non-inbred nuclear family. The displayed projection assumes nonsingular V and fixed model parameters. 6.05",
+        "Three solvers average over what the bounds allow",
+        sub="The projection is linear; the mean of the bounded liabilities is the hard part",
+        beat="method", evidence="theory",
+        link="So whichever encoding we choose, what remains is one average over the liabilities it allows.",
+        source="report/ltpred_methods.pdf, Sections 1 and 4 · docs/algorithm.md",
+        key_points=["A parent and child have relationship one half, so covariance h²/2.",
+                    "Pearson–Aitken is the default; Gibbs handles several traits; quadrature is the reference."],
+        notes="If we knew every liability in the family, the genetic liability of the proband would be a linear "
+              "regression on them. We only know bounds, so we replace the liabilities by their mean inside the "
+              "bounds. Pearson–Aitken folds in one bound at a time and keeps two moments; it is deterministic and "
+              "exact for pinned onsets plus one interval. Gibbs samples inside the bounds and is exact up to Monte "
+              "Carlo error. For an additive nuclear family the integral is two-dimensional, over the two parents, and "
+              "quadrature does it to numerical precision. That last one is what lets us check the other two.\n\nElapsed time 10:00.",
     )
-    d.equation(s, d.mx, 1.98, d.cw, 0.76,
-               r"\mu_i = c_i V^{-1}\,\mathbb{E}[\ell_F\mid D_F] \qquad (3)", size=29)
-    d.symbols(s, d.mx + 0.7, 3.15, d.cw - 1.40, [
-        (r"c_i,\ V", "genetic covariance with each family member, and their full-liability covariance matrix"),
-        (r"\ell_F,\ D_F", "family liabilities and the observations that constrain them"),
-    ], size=17.5, sym_w=1.18, gap=0.09)
-    width = 3.73
-    cards = [("Pearson–Aitken", "Update means and variances\none bound at a time.", "teal"),
-             ("Gibbs sampling", "Draw liabilities inside the\nbounds and average them.", "gray"),
-             ("Quadrature", "Integrate over the parents\nin additive nuclear families.", "gray")]
-    for i, (title, body, tone) in enumerate(cards):
-        d.box(s, d.mx + i * (d.cw - width) / 2, 4.56, width, 1.54,
-              f"**{title}**\n{body}", tone=tone, size=21, small_rest=True)
-
-
-def add_api(d):
-    s = d.content(
-        "One Python call returns a score per proband", beat="method",
-        sub="Figure 4. A single-trait analysis in Python.",
-        link="So the Python call can stay short once the family observations and heritability have been specified.",
-        band="Join scores to genotypes by personal ID before the downstream GWAS.",
-        source="LTpred v0.8.3 · docs/quickstart.md · report/talk/worked_example.py",
-        key_points=["One record per observed person, with a personal ID and family role.",
-                    "For a pedigree or population register, supply parent links and the target people."],
-        notes="Use thresholds_from_cip with an empirical population cumulative-incidence curve. Assemble each family with families_from_columns. "
-              "Here h² is the illustrative value used for Anna and Liv. The scalar h2 selects PA by default. "
-              "Each entry of result.genetic is the posterior mean for the corresponding entry of result.pids. result.var['genetic'] is posterior variance. "
-              "Gibbs also reports numerical Monte Carlo error in result.se. For the association test, include the appropriate ancestry, design and demographic covariates, and handle related target individuals. "
-              "Install from a checkout with pip install -e '.[fast]' for optional Numba acceleration. The companion script runs this example end to end. 6.55",
-    )
-    left, middle = d.mx, d.mx + 6.44
-    d.box(s, left, 2.35, 5.49, 1.12, "**Person records**\nFamily ID, personal ID, role, status, age", tone="gray", size=21, small_rest=True)
-    d.box(s, left, 3.79, 5.49, 1.12, "**Model inputs**\nPopulation incidence and heritability", tone="gray", size=21, small_rest=True)
-    d.arrow(s, left + 5.54, 2.92, middle - 0.10, 3.38, color=d.look["gray"])
-    d.arrow(s, left + 5.54, 4.35, middle - 0.10, 3.80, color=d.look["gray"])
-    d.box(s, middle, 2.67, d.cw - 6.44, 1.91,
-          "**Score the prepared families**\n`result = estimate_liability(`\n`    families, h2=0.5)`\n`result.pids, result.genetic`",
-          tone="teal", size=19, align="l")
+    top, bottom = d.body_box(sub=True)
+    d.equation(s, d.mx, top + 0.03, d.cw, 0.82,
+               r"\widehat{A}_i \;=\; \operatorname{Cov}(A_i, L_F)\,\operatorname{Var}(L_F)^{-1}\,"
+               r"\mathbb{E}\!\left[L_F \mid \mathcal{D}_i,\ \theta\right]", size=27)
+    d.symbols(s, d.mx + 0.7, top + 1.15, d.cw - 1.4, [
+        (r"L_F", "total liabilities of the family members used for the score"),
+        (r"\mathbb{E}[L_F \mid \mathcal{D}_i, \theta]", "their mean inside the bounds, which the solver computes"),
+    ], size=17.5, sym_w=2.3, gap=0.09)
+    width, y = 3.73, bottom - 1.85
+    cards = [("Pearson–Aitken", "One bound at a time.\nThe default.", "jade", "calculator"),
+             ("Gibbs sampling", "Draws inside the bounds.\nSeveral traits.", "violet", "dice-5"),
+             ("Quadrature", "Integrates over the parents.\nThe exact reference.", "slate", "target")]
+    for i, (title, body, tone, icon) in enumerate(cards):
+        d.box(s, d.mx + i * (d.cw - width) / 2, y, width, 1.6, f"**{title}**\n{body}", tone=tone, size=20,
+              small_rest=True, icon=icon)
 
 
 def add_limits(d):
-    with (HERE.parents[1] / "benchmarks/bench_calibration.csv").open(newline="") as handle:
-        data = [row for row in csv.DictReader(handle) if row['panel'] == 'misspec']
-    x = [float(row['assumed_h2']) for row in data]
-    y = [float(row['slope_pa']) for row in data]
-    se = [float(row['se_slope_pa']) for row in data]
-    corrs = [float(row['corr_pa']) for row in data]
+    n = numbers()
     s = d.content(
-        "The score’s scale depends on heritability", beat="limits", evidence="simulation",
-        sub="Figure 7. Five simulated cohorts of 3,000 families. True h² = 0.50.",
-        link="But stronger association tells us little about the absolute scale of the liability estimate.",
-        band=f"Correlation with true genetic liability stays between {min(corrs):.3f} and {max(corrs):.3f}.",
-        source="LTpred · bench_calibration.csv · benchmark 12, Table 12.2. Points show means across cohorts ± 1 SE.",
-        key_points=["A slope of one means the scale is correct.",
-                    "A similar correlation can coexist with very different calibration."],
-        notes="These families have parents and siblings and a population prevalence of 5%. The regression is of the true additive genetic liability on the estimated score. "
-              "A slope above one means the spread of the scores is too small. Supplying h² of 0.2 yields slope 2.24, while 0.8 yields 0.68. "
-              "Specified incidence, censoring, family relationships and shared environmental covariance matter as well. If the disease architecture changes with age or familial reporting is selective, "
-              "using a more precise solver does not repair the observation model. One can at least estimate the wrong answer quite precisely. 11.35",
+        "The score is only as good as what we supply",
+        sub="Report Figure 7a: a wrong h² moves the scale of the score and leaves the ranking",
+        beat="limits", evidence="simulation",
+        link="But all of this rests on what we fed the model, and you should hear where that goes wrong from us.",
+        source="Report Figures 6b, 7a and 7b · benchmarks/bench_calibration.csv, bench_confounding.csv, "
+               "bench_pafgrs_mixture.csv",
+        key_points=["A slope of one means the score is on the right scale.",
+                    "Each limit on the right has a figure in the backup slides."],
+        notes="These are the same simulated families, rescored with seven values of h²; the true value is 0.5. "
+              "First, the heritability is an input. Supplying 0.2 when the truth is 0.5 gives scores that are too "
+              f"narrow, with a calibration slope of {n['Ncalslopehi']}, and supplying 0.8 gives {n['Ncalslopelo']}. The ranking "
+              f"hardly changes (correlation {n['Ncalcorrlo']} to {n['Ncalcorrhi']}), so for a GWAS this matters less than for prediction. Second, one incidence curve for "
+              f"all birth cohorts turns a cohort trend into association signal: a null inflation of {n['Nlgcsingle']} in our "
+              "simulation. Third, pinning onsets is too confident when onset timing is noisy. Finally, everything we "
+              "have shown from LTpred itself is simulated; the real-data results are from the R packages. A faster "
+              "solver repairs none of this. One can at least estimate the wrong answer quite precisely.\n\nElapsed time 19:10.",
     )
-    top, bottom = d.body_box(sub=True, band=True)
-    h = bottom - top - 0.10
-    fig, ax = d.new_figure(d.cw, h, layout=None)
-    fig.subplots_adjust(left=0.13, right=0.96, top=0.94, bottom=0.23)
-    ax.axhline(1, color="#536675", linewidth=1.4, linestyle="--")
-    ax.errorbar(x, y, yerr=se, fmt='o-', color='#0072B2', capsize=4, zorder=3)
-    for index, dx, dy in [(0, 10, -2), (3, 9, 13), (-1, -7, -15)]:
-        ax.annotate(f"{y[index]:.2f}", (x[index], y[index]), xytext=(dx, dy), textcoords='offset points', weight='bold', fontsize=15)
-    ax.text(0.82, 1.065, "Correct scale", ha='right', color='#536675', fontsize=13)
-    ax.set(xlim=(0.16, 0.84), ylim=(0.36, 2.48), xticks=x, yticks=[0.5, 1.0, 1.5, 2.0],
-           xlabel="Heritability supplied to LTpred", ylabel="Calibration slope")
-    path = d.save_figure(fig, 'heritability_calibration.png')
-    d.figure(s, path, d.mx, top, d.cw, h, alt="At true heritability 0.5 the calibration slope is 1.01. It falls from 2.24 to 0.68 as supplied heritability rises from 0.2 to 0.8.")
-
-
-def add_takehome(d):
-    s = d.content(
-        "Whose diagnosis belongs in the score?", beat="takehome",
-        sub="The intended use determines what we condition on.",
-        link="So before scoring Anna or Liv, choose the analysis and the date at which the records are available.",
-        band="For prediction, freeze each relative’s record on the proband’s prediction date.",
-        source="LTpred v0.8.3 · docs/quickstart.md · docs/tutorial.md · github.com/bvilhjal/ltpred",
-        key_points=["A GWAS phenotype can use the proband’s own observed diagnosis.",
-                    "A family-history predictor withholds it. A prospective risk probability needs a separate model and validation."],
-        notes="Return to Anna and Liv. For GWAS we used their own diagnoses and their mothers’ ages at onset. For family-history prediction, keep each proband ID but leave her own record uninformative. "
-              "Censor every relative at their own attained age on that calendar date. A mother’s future diagnosis cannot enter an earlier prediction. "
-              "For related GWAS targets, shared family records can affect null calibration, so assess the chosen association test in the actual design. The package and method citations are in CITATION.cff. "
-              "Credit the LT-FH, LT-FH++, ADuLT and PA-FGRS groups for their respective methods and SMARTbiomed for supporting the LTpred software. 12.25",
-    )
-    d.box(s, d.mx + 0.20, 2.69, 3.17, 1.34,
-          "**Anna and Liv**\nSame own onset at 50", tone="gray", size=20, small_rest=True)
-    for center, title, detail, tone in [(2.69, "GWAS phenotype", "Include own diagnosis and relatives’ records.", "teal"),
-                                        (4.38, "Family-history prediction", "Withhold own status. Use relatives observed by then.", "gray")]:
-        x = d.mx + 4.88
-        d.arrow(s, d.mx + 3.48, 3.36, x - 0.12, center, color=d.look['gray'])
-        d.box(s, x, center - 0.57, d.cw - 5.00, 1.14, f"**{title}**\n{detail}", tone=tone, size=20, small_rest=True)
+    top, bottom = d.body_box(sub=True)
+    fx, _, fw, _ = place(d, s, "calibration", "a", d.mx, top, 7.0, bottom - top - 0.1,
+                         "Calibration slope and correlation with truth against the heritability supplied to the model.",
+                         align="l")
+    x = fx + fw + 0.5
+    d.bullets(s, x, top + 0.1, d.mx + d.cw - x, bottom - top - 0.2, [
+        f"Supplied h²: slope {n['Ncalslopehi']} at 0.2, {n['Ncalslopelo']} at 0.8",
+        f"One threshold for all cohorts: null λ {n['Nlgcsingle']}",
+        f"Pinned onsets, noisy timing: slope {n['Nmixdeppin']}",
+        "LTpred’s own evidence is simulated",
+    ], size=19, gap=12)
 
 
 def build(outdir):
-    d = Deck(STEM, outdir, look="talk", label="Methods seminar · LTpred v0.8.3 · December 2026",
+    d = Deck(STEM, outdir, look="talk", label="Methods seminar · LTpred v0.8.4 · December 2026",
              title="LTpred: genetic liability from family records", presenters=AUTHOR,
              affiliation="National Centre for Register-based Research, Aarhus University")
     d.cover("LTpred\nGenetic liability from family records",
-            subtitle="LTpred extends LT-FH++ and ADuLT, two methods we developed for GWAS.",
-            notes="We developed LT-FH++ and ADuLT to bring age at diagnosis into association studies, with and without family history. LTpred extends those methods and puts them in one Python package. "
-                  "Emil M. Pedersen was first author on both papers, which I coauthored with colleagues. Start with two families to see what the ages actually change. "
-                  "Methods seminar for statistical geneticists and register researchers. Talk revision 1, based on LTpred v0.8.3. 0.25")
-    d.section("Family history")
+            subtitle="LT-FH, LT-FH++, ADuLT and PA-FGRS in one package, at register scale",
+            notes="LTpred estimates a person’s genetic liability to a disease from the diagnoses and ages of their "
+                  "family, without genotypes. The models are published; four of them, two of which we developed. The "
+                  "package puts them behind one estimator and makes them fast enough for a register. Start with two "
+                  "families.\n\nMethods seminar for statistical geneticists and register researchers. Talk revision 3 "
+                  "describes LTpred v0.8.4.\n\nElapsed time 0:25.")
+    d.section("Why")
     add_opening(d)
-    add_estimand(d)
-    add_example(d)
-    d.section("The liability model")
+    add_history(d)
+    add_gap(d, filled=False)
+    add_question(d)
+    d.section("How", color="blue")
+    add_overview(d)
     add_thresholds(d)
+    add_example(d)
     add_encodings(d)
     add_engines(d)
-    add_api(d)
-    d.section("Evidence")
+    d.section("What we found")
     add_results(d)
+    d.section("So what")
     add_limits(d)
-    d.section("Using LTpred")
+    add_gap(d, filled=True)
     add_takehome(d)
+    d.closing("Thank you", lines=[
+        "LT-FH++ and ADuLT: **Emil M. Pedersen** and colleagues",
+        "PA-FGRS: M. Dybdahl Krebs and colleagues · LT-FH: M. L. A. Hujoel and colleagues",
+        f"{AUTHOR} · NCRR, Aarhus University · SMARTbiomed",
+        "github.com/bvilhjal/ltpred",
+    ], notes="Name the people whose methods these are. Take questions with the limits slide on the screen.")
     add_backup(d)
     return d
 
@@ -210,9 +259,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf", action="store_true", help="export PDF with LibreOffice")
     parser.add_argument("--previews", action="store_true", help="also export PDF and render each slide")
+    parser.add_argument("--draft", action="store_true", help="save despite open checks, for a look only")
     args = parser.parse_args()
     deck = build(HERE)
-    files = deck.save(pdf=args.pdf or args.previews)
+    files = deck.save(pdf=args.pdf or args.previews, strict=not args.draft)
     print(f"{files['slides']} slides · {files['pptx']} · changed={files['pptx_changed']}")
     if args.previews:
         print(f"{len(deck.render_pages(files['pdf']))} page previews")

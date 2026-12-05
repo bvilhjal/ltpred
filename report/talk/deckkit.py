@@ -99,15 +99,29 @@ _chart_xlsx.Workbook = _FixedDateWorkbook
 
 # --------------------------------------------------------------------------- looks
 MARKS = ["0072B2", "BE4A00", "007A66", "7044AA", "536675"]
-_FIGURE_TONES = {name: (color, color) for name, color in zip(("blue", "orange", "jade", "violet"), MARKS)}
+MARK_NAMES = ("blue", "orange", "jade", "violet", "slate")
+
+
+def _tint(color, t=0.14):
+    """``color`` mixed into white at strength ``t``: the pale fill of a panel in that colour."""
+    rgb = [int(color[i:i + 2], 16) for i in (0, 2, 4)]
+    return "".join(f"{round(255 + (v - 255) * t):02X}" for v in rgb)
+
+
+# Each figure colour as a saturated tone (white text: the thing being discussed) and
+# as a ``-tint`` (ink text: its context, a panel, a stage not yet reached).
+_FIGURE_TONES = {name: (color, color) for name, color in zip(MARK_NAMES, MARKS)}
+_FIGURE_TONES.update({f"{name}-tint": (_tint(color), color) for name, color in zip(MARK_NAMES, MARKS)})
+_FIGURE_TONES["dim"] = ("F5F5F7", "D2D2D7")
+RADIUS = 0.12      # inches: one corner radius for every box, card, cell and band
 
 LOOKS = {
     "talk": {
         "font": "Arial",
         "mono": "Menlo",
-        "navy": "002546", "ink": "172F42", "accent": "2E7E93", "gray": "536675",
+        "navy": "002546", "ink": "1D1D1F", "accent": "2E7E93", "gray": "6E6E73",
         "red": "C00000", "orange": "A35A12", "green": "2E7D32",
-        "rule": "D5DEE4", "card": "F2F6F8", "white": "FFFFFF",
+        "rule": "E5E5EA", "card": "F5F5F7", "white": "FFFFFF", "line": "AEAEB2",
         "dark": "002546", "dark2": "0E3A5F", "on_dark": "FFFFFF", "on_dark_accent": "A9D3DE",
         "mx": 0.75, "title_y": 0.45, "title_h": 0.95, "title_sz": 34,
         "sub_y": 1.36, "sub_sz": 20, "top": 1.70, "top_sub": 1.95, "bot": 6.85,
@@ -117,10 +131,10 @@ LOOKS = {
             **_FIGURE_TONES,
             "teal": ("E3F0F3", "2E7E93"), "sand": ("FBF0DC", "A35A12"),
             "green": ("E4F1E8", "3C8D5A"), "coral": ("FBE5E0", "C0504D"),
-            "gray": ("F1F4F6", "9AA7B1"), "white": ("FFFFFF", "B8C4CC"),
+            "gray": ("F5F5F7", "D2D2D7"), "white": ("FFFFFF", "D2D2D7"),
             "navy": ("002546", "002546"),
         },
-        "bands": {"teal": ("E8F2F5", "2E7E93", "002546"), "red": ("FBECEA", "C00000", "C00000")},
+        "bands": {"teal": ("EEF5F7", "2E7E93", "002546"), "red": ("FBEDEB", "C00000", "C00000")},
         "theme": {
             "name": "Research talk", "dk1": "172F42", "lt1": "FFFFFF", "dk2": "002546", "lt2": "F2F6F8",
             **{f"accent{i}": color for i, color in enumerate(MARKS, 1)}, "accent6": "2E7E93",
@@ -132,7 +146,7 @@ LOOKS = {
         "mono": "Menlo",
         "navy": "002546", "ink": "1B2733", "accent": "183D83", "gray": "5A6772",
         "red": "A3173A", "orange": "B45309", "green": "166534",
-        "rule": "D3DEE6", "card": "F1F6FA", "white": "FFFFFF",
+        "rule": "D3DEE6", "card": "F1F6FA", "white": "FFFFFF", "line": "AEB7BF",
         "dark": "002546", "dark2": "0A3054", "on_dark": "FFFFFF", "on_dark_accent": "87D1F4",
         "mx": 0.60, "title_y": 0.55, "title_h": 0.95, "title_sz": 30,
         "sub_y": 1.42, "sub_sz": 18, "top": 1.75, "top_sub": 1.95, "bot": 6.85,
@@ -672,6 +686,7 @@ class Deck:
         self.affiliation = affiliation
         self.event = event
         self.sections = []
+        self._section_colors = {}  # section name -> hex
         self._records = []
         self._jobs = []          # (slide_no, name, x, y, w, h, anchor, align, paras)
         self._obstacles = []     # (slide_no, name, x, y, w, h)
@@ -849,10 +864,12 @@ class Deck:
         etree.SubElement(rpr, qn("a:latin")).set("typeface", self.look["font"])
         etree.SubElement(fld, qn("a:t")).text = f"{self.n:02d}"
 
-    def _notes(self, slide, notes, source=None, key_points=None, link=None):
+    def _notes(self, slide, notes, source=None, key_points=None, link=None, addresses=None):
         parts = []
         if link:
             parts.append(f"Bridge: {str(link).strip()}")
+        if addresses:
+            parts.append(f"Addresses: {str(addresses).strip()}")
         if key_points:
             parts.append("Key points to mention\n" + "\n".join(f"- {p}" for p in key_points))
         if notes:
@@ -876,6 +893,9 @@ class Deck:
             par.alignment = PP_ALIGN.LEFT
             segs = parse(line, self.look)
             self._runs(par, segs, size, color, True)
+            if size >= 28:                       # display sizes read better slightly tighter
+                for r in par.runs:
+                    self._spaced(r, -0.4)
             paras.append((segs, size, True, 0.0, 0.0, 0.96))
         self._record("title", self.mx, y, self.cw, h, "m", "l", paras)
         return ph
@@ -957,7 +977,6 @@ class Deck:
             self.text(slide, tx, yy, tw, 0.36, f"\u2014 {who}", size=max(size - 6, 14),
                       color=self.look["gray"], name="Quote source")
             yy += 0.40
-        self._accent_bar(slide, x, y, w=0.07, h=yy - y - 0.04)
         return yy
 
     def symbols(self, slide, x, y, w, rows, size=None, sym_w=1.6, gap=0.14):
@@ -1012,7 +1031,7 @@ class Deck:
     def card(self, slide, x, y, w, h, fill=None, name="Card"):
         sp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, I(x), I(y), I(w), I(h))
         sp.name = name
-        sp.adjustments[0] = 0.07
+        sp.adjustments[0] = min(0.5, RADIUS / max(0.01, min(w, h)))
         self._no_shadow(sp)
         sp.fill.solid()
         sp.fill.fore_color.rgb = RGBColor.from_string(fill or self.look["card"])
@@ -1030,12 +1049,15 @@ class Deck:
         fill, line = self.look["tones"][tone]
         sp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, I(x), I(y), I(w), I(h))
         sp.name = name or "Box"
-        sp.adjustments[0] = 0.12
+        sp.adjustments[0] = min(0.5, RADIUS / max(0.01, min(w, h)))
         self._no_shadow(sp)
         sp.fill.solid()
         sp.fill.fore_color.rgb = RGBColor.from_string(fill)
-        sp.line.color.rgb = RGBColor.from_string(line)
-        sp.line.width = Pt(line_w)
+        if fill.upper() == "FFFFFF":            # white on white needs an edge; nothing else does
+            sp.line.color.rgb = RGBColor.from_string(self.look["rule"] if line == fill else line)
+            sp.line.width = Pt(0.75)
+        else:
+            sp.line.fill.background()
         tf = self._frame(sp, anchor, margin=0.1)
         if ink is None:
             ink = max((self.look["ink"], self.look["on_dark"]), key=lambda color: contrast(color, fill))
@@ -1076,8 +1098,8 @@ class Deck:
         c.line.width = Pt(width)
         return c
 
-    def arrow(self, slide, x1, y1, x2, y2, color=None, width=2.0):
-        c = self.rule(slide, x1, y1, x2, y2, color=color or self.look["gray"], width=width)
+    def arrow(self, slide, x1, y1, x2, y2, color=None, width=1.75):
+        c = self.rule(slide, x1, y1, x2, y2, color=color or self.look["line"], width=width)
         c.name = "Arrow"
         tail = etree.SubElement(c.line._get_or_add_ln(), qn("a:tailEnd"))
         tail.set("type", "triangle")
@@ -1086,24 +1108,19 @@ class Deck:
         return c
 
     def band(self, slide, content, tone="teal", size=None, y=None, h=None):
-        """The one line to remember: a pale band with an accent bar on the left.
-        Must stay on one line; the body above it ends at ``band_top``."""
+        """The one line to remember, on a pale rounded card.  Must stay on one
+        line; the body above it ends at ``band_top``."""
         size = self.look["bullet_sz"] if size is None else size
         y = self.look["band_y"] if y is None else y
         h = self.look["band_h"] if h is None else h
         fill, bar, col = self.look["bands"][tone]
-        sp = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, I(self.mx), I(y), I(self.cw), I(h))
+        sp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, I(self.mx), I(y), I(self.cw), I(h))
         sp.name = "Take-home"
+        sp.adjustments[0] = min(0.5, RADIUS / max(0.01, min(self.cw, h)))
         self._no_shadow(sp)
         sp.fill.solid()
         sp.fill.fore_color.rgb = RGBColor.from_string(fill)
         sp.line.fill.background()
-        edge = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, I(self.mx), I(y), I(0.1), I(h))
-        edge.name = "Take-home bar"
-        self._no_shadow(edge)
-        edge.fill.solid()
-        edge.fill.fore_color.rgb = RGBColor.from_string(bar)
-        edge.line.fill.background()
         tf = self._frame(sp, "m", margin=0.05)
         tf.margin_left = I(0.4)
         par = tf.paragraphs[0]
@@ -1161,8 +1178,10 @@ class Deck:
         return pic
 
     def figure(self, slide, path, x, y, w, h, crop=(0, 0, 0, 0), align="c", valign="m", alt=None,
-               frame=False):
+               frame=False, kind="figure"):
         """Fit an image inside the box keeping its aspect; crop = fractions (l, t, r, b).
+        ``kind="overview"`` marks the report's method-overview figure (Fig. 1, the
+        graphical abstract), which the arc check accepts as the method at a glance.
         Returns the placed rectangle (x, y, w, h) so points can be set beside it."""
         path = Path(path)
         with Image.open(path) as im:
@@ -1182,13 +1201,61 @@ class Deck:
         if frame:
             self.rule(slide, fx, fy + fh, fx + fw, fy + fh)
         self._obstacle(pic.name, fx, fy, fw, fh)
-        self._mark("figure")
+        self._mark(kind)
         if house:
             ratio = fw / (pw * (1 - cl - cr) / dpi)
             if not 0.9 <= ratio <= 1.3:
                 self._scale_problems.append(
                     f"slide {self.n}: {path.name} is shown at {ratio:.0%} of the size it was drawn at, so its "
                     f"labels change point size; draw it with new_figure({fw:.2f}, {fh:.2f})")
+        return fx, fy, fw, fh
+
+    def report_figure(self, slide, path, x, y, w, h, crop=(0, 0, 0, 0), label_pt=None, align="c", valign="m",
+                      alt=None, kind="figure", min_pt=10):
+        """A figure straight from the repo's technical report, as large as the box allows.
+        A PDF is rendered from its vectors at the resolution the placed size needs, so it is
+        sharp at any scale (cached in assets/report/); a PNG is placed as it is.  ``crop``
+        (l, t, r, b fractions) picks one panel; crop the next panel on the next slide to build
+        a busy figure up.  ``label_pt`` is the size the report set its labels in (7 for a
+        6.5-in figure at 7 pt): the kit then checks they read at ``min_pt`` (10) or more
+        where placed, and says how to fix it if not; aim for 12.  Use report figures freely:
+        a figure the PI already made and trusts is usually the best picture on the slide.
+        To change it mildly (bigger text, deck colours, one highlight), run the report's
+        figure code under ``capture_figures`` and pass the figure to ``adapt_figure``.
+        Returns the placed rectangle (x, y, w, h)."""
+        path = Path(path)
+        cl, ct, cr, cb = crop
+        if path.suffix.lower() == ".pdf":
+            raw = path.read_bytes()
+            box = re.search(rb"/MediaBox\s*\[\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)", raw)
+            nat_w = (float(box.group(3)) - float(box.group(1))) / 72 if box else 6.5
+            need = w / max(0.01, nat_w * (1 - cl - cr))          # how much the placed figure is enlarged
+            dpi = int(min(600, max(200, math.ceil(FIG_DPI * need / 50) * 50)))
+            out = self.outdir / "assets" / "report" / f"{path.stem}-{hashlib.sha1(raw).hexdigest()[:10]}-{dpi}.png"
+            if not out.exists():
+                if not PDFTOCAIRO:
+                    raise RuntimeError("a PDF report figure needs pdftocairo (Poppler); place the PNG instead")
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory() as tmp:
+                    subprocess.run([PDFTOCAIRO, "-png", "-singlefile", "-r", str(dpi), str(path),
+                                    str(Path(tmp) / "fig")], check=True, capture_output=True)
+                    with Image.open(Path(tmp) / "fig.png") as im:
+                        im.save(out, dpi=(dpi, dpi))              # no timestamps: rebuilds stay identical
+            png = out
+        else:
+            png = path
+        with Image.open(png) as im:
+            pw = im.size[0]
+            dpi_in = float((im.info.get("dpi") or (FIG_DPI,))[0]) or FIG_DPI
+        fx, fy, fw, fh = self.figure(slide, png, x, y, w, h, crop=crop, align=align, valign=valign,
+                                     alt=alt or f"Report figure {path.stem}", kind=kind)
+        self._mark("report")
+        scale = fw / max(0.01, pw / dpi_in * (1 - cl - cr))
+        if label_pt and label_pt * scale < min_pt - 0.25:
+            self._scale_problems.append(
+                f"slide {self.n}: {path.name} labels read at {label_pt * scale:.0f} pt ({label_pt} pt × {scale:.0%}); "
+                f"crop to the panel this slide needs, give the figure more of the slide, or re-render it "
+                f"from the report's figure script with larger text")
         return fx, fy, fw, fh
 
     def equation(self, slide, x, y, w, h, tex, size=24, color=None, align="c", valign="m",
@@ -1209,7 +1276,6 @@ class Deck:
         fy = y + {"t": 0, "m": (h - want_h) / 2, "b": h - want_h}[valign]
         if panel:
             self.card(slide, fx - 0.45, fy - 0.28, want_w + 0.9, want_h + 0.56, name="Equation panel")
-            self._accent_bar(slide, fx - 0.45, fy - 0.28, w=0.07, h=want_h + 0.56)
         pic = slide.shapes.add_picture(str(png), I(fx), I(fy), I(want_w), I(want_h))
         pic.name = "Equation"
         pic._element.nvPicPr.cNvPr.set("descr", f"Equation: {tex}")
@@ -1275,22 +1341,22 @@ class Deck:
             for c in range(nc):
                 cell = tbl.cell(r, c)
                 head = header and r == 0
-                cell_fill = (self.look["navy"] if head else
-                             (self.look["card"] if r % 2 else self.look["white"]))
+                cell_fill = self.look["white"]
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = RGBColor.from_string(cell_fill)
                 cell.margin_left = cell.margin_right = I(0.15)
                 cell.margin_top = cell.margin_bottom = I(0.04)
                 cell.vertical_anchor = MSO_ANCHOR.MIDDLE
                 tcPr = cell._tc.get_or_add_tcPr()
-                lnB = etree.SubElement(tcPr, qn("a:lnB"), w="9525")
-                etree.SubElement(etree.SubElement(lnB, qn("a:solidFill")), qn("a:srgbClr")).set("val", self.look["rule"])
+                lnB = etree.SubElement(tcPr, qn("a:lnB"), w="19050" if head else "9525")
+                etree.SubElement(etree.SubElement(lnB, qn("a:solidFill")), qn("a:srgbClr")).set(
+                    "val", self.look["ink"] if head else self.look["rule"])
                 cell.text_frame.word_wrap = True
                 par = cell.text_frame.paragraphs[0]
                 par.alignment = ALIGN[(align or {}).get(c, "l")]
                 segs = parse(str(rows[r][c]), self.look)
                 strong = head or (r, c) in (colors or {})
-                ink = self.look["on_dark"] if head else (colors or {}).get((r, c), self.look["ink"])
+                ink = self.look["ink"] if head else (colors or {}).get((r, c), self.look["ink"])
                 with self._on(cell_fill):
                     self._runs(par, segs, size, ink, strong)
                 self._record(f"Table cell [{r},{c}]", x + sum(col_w[:c]) + 0.15, y + r * row_h + 0.04,
@@ -1412,7 +1478,9 @@ class Deck:
             "font.size": 16, "axes.labelsize": 16, "axes.titlesize": 16, "xtick.labelsize": 14,
             "ytick.labelsize": 14, "legend.fontsize": 14, "legend.frameon": False,
             "text.color": "#" + lk["ink"], "axes.labelcolor": "#" + lk["ink"],
-            "axes.edgecolor": "#" + lk["gray"], "xtick.color": "#" + lk["gray"], "ytick.color": "#" + lk["gray"],
+            "axes.edgecolor": "#" + lk["line"], "xtick.color": "#" + lk["gray"], "ytick.color": "#" + lk["gray"],
+            "axes.linewidth": 1.0, "xtick.major.size": 4, "ytick.major.size": 0,
+            "xtick.minor.size": 0, "ytick.minor.size": 0, "xtick.major.width": 1.0,
             "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "axes.grid.axis": "y",
             "axes.axisbelow": True, "grid.color": "#" + lk["rule"], "grid.linewidth": 0.8,
             "axes.prop_cycle": cycler(color=["#" + c for c in MARKS]),
@@ -1429,6 +1497,122 @@ class Deck:
         fig.savefig(out, dpi=FIG_DPI, transparent=True, metadata={"Software": None, "DeckFigure": "1"})
         plt.close(fig)
         return out
+
+    @contextlib.contextmanager
+    def capture_figures(self):
+        """Run a report's own figure code without letting it write: every
+        ``Figure.savefig`` inside the block keeps the figure instead of saving it,
+        so the report's files are untouched and the slide can adapt the figure
+        (``adapt_figure``) rather than redraw it.  Yields the list of figures.
+
+            sys.path.insert(0, str(REPO / "report")); import figures as rf
+            with d.capture_figures() as figs:
+                rf.timing()
+            path = d.adapt_figure(figs[0], "timing.png", d.cw, 4.6)
+        """
+        import matplotlib
+        matplotlib.use("Agg")
+        from matplotlib.figure import Figure
+        caught, orig = [], Figure.savefig
+
+        def keep(fig, *args, **kwargs):
+            if fig not in caught:
+                caught.append(fig)
+
+        Figure.savefig = keep
+        try:
+            yield caught
+        finally:
+            Figure.savefig = orig
+
+    def adapt_figure(self, fig, name, w, h, min_pt=14, font_scale=None, colors=None, edit=None, restyle=True):
+        """Mildly modify a report figure for the slide, keeping its data and design:
+        resize it to the placed box (w × h in), scale every text so the smallest reads
+        ``min_pt`` (or by ``font_scale``), thicken the data lines and markers to match,
+        and with ``restyle`` set the deck's face and pale grid.  ``colors`` maps report
+        colours to deck colours (``{"#2a6fdb": MARKS[0]}``); ``edit(fig)`` does anything
+        else (drop a legend for direct labels, grey out a panel, add one highlight).
+        Saved as a house figure, so the scale check holds.  Never change the data, the
+        axis ranges that show it, or the uncertainty."""
+        import matplotlib.colors as mcolors
+        from matplotlib.collections import Collection
+        from matplotlib.patches import Patch
+        from matplotlib.text import Text
+        lk = self.look
+        fig.set_size_inches(w, h)
+        fig.canvas.draw()                                  # tick labels exist only after a draw
+        ticks = {id(t) for ax in fig.axes for axis in (ax.xaxis, ax.yaxis)
+                 for t in axis.get_ticklabels(which="both")}
+        texts = [t for t in fig.findobj(Text) if t.get_visible() and t.get_text().strip() and id(t) not in ticks]
+        sizes = [t.get_fontsize() for t in texts]
+        tick_sz = {}
+        for ax in fig.axes:
+            for nm, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
+                labs = [t for t in axis.get_ticklabels() if t.get_text()]
+                if labs:
+                    tick_sz[(id(ax), nm)] = labs[0].get_fontsize()
+                    sizes.append(labs[0].get_fontsize())
+        k = font_scale or max(1.0, (min_pt - 2) / min(sizes, default=min_pt))   # tick labels may be 2 pt smaller
+        face = [lk["font"], "Arial", "DejaVu Sans"]
+        for t in texts:
+            t.set_fontsize(t.get_fontsize() * k)
+            if restyle:
+                t.set_fontfamily(face)
+        for ax in fig.axes:
+            for nm, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
+                if (id(ax), nm) in tick_sz:
+                    axis.set_tick_params(which="both", labelsize=tick_sz[(id(ax), nm)] * k)
+                    if restyle:
+                        for t in axis.get_ticklabels(which="both"):
+                            t.set_fontfamily(face)
+        g = k ** 0.5
+        data_lines = [ln for ax in fig.axes for ln in ax.get_lines()]
+        from matplotlib.legend import Legend
+        legends = [ax.get_legend() for ax in fig.axes] + list(fig.legends)
+        legends += [a for ax in fig.axes for a in ax.artists if isinstance(a, Legend)]   # add_artist legends
+        for leg in legends:
+            if leg is not None:
+                data_lines += list(leg.get_lines())
+        for ln in data_lines:
+            ln.set_linewidth(ln.get_linewidth() * g)
+            ln.set_markersize(ln.get_markersize() * g)
+        for c in fig.findobj(Collection):
+            if hasattr(c, "get_sizes") and len(c.get_sizes()):
+                c.set_sizes(c.get_sizes() * k)
+        if restyle:
+            for ax in fig.axes:
+                for gl in ax.xaxis.get_gridlines() + ax.yaxis.get_gridlines():
+                    gl.set_color("#" + lk["rule"])
+                    gl.set_linewidth(0.8)
+                for sp in ax.spines.values():
+                    sp.set_color("#" + lk["line"])
+        if colors:
+            remap = {mcolors.to_hex(a).lower(): "#" + b.lstrip("#") for a, b in colors.items()}
+
+            def swap(rgba):
+                return remap.get(mcolors.to_hex(rgba).lower(), rgba)
+
+            for ln in data_lines:
+                ln.set_color(swap(ln.get_color()))
+                ln.set_markerfacecolor(swap(ln.get_markerfacecolor()))
+                ln.set_markeredgecolor(swap(ln.get_markeredgecolor()))
+            for c in fig.findobj(Collection):
+                if len(c.get_facecolors()):
+                    c.set_facecolors([swap(v) for v in c.get_facecolors()])
+                if len(c.get_edgecolors()):
+                    c.set_edgecolors([swap(v) for v in c.get_edgecolors()])
+            for pa in fig.findobj(Patch):
+                pa.set_facecolor(swap(pa.get_facecolor()))
+                pa.set_edgecolor(swap(pa.get_edgecolor()))
+            for t in texts:
+                t.set_color(swap(t.get_color()))
+        if edit:
+            edit(fig)
+        try:
+            fig.set_layout_engine("constrained")
+        except RuntimeError:
+            pass                                  # a hand-placed grid keeps its own layout
+        return self.save_figure(fig, name)
 
     def forest(self, slide, x, y, w, rows, ref=None, ref_label=None, xlim=None, ticks=None, fmt="{:.2f}",
                label_w=3.0, value_w=2.8, row_h=0.62, size=18, axis_label=None):
@@ -1468,7 +1652,7 @@ class Deck:
                       f"{fmt.format(est)} ({fmt.format(a)}, {fmt.format(b)})", size=size - 2, anchor="m",
                       align="r", name="Row value")
         ay = y + plot_h + 0.05
-        self.rule(slide, px0, ay, px1, ay, color=lk["gray"], width=1.0)
+        self.rule(slide, px0, ay, px1, ay, color=lk["line"], width=1.0)
         for t in ticks:
             self.text(slide, X(t) - 0.6, ay + 0.06, 1.2, 0.34, fmt.format(t).rstrip("0").rstrip(".")
                       if "." in fmt.format(t) else fmt.format(t), size=size - 4, color=lk["gray"],
@@ -1509,8 +1693,9 @@ class Deck:
                 self.text(slide, bx0 + 0.1, cy - row_h / 2, bx1 - bx0, row_h, f"*{note}*", size=size - 2,
                           color=lk["gray"], anchor="m", name="Bar note")
                 continue
-            self._shape(slide, MSO_SHAPE.RECTANGLE, bx0, cy - row_h * 0.32, X(value) - bx0, row_h * 0.64,
-                        fill=col, name="Bar")
+            bar = self._shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, bx0, cy - row_h * 0.32, X(value) - bx0,
+                              row_h * 0.64, fill=col, name="Bar")
+            bar.adjustments[0] = min(0.5, 0.06 / max(0.01, min(X(value) - bx0, row_h * 0.64)))
             vtxt = f"{fmt.format(value)} {unit}".strip()
             vx = X(value) + 0.1
             vw = _text_width(vtxt, size - 2, lk["font"], True) + 0.1
@@ -1522,7 +1707,7 @@ class Deck:
         self._dash(self.rule(slide, X(limit), top - 0.12, X(limit), bottom, color=lk["red"], width=2.0))
         self.text(slide, X(limit) - 2.0, y, 4.0, 0.38, limit_label or f"{fmt.format(limit)} {unit}".strip(),
                   size=size - 3, color=lk["red"], bold=True, align="c", name="Limit label")
-        self.rule(slide, bx0, top, bx0, bottom, color=lk["gray"], width=1.0)
+        self.rule(slide, bx0, top, bx0, bottom, color=lk["line"], width=1.0)
         return bottom + 0.1
 
     def dot_array(self, slide, x, y, w, groups, cols=10, size=18, max_d=0.42, legend=True, icon=None):
@@ -1595,7 +1780,7 @@ class Deck:
                                   color=self._ink_on(f), align="c", anchor="m", name="Cell value", owner=owner)
         for i, j in highlight:
             self._shape(slide, MSO_SHAPE.RECTANGLE, x + lw + j * cell - 0.02, top + i * cell - 0.02,
-                        cell + 0.01, cell + 0.01, line=lk["navy"], line_w=3.0, name="Highlight")
+                        cell + 0.01, cell + 0.01, line=lk["navy"], line_w=2.25, name="Highlight")
         if labels:
             for j, lab in enumerate(labels):
                 self.text(slide, x + lw + j * cell, y, cell, 0.34, lab, size=size, align="c", bold=True,
@@ -1626,8 +1811,8 @@ class Deck:
         hl = {highlight} if isinstance(highlight, int) else set(highlight)
         n = len(events)
         colw = w / n
-        need = max(_wrap([(parse(what, lk), size, False, 0.0, 0.0, 1.0)], colw - 0.2, lk)[0]
-                   for _, what in events)
+        need = max(_wrap([(parse(what, lk), size, i in hl, 0.0, 0.0, 1.0)], colw - 0.2, lk)[0]
+                   for i, (_, what) in enumerate(events))
         if h is not None:
             y += max(0.0, (h - (0.85 + need)) / 2)
         ly = y + 0.6
@@ -1641,12 +1826,155 @@ class Deck:
             self._shape(slide, MSO_SHAPE.OVAL, cx - d / 2, ly - d / 2, d, d, fill=col, name="Event")
             self.text(slide, cx - colw / 2 + 0.05, y, colw - 0.1, 0.45, str(when), size=size + 4, bold=True,
                       color=lk["navy"] if on else lk["gray"], align="c", name="Event date")
-            paras = [(parse(what, lk), size, False, 0.0, 0.0, 1.0)]
+            paras = [(parse(what, lk), size, on, 0.0, 0.0, 1.0)]     # measured as drawn: bold when highlighted
             h, _ = _wrap(paras, colw - 0.2, lk)
             self.text(slide, cx - colw / 2 + 0.1, ly + 0.25, colw - 0.2, h + 0.05, what, size=size, align="c",
                       bold=on, name="Event text")
             need = max(need, h)
         return ly + 0.3 + need
+
+    def _tone_pair(self, tone):
+        """(saturated, pale) for a tone name or a hex colour."""
+        tones = self.look["tones"]
+        if tone in tones:
+            solid = tones[tone][1]
+            pale = tones.get(f"{tone}-tint", (tones[tone][0] if tones[tone][0] != solid else _tint(solid),))[0]
+            return solid, pale
+        solid = str(tone).lstrip("#").upper()
+        return solid, _tint(solid)
+
+    def panel(self, slide, x, y, w, h, title=None, tone="blue", icon=None, size=None, head_h=0.62):
+        """A region tinted in one colour with a header in the saturated colour: it
+        groups what belongs to one stage, method or arm so the eye reads it as one
+        thing.  ``tone`` is a figure colour (blue, orange, jade, violet, slate), a
+        tone name or a hex.  Returns the y where the panel's own content starts."""
+        self._mark("diagram")
+        solid, pale = self._tone_pair(tone)
+        sp = self._shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, h, fill=pale, name="Panel")
+        sp.adjustments[0] = min(0.5, RADIUS / max(0.01, min(w, h)))
+        if not title:
+            return y + 0.15
+        size = self.look["body_sz"] if size is None else size
+        head = self._shape(slide, MSO_SHAPE.ROUND_2_SAME_RECTANGLE, x, y, w, head_h, fill=solid, name="Panel header")
+        head.adjustments[0] = min(0.5, RADIUS / max(0.01, min(w, head_h)))
+        ink = self._ink_on(solid)
+        lm = 0.15
+        if icon:
+            isz = min(0.42, head_h - 0.16)
+            self.icon(slide, icon, x + 0.15, y + (head_h - isz) / 2, isz, color=ink)
+            lm = 0.15 + isz + 0.12
+        with self._on(solid):
+            self.text(slide, x + lm, y, w - lm - 0.1, head_h, f"**{title}**", size=size, color=ink, anchor="m",
+                      name="Panel title")
+        return y + head_h + 0.12
+
+    def overview(self, slide, x, y, w, h, stages, highlight=None, size=None, head_h=0.9, gap=0.6, fill=False):
+        """The whole method at a glance: its stages left to right, each a panel in
+        its own colour with a header (the stage's name and an icon) and one to
+        three short lines saying what goes in or comes out, joined by arrows.
+        stages: [(title, body, tone[, icon]), ...].  Show it before the worked
+        example; repeat it later with ``highlight=i`` (or a set) and the other
+        stages turn grey, so the room knows which part of the method is on the
+        screen.  Panels are as tall as their text and centred in ``h``;
+        ``fill=True`` uses all of ``h`` and leaves room under the text.  Returns
+        [(x, y, w, h), ...], the free body of each stage under its text, for a
+        mini figure or icon."""
+        self._mark("overview")
+        lk = self.look
+        size = lk["body_sz"] if size is None else size
+        on = None if highlight is None else ({highlight} if isinstance(highlight, int) else set(highlight))
+        n = len(stages)
+        pw = (w - gap * (n - 1)) / n
+        need = max((_wrap([(parse(ln, lk), size - 2, False, 0.0, 0.0, 1.0) for ln in str(st[1]).split("\n")],
+                          pw - 0.3, lk)[0] if st[1] else 0.0) for st in stages)
+        if not fill:
+            ph = min(h, head_h + 0.12 + need + 0.45)
+            y, h = y + (h - ph) / 2, ph
+        out = []
+        for i, st in enumerate(stages):
+            title, body, tone = st[0], st[1], st[2]
+            icon = st[3] if len(st) > 3 else None
+            dim = on is not None and i not in on
+            px = x + i * (pw + gap)
+            top = self.panel(slide, px, y, pw, h, title=title, tone="dim" if dim else tone, icon=icon,
+                             size=size, head_h=head_h)
+            pale = self._tone_pair("dim" if dim else tone)[1]
+            if body:
+                with self._on(pale):
+                    self.text(slide, px + 0.15, top, pw - 0.3, y + h - top - 0.12, body, size=size - 2,
+                              color=lk["gray"] if dim else lk["ink"], name="Stage text")
+            out.append((px + 0.15, top + need + 0.1, pw - 0.3, max(0.0, y + h - top - need - 0.25)))
+            if i < n - 1:
+                dim_next = on is not None and (i + 1) not in on
+                col = lk["rule"] if dim_next else self._tone_pair(stages[i + 1][2])[0]
+                isz = min(0.42, gap - 0.12)
+                self.icon(slide, "arrow-right", px + pw + (gap - isz) / 2, y + h / 2 - isz / 2, isz, color=col,
+                          weight=1.3)
+        return out
+
+    VERDICTS = {"yes": ("green", "circle-check"), "part": ("sand", "triangle-alert"),
+                "no": ("coral", "circle-x")}
+
+    def gap_matrix(self, slide, x, y, w, columns, rows, highlight=None, size=None, row_h=0.78, label_w=2.6,
+                   head_h=0.75):
+        """Why a new method is needed: the methods (rows) against what they handle
+        (columns: a problem, an assumption, a data type), each cell coloured by
+        verdict, green handles it, sand partly, coral fails, with the reason in
+        the cell.  rows: [(method, cells[, colour]), ...]; a cell is "yes",
+        "part", "no", None (not applicable) or (verdict, "short reason").
+        ``highlight`` = the index of our row, outlined.  Show it where the gap is
+        introduced and again at the take-home with our row filled in.  Every
+        verdict about someone else's method needs its citation in the source line.
+        Returns the y below the matrix."""
+        self._mark("matrix")
+        lk = self.look
+        size = (lk["body_sz"] - 2) if size is None else size
+        nc = len(columns)
+        cw_ = (w - label_w) / nc
+        owner = f"gap@{self.n}/{x:.2f},{y:.2f}"
+        for j, col in enumerate(columns):
+            self.text(slide, x + label_w + j * cw_, y, cw_ - 0.08, head_h - 0.08, f"**{col}**", size=size,
+                      align="c", anchor="b", name="Column label")
+        top = y + head_h
+        for i, row in enumerate(rows):
+            name, cells = row[0], row[1]
+            colour = row[2] if len(row) > 2 else None
+            ry = top + i * row_h
+            if colour:
+                self._shape(slide, MSO_SHAPE.OVAL, x, ry + row_h / 2 - 0.08, 0.16, 0.16, fill=colour,
+                            name="Row colour")
+            self.text(slide, x + (0.3 if colour else 0.0), ry, label_w - 0.4, row_h, f"**{name}**", size=size,
+                      anchor="m", name="Row label")
+            for j, cell in enumerate(cells):
+                verdict, why = (cell, None) if not isinstance(cell, (tuple, list)) else (cell[0], cell[1])
+                cx, cy, cwid, ch = x + label_w + j * cw_, ry + 0.05, cw_ - 0.08, row_h - 0.1
+                if verdict is None:
+                    blank = self._shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, cx, cy, cwid, ch, fill=lk["card"],
+                                        name="Cell")
+                    blank.adjustments[0] = min(0.5, RADIUS / max(0.01, min(cwid, ch)))
+                    with self._on(lk["card"]):
+                        self.text(slide, cx, cy, cwid, ch, why or "–", size=size - 4, color=lk["gray"], align="c",
+                                  anchor="m", name="Cell text", owner=owner)
+                    continue
+                if verdict not in self.VERDICTS:
+                    raise ValueError(f"gap_matrix verdict {verdict!r}; use yes, part, no or None")
+                tone, icon = self.VERDICTS[verdict]
+                fill, line = lk["tones"][tone]
+                sp = self._shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, cx, cy, cwid, ch, fill=fill, name="Cell")
+                sp.adjustments[0] = min(0.5, RADIUS / max(0.01, min(cwid, ch)))
+                isz = min(0.4, ch - 0.2)
+                if why:
+                    self.icon(slide, icon, cx + 0.12, cy + (ch - isz) / 2, isz, color=line)
+                    with self._on(fill):
+                        self.text(slide, cx + 0.22 + isz, cy, cwid - 0.3 - isz, ch, why, size=size - 4,
+                                  anchor="m", name="Cell text", owner=owner)
+                else:
+                    self.icon(slide, icon, cx + (cwid - isz) / 2, cy + (ch - isz) / 2, isz, color=line)
+        if highlight is not None:
+            hl = self._shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x - 0.08, top + highlight * row_h - 0.01, w + 0.1,
+                             row_h + 0.02, line=lk["navy"], line_w=2.0, name="Highlight")
+            hl.adjustments[0] = min(0.5, RADIUS / max(0.01, min(w, row_h)))
+        return top + len(rows) * row_h + 0.1
 
     # --------------------------------------------------------------- slide types
     def cover(self, title, subtitle=None, presenters=None, affiliation=None, event=None,
@@ -1657,11 +1985,10 @@ class Deck:
         accent = self.look["on_dark_accent"] if dark else self.look["accent"]
         body = self.look["on_dark"] if dark else self.look["ink"]
         muted = self.look["on_dark_accent"] if dark else self.look["gray"]
-        self._kicker(s, event or self.event or self.label, y=0.62, dark=dark, color=accent)
-        self._accent_bar(s, self.mx, 1.06, w=1.6, h=0.055, color=accent)
-        self._title(s, title, size=40, color=ink, y=1.30, h=1.6)
+        self._kicker(s, event or self.event or self.label, y=0.85, dark=dark, color=accent)
+        self._title(s, title, size=44, color=ink, y=1.25, h=1.65)
         if subtitle:
-            self.text(s, self.mx, 3.05, self.cw, 0.8, subtitle, size=22, color=accent, name="Subtitle")
+            self.text(s, self.mx, 3.05, self.cw, 0.8, subtitle, size=22, color=muted, name="Subtitle")
         who = presenters or self.presenters
         aff = affiliation or self.affiliation
         ev = event or self.event
@@ -1671,7 +1998,6 @@ class Deck:
             self.text(s, self.mx, 4.55, self.cw, 0.4, aff, size=16, color=muted, name="Affiliation")
         if ev:
             self.text(s, self.mx, 4.98, self.cw, 0.35, ev, size=14, color=muted, name="Event")
-        self._hairline(s, 5.62, dark=dark)
         for name, alt in (DEFAULT_LOGOS if logos is None else logos):
             try:
                 path = self.logo(name, dark=dark)
@@ -1686,7 +2012,7 @@ class Deck:
 
     def content(self, title, sub=None, notes=None, source=None, band=None, band_tone="teal",
                 key_points=None, dark=False, title_size=None, kicker=None, beat=None, link=None,
-                evidence=None, allow_text=False):
+                evidence=None, allow_text=False, addresses=None):
         """The workhorse: a claim title, an optional teal sub-heading, and a body
         region from ``top`` (``top_sub`` with a sub-heading) to ``bot`` — or to
         ``band_top`` when a take-home band is asked for.  ``kicker`` defaults to
@@ -1698,14 +2024,19 @@ class Deck:
         or your own label) is drawn as a tag top-right, so nobody has to ask
         which kind of result this is.  ``allow_text=True`` exempts a slide from
         ``visual_report`` (a quotation slide, a list of decisions); the notes name
-        every exempt slide, so it stays a choice."""
+        every exempt slide, so it stays a choice.  ``addresses`` names the
+        limitation of current methods that this slide's method or component
+        removes ("Z-score LCV assumes one sample size"); it goes into the notes
+        and the story in titles, and the arc needs at least one."""
         if beat is not None and beat not in BEATS:
             raise ValueError(f"unknown beat {beat!r}; choose from {BEATS}")
         s = self._slide(dark=dark)
-        if kicker is None and self.sections:
-            kicker = self.sections[-1][0]
+        section = self.sections[-1][0] if self.sections else None
+        if kicker is None:
+            kicker = section
+        tint = self._section_colors.get(section)
         if kicker:
-            self._kicker(s, kicker, dark=dark)
+            self._kicker(s, kicker, dark=dark, color=None if dark else tint)
         self._title(s, title, size=title_size, dark=dark)
         if evidence:
             label = str(evidence).upper()
@@ -1714,19 +2045,18 @@ class Deck:
                       tone=EVIDENCE_TONES.get(str(evidence).lower(), "gray"))
         if sub:
             self.text(s, self.mx, self.look["sub_y"], self.cw, 0.42, sub,
-                      size=self.look["sub_sz"], color=self.look["on_dark_accent"] if dark else self.look["accent"],
-                      bold=True, name="Sub-heading")
+                      size=self.look["sub_sz"], color=self.look["on_dark_accent"] if dark else self.look["gray"],
+                      name="Sub-heading")
         if band:
             self.band(s, band, tone=band_tone)
-        self._hairline(s, 6.90, dark=dark)
         if source:
             self.text(s, self.mx, self.look["foot_y"], self.cw - 1.0, 0.3, source,
                       size=self.look["cite_sz"], color=self.look["on_dark_accent"] if dark else self.look["gray"],
                       name="Source", check=False)
         self._number(s, dark=dark)
-        self._notes(s, notes, source=source, key_points=key_points, link=link)
+        self._notes(s, notes, source=source, key_points=key_points, link=link, addresses=addresses)
         self._record_slide(s, "content", title, sub=sub, source=source, band=band, beat=beat,
-                           link=link, evidence=evidence, allow_text=allow_text)
+                           link=link, evidence=evidence, allow_text=allow_text, addresses=addresses)
         return s
 
     def body_box(self, sub=False, band=False):
@@ -1750,8 +2080,6 @@ class Deck:
             y = y0 + i * (h + gap)
             fill = self.look["tones"]["teal"][0] if on else self.look["card"]
             self.card(s, self.mx, y, self.cw, h, fill=fill, name=f"Agenda {i + 1}")
-            if on:
-                self._accent_bar(s, self.mx, y, w=0.09, h=h)
             with self._on(fill):
                 self.text(s, self.mx + 0.32, y, 0.7, h, f"{i + 1:02d}", size=20,
                           color=self.look["accent"] if on else self.look["gray"], bold=True,
@@ -1770,7 +2098,6 @@ class Deck:
                       color=self.look["dark2"], bold=True, align="r", anchor="m",
                       name="Section number", check=False)
         self._kicker(s, kicker, y=1.45, dark=True)
-        self._accent_bar(s, self.mx, 1.95, w=1.6, h=0.05, color=self.look["on_dark_accent"])
         self._title(s, title, size=38, color=self.look["on_dark"], y=2.2, h=1.7)
         if question:
             self.text(s, self.mx, 4.1, self.cw, 1.2, question, size=22, color=self.look["on_dark_accent"],
@@ -1787,13 +2114,11 @@ class Deck:
         s = self._slide(dark=dark)
         ink = self.look["on_dark"] if dark else self.look["navy"]
         muted = self.look["on_dark_accent"] if dark else self.look["gray"]
-        self._title(s, title, size=38, color=ink, y=1.6, h=1.2)
-        self._accent_bar(s, self.mx, 2.95, w=1.6, h=0.05, color=self.look["on_dark_accent"] if dark else self.look["accent"])
+        self._title(s, title, size=44, color=ink, y=1.6, h=1.2)
         yy = 3.25
         for ln in lines:
             self.text(s, self.mx, yy, self.cw, 0.5, ln, size=18, color=muted, name="Closing line")
             yy += 0.55
-        self._hairline(s, 5.62, dark=dark)
         for name, alt in (DEFAULT_LOGOS if logos is None else logos):
             try:
                 path = self.logo(name, dark=dark)
@@ -1806,10 +2131,20 @@ class Deck:
         self._record_slide(s, "closing", title)
         return s
 
-    def section(self, name, start_slide=None):
-        """Start a PowerPoint section at ``start_slide`` (1-based; default: the next slide)."""
+    def section(self, name, start_slide=None, color=None):
+        """Start a PowerPoint section at ``start_slide`` (1-based; default: the next slide).
+        ``color`` (a figure colour name such as "jade", or a hex) runs a stripe along
+        the top of every content slide in the section and colours its kicker: give
+        a section the colour of the method it is about, so the room always knows
+        which method is on the screen."""
         idx = len(self.prs.slides) if start_slide is None else start_slide - 1
         self.sections.append((name, idx))
+        if color:
+            hexv = self.look["tones"][color][1] if color in self.look["tones"] else str(color).lstrip("#").upper()
+            if contrast(hexv, self.look["white"]) < 4.5:
+                raise ValueError(f"section colour {color!r} is {contrast(hexv, self.look['white']):.2f}:1 on white; "
+                                 "the kicker needs 4.5:1 (use a figure colour: " + ", ".join(MARK_NAMES) + ")")
+            self._section_colors[name] = hexv
 
     def _record_slide(self, slide, kind, title, **meta):
         self._records.append({"number": self.n, "kind": kind, "title": " ".join(str(title).split()),
@@ -1921,6 +2256,13 @@ class Deck:
         for a, b in BEAT_ORDER:
             if a in first and b in first and first[b] < first[a]:
                 out.append(f"arc: the first '{b}' slide ({first[b]}) comes before the first '{a}' slide ({first[a]})")
+        methods = [r for r in main if r["beat"] == "method"]
+        if methods and not any("overview" in self._visuals.get(r["number"], ()) for r in methods):
+            out.append("arc: no method slide shows the whole method at a glance; draw it with overview(...) "
+                       "or place the report's overview figure with figure(..., kind='overview')")
+        if methods and not any(r.get("addresses") for r in methods):
+            out.append("arc: no method slide says which limitation of current methods it removes; "
+                       "name it with content(addresses=...) on the slide that removes it")
         results = [r["number"] for r in main if r["beat"] == "result"]
         if results and "takehome" in first and first["takehome"] < max(results):
             out.append(f"arc: the take-home (slide {first['takehome']}) comes before the last result (slide {max(results)})")
@@ -2022,8 +2364,11 @@ class Deck:
             lines += ["## The story in titles", "",
                       "Read these aloud in order. They should be the talk; where two of them "
                       "only connect with \"and then\", the story has a hole.", ""]
+            fixes = {r["number"]: r.get("addresses") for r in self._records}
             lines += [f"- Slide {no} · *{beat}* · {safe(title)} · "
-                      f"{', '.join(self.visuals(no)) or 'text only'}" for no, beat, title in self.arc()]
+                      f"{', '.join(self.visuals(no)) or 'text only'}"
+                      + (f" · addresses: {safe(fixes[no])}" if fixes.get(no) else "")
+                      for no, beat, title in self.arc()]
             exempt = [r["number"] for r in self._records if r.get("beat") and r.get("allow_text")]
             if exempt:
                 lines.append(f"\nText slides by choice (allow_text): {', '.join(map(str, exempt))}.")
