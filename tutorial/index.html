@@ -381,7 +381,7 @@
   <a href="#step-1-simulate-a-population-cohort" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 1 — Simulate a population cohort
+        Step 1. Simulate a population cohort
       
     </span>
   </a>
@@ -392,7 +392,7 @@
   <a href="#step-2-estimate-the-incidence-curve" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 2 — Estimate the incidence curve
+        Step 2. Estimate the incidence curve
       
     </span>
   </a>
@@ -403,7 +403,7 @@
   <a href="#step-3-score-the-population" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 3 — Score the population
+        Step 3. Score the population
       
     </span>
   </a>
@@ -414,7 +414,7 @@
   <a href="#step-4-score-prospectively-without-the-probands-own-diagnosis" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 4 — Score prospectively, without the proband's own diagnosis
+        Step 4. Score prospectively, without the proband's own diagnosis
       
     </span>
   </a>
@@ -425,7 +425,7 @@
   <a href="#step-5-two-traits-at-once" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 5 — Two traits at once
+        Step 5. Two traits at once
       
     </span>
   </a>
@@ -862,7 +862,7 @@
   <a href="#step-1-simulate-a-population-cohort" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 1 — Simulate a population cohort
+        Step 1. Simulate a population cohort
       
     </span>
   </a>
@@ -873,7 +873,7 @@
   <a href="#step-2-estimate-the-incidence-curve" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 2 — Estimate the incidence curve
+        Step 2. Estimate the incidence curve
       
     </span>
   </a>
@@ -884,7 +884,7 @@
   <a href="#step-3-score-the-population" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 3 — Score the population
+        Step 3. Score the population
       
     </span>
   </a>
@@ -895,7 +895,7 @@
   <a href="#step-4-score-prospectively-without-the-probands-own-diagnosis" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 4 — Score prospectively, without the proband's own diagnosis
+        Step 4. Score prospectively, without the proband's own diagnosis
       
     </span>
   </a>
@@ -906,7 +906,7 @@
   <a href="#step-5-two-traits-at-once" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 5 — Two traits at once
+        Step 5. Two traits at once
       
     </span>
   </a>
@@ -1001,7 +1001,7 @@ this tutorial simplifies are at the end.</p>
 </tr>
 </tbody>
 </table>
-<h2 id="step-1-simulate-a-population-cohort">Step 1 — Simulate a population cohort<a class="headerlink" href="#step-1-simulate-a-population-cohort" title="Permanent link">&para;</a></h2>
+<h2 id="step-1-simulate-a-population-cohort">Step 1. Simulate a population cohort<a class="headerlink" href="#step-1-simulate-a-population-cohort" title="Permanent link">&para;</a></h2>
 <p><strong>Question.</strong> If we know the genetic liability, can we still see a realistic
 diagnosis register?</p>
 <p><code>simulate_pedigree</code> builds the parent pointers. <code>simulate_register_liabilities</code>
@@ -1043,7 +1043,7 @@ and 81 diagnoses out of 984 is one draw from that curve. That is why step 2
 estimates a curve instead of plugging in 0.10. <code>cohort.genetic</code> is the truth
 later steps correlate against. The register columns are <code>status</code>, <code>age</code>, and
 <code>birth_time</code>.</p>
-<h2 id="step-2-estimate-the-incidence-curve">Step 2 — Estimate the incidence curve<a class="headerlink" href="#step-2-estimate-the-incidence-curve" title="Permanent link">&para;</a></h2>
+<h2 id="step-2-estimate-the-incidence-curve">Step 2. Estimate the incidence curve<a class="headerlink" href="#step-2-estimate-the-incidence-curve" title="Permanent link">&para;</a></h2>
 <p><strong>Question.</strong> When death competes with diagnosis, which estimator moves?</p>
 <p>These 50,000 records are a <strong>new</strong> sample, not the 984 people above. A CIP
 from 81 events is too noisy to teach the difference. <code>simulate_followup_records</code>
@@ -1096,7 +1096,7 @@ then a modelling decision: published LT-FH++ used the Aalen–Johansen curve
 per stratum, while the threshold-crossing model with death independent of
 liability implies the net curve. See
 <a href="../cip-estimation/#the-estimand-choice-the-most-important-decision-on-this-page">CIP estimation</a>.</p>
-<h2 id="step-3-score-the-population">Step 3 — Score the population<a class="headerlink" href="#step-3-score-the-population" title="Permanent link">&para;</a></h2>
+<h2 id="step-3-score-the-population">Step 3. Score the population<a class="headerlink" href="#step-3-score-the-population" title="Permanent link">&para;</a></h2>
 <p><strong>Question.</strong> If the proband's own diagnosis is included, how close is the
 score to the genetic liability from step 1?</p>
 <p><code>estimate_liabilities</code> walks each proband's pedigree and returns one score.</p>
@@ -1131,7 +1131,7 @@ posterior uncertainty, so the score is not a measurement.
 <code>estimate_liabilities</code> walks relatives up to <code>max_degree=3</code> by default. The
 984 scores are overlapping pedigrees, not 984 independent people. Unresolved
 parents are 0 because every parent id was in the table.</p>
-<h2 id="step-4-score-prospectively-without-the-probands-own-diagnosis">Step 4 — Score prospectively, without the proband's own diagnosis<a class="headerlink" href="#step-4-score-prospectively-without-the-probands-own-diagnosis" title="Permanent link">&para;</a></h2>
+<h2 id="step-4-score-prospectively-without-the-probands-own-diagnosis">Step 4. Score prospectively, without the proband's own diagnosis<a class="headerlink" href="#step-4-score-prospectively-without-the-probands-own-diagnosis" title="Permanent link">&para;</a></h2>
 <p><strong>Question.</strong> What does a score made at each proband's 40th birthday lose?</p>
 <p><code>use="prediction"</code> scores at an index time: it hides the proband's own
 diagnosis and every relative's diagnosis made after that date. It needs a
@@ -1166,7 +1166,7 @@ liability, not the accuracy of predicting who becomes a case after 40.
 Restricting <code>probands</code> to people undiagnosed at 40 is part of that question:
 scoring someone already diagnosed and calling it prospective is leakage, and
 the driver warns. <code>proband_state</code> is that check.</p>
-<h2 id="step-5-two-traits-at-once">Step 5 — Two traits at once<a class="headerlink" href="#step-5-two-traits-at-once" title="Permanent link">&para;</a></h2>
+<h2 id="step-5-two-traits-at-once">Step 5. Two traits at once<a class="headerlink" href="#step-5-two-traits-at-once" title="Permanent link">&para;</a></h2>
 <p><strong>Question.</strong> On a second cohort, can one fit recover both heritabilities,
 the genetic correlation, and the residual correlation?</p>
 <p>This cohort is not the register from step 1. <code>simulate_under_LTM_multi</code>
