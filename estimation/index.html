@@ -1525,7 +1525,9 @@ frequency spectrum; an ordinary LMM is not a blanket guarantee
 <span class="n">chi2</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="o">*</span> <span class="p">((</span><span class="n">Xs</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">y</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">))</span> <span class="o">**</span> <span class="mi">2</span>
 </code></pre></div>
 <p>In the replicated independent-SNP, non-overlapping-family benchmark, PA and
-Gibbs gave a <code>1.47 ± 0.04×</code> causal-SNP noncentrality ratio over case/control.
+Gibbs gave a <code>1.49 ± 0.02×</code> causal-SNP noncentrality ratio over case/control
+in ten replicates (95% CI 1.456–1.529); the archived three-replicate run gave
+<code>1.47 ± 0.04×</code>, which the current tree reproduces to 0.02%.
 That is not the squared-correlation effective-N proxy or a real-LD,
 relatedness-aware mixed-model result. Cohort-specific thresholds removed the
 inflation in one secular-trend simulation; they do not replace ordinary GWAS
