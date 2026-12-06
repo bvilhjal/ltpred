@@ -61,14 +61,16 @@ when a Pearson--Aitken (PA) update is exact and how two parental factors
 suffice for quadrature in additive nuclear families. In archived
 simulations, PA scores without the censoring mixture agreed with Gibbs at
 correlations of $0.9991$ or higher, and on one thread PA ran
-$1425\pm 22$ times faster than the R implementation of the same update.
-With independent SNPs, classic LT-FH reached $1.47\pm 0.04\times$ the
-causal-SNP noncentrality of case/control (mean $\pm$ replicate SE), and
-adding relatives to the same personalised proband bounds increased the ratio
-by $0.145$ (paired $95\%$ CI half-width $0.016$). The personalised
-simulation pins cases to their true liability by construction, so its gains
-describe association in that design. All evidence in this report comes from
-simulations with known truth.
+\Nfoldpa$\pm 25$ times faster than the R implementation of the same update
+when we reran that comparison on 6 December 2026 ($1425\pm 22$ in the
+archived run). With independent SNPs, classic LT-FH reached
+$1.49\pm 0.02\times$ the causal-SNP noncentrality of case/control over ten
+replicates (mean $\pm$ replicate SE; $1.47\pm 0.04\times$ over the archived
+three), and adding relatives to the same personalised proband bounds
+increased the ratio by $0.145$ (paired $95\%$ CI half-width $0.016$). The
+personalised simulation pins cases to their true liability by construction,
+so its gains describe association in that design. All evidence in this
+report comes from simulations with known truth.
 \end{abstract}
 
 \vspace{0.4em}
@@ -954,7 +956,13 @@ $K$; five cohorts of $1{,}500$ families),
 $\Corr(\mathrm{PA},\mathrm{Gibbs})$ was $0.9995$--$1.0000$
 (Figure~\ref{fig:agreement}b; Table~\ref{tab:acc} gives the $\h=0.5$,
 $K=0.05$ slice). Stress pedigrees remained $\ge 0.9991$ (worst single seed
-$0.99916$). The fold order matters little: in the largest pedigree, the
+$0.99916$). To place that agreement we ran a second Gibbs seed on the same
+cohort: the PA--Gibbs gap was $0.58$ times the gap between the two Gibbs runs
+in each of the three structures ($1-\Corr$ of $8.1$--$9.0\times10^{-5}$ against
+$14.3$--$15.4\times10^{-5}$; \texttt{benchmarks/RESULTS.md} Table~1.2). PA
+therefore sits closer to a Gibbs run than another Gibbs run of the same cohort
+does, so the agreement is not distinguished from the sampler's own Monte Carlo
+noise. The fold order matters little: in the largest pedigree, the
 $95$th percentile of each proband's score SD across fold orders was
 $3.24\pm0.05\%$ of the between-proband score SD
 (\texttt{benchmarks/RESULTS.md} \S14). These results support PA as the
@@ -978,31 +986,68 @@ to $0.5$ to $0.8$ from bottom to top (\texttt{bench\_accuracy.csv}).}
 \subsection{Speed, and agreement with LTFHPlus and LTFGRS}
 \label{sec:ltfhplus}
 
-We compared each solver with the R package that implements the same
-algorithm: Gibbs with LTFHPlus 2.2.0, and PA with LTFGRS 1.0.1
-(\texttt{method="PA"}, \texttt{useMixture=FALSE}). Both comparisons used
-classic LT-FH bounds on three cohorts of $200$ nuclear families, with
-$\h=0.5$, $K=0.05$ and LTFHPlus's Gibbs settings ($n_{\mathrm{sim}}=10^5$,
-burn-in $1000$, $\mathrm{tol}=0.01$). Section~30 of the benchmark ledger
-records the seeds, runtime versions and resolved thread settings. Wall-clock
-is the estimator call after in-process warm-up. Peak RSS is that of an
-isolated child process, so it includes the interpreter
-(Table~\ref{tab:ltfhplus}).
+We compared each solver with the R packages that implement the same
+algorithm: Gibbs with LTFHPlus 2.2.0, and PA with LTFGRS
+(\texttt{method="PA"}, \texttt{useMixture=FALSE}). LTFGRS 1.2.0, the current
+CRAN release, also implements Gibbs, so the rerun of 6 December 2026 compares
+LTpred's Gibbs with both R implementations at the same budget; the archived
+comparison used LTFGRS 1.0.1, which is PA only. Both comparisons used classic
+LT-FH bounds on cohorts of $200$ nuclear families (three in the archived run,
+twelve in the rerun), with $\h=0.5$, $K=0.05$ and LTFHPlus's Gibbs settings
+($n_{\mathrm{sim}}=10^5$, burn-in $1000$, $\mathrm{tol}=0.01$). Section~30 of
+the benchmark ledger records the seeds, runtime versions and resolved thread
+settings. Wall-clock is the estimator call after in-process warm-up. Peak RSS
+is that of an isolated child process, so it includes the interpreter
+(Tables~\ref{tab:ltfhplus} and~\ref{tab:ltfhplusrerun}).
+
+We found a fault in that warm-up while rerunning the comparison, and fixed it.
+The archived lock warmed each arm on the first eight families and then timed
+the full 200-family call, but LTpred's PA switches from a serial to a parallel
+kernel at 128 families, so the warm-up compiled a different kernel than the
+timed call used and part of a one-off \Nlockwarmltpredpams\ ms load landed
+inside the measurement. Every arm now warms up on the full family set and times
+an identical second call, with the warm-up recorded beside it. Under the old
+contract the current tree reports PA at \Nlockmsltpredpaoldcontracttotal\ ms
+for 200 families and a fold of \Nfoldpaoldcontract$\times$; under the corrected
+one it reports \Nlockwarmltpredpams\ ms on the first call, $1.0$\ ms on the
+second, and \Nfoldpa$\times$. The archived folds were measured on the v0.4.1
+tree, which had no kernel switch, so its eight-family warm-up was enough and
+its numbers stand; the script that produced them no longer reproduces them.
 
 The scores agreed closely. Against LTFHPlus Gibbs, the other three
 estimators had correlations of $0.9999$ and an RMSE of $0.0041$--$0.0046$,
 which is the scale of the Gibbs Monte Carlo error. The two PA
 implementations use the same sequential two-moment update, and the RMSE
-between them was $8.7\times 10^{-5}$.
+between them was $8.7\times 10^{-5}$. In the rerun, LTpred's Gibbs was closer
+to each R Gibbs implementation (RMSE \Nlockgibbs\ against LTFHPlus and
+\Nlockgibbsltfgrs\ against LTFGRS) than the two R implementations were to each
+other (RMSE $0.0051$), and the PA implementations agreed to \Nlockpa. All
+three Gibbs arms run the same budget, so the gap between the R packages is
+Monte Carlo noise and LTpred sits inside it.
 
 The running times differed. With one R worker and four LTpred threads,
 LTFHPlus Gibbs took $6.79\pm 0.08\times$ LTpred's Gibbs time, and LTFGRS PA
 took $1418\pm 30\times$ LTpred's PA time (mean $\pm$ SE of per-replicate
 ratios). A matched one-thread rerun over $12$ independently seeded
 replicates gave $1.751\pm 0.012\times$ for Gibbs and $1425\pm 22\times$ for
-PA (Figure~\ref{fig:speed}a). The Gibbs ratio depends on the thread
-allocation, because LTpred's Gibbs runs families in parallel, while the
-serial PA ratio is similar in both runs. Per-replicate load was unrecorded.
+PA. The 6 December 2026 rerun, on the same seeds against LTFGRS 1.2.0 and
+under the corrected contract, gives \Nfoldgibbs$\pm 0.017\times$ for
+LTFHPlus Gibbs, \Nfoldgibbsltfgrs$\pm 0.012\times$ for LTFGRS Gibbs and
+\Nfoldpa$\pm 25\times$ for PA (Figure~\ref{fig:speed}a;
+Table~\ref{tab:ltfhplusrerun}). The PA fold is $30\%$ above the archived one
+because both sides moved: LTpred's warm PA is $35\%$ faster per family in
+0.8.4 (\Nlockmsltpredpa\ against \Nlockmsltpredpacommit\ ms) and LTFGRS 1.2.0
+is $3\%$ faster than 1.0.1 (\Nlockmsltfgrspa\ against
+\Nlockmsltfgrspacommit\ ms). The Gibbs ratio depends on the thread
+allocation, because LTpred's Gibbs runs families in parallel; the serial PA
+ratio is similar at four threads and at one. Per-replicate load was unrecorded
+in the archived run. The rerun recorded the one-minute load average at its
+start ($2.11$), and another benchmark on the same host took one core during
+its last three minutes, so we read its timings as descriptive rather than as a
+speed ranking; the agreement numbers do not depend on timing. LTFGRS 1.2.0's
+PA arm also peaks at \Nlockrssltfgrs\ MiB against 1.0.1's
+\Nlockrssltfgrscommit\ MiB in the same workload, so the archived RSS column is
+a statement about a superseded release.
 
 \begin{figure}[ht]
 \centering
@@ -1010,14 +1055,17 @@ serial PA ratio is similar in both runs. Per-replicate load was unrecorded.
 \caption{PA in LTpred was \Nfoldpa$\times$ faster than its R counterpart on
 identical bounds, and register scoring time grew in proportion to the number
 of probands. All timings on an Apple M2 Pro. (a)~Warm single-thread calls on
-\Nlockfamilies\ nuclear families; points are means over \Nlockreps\
-replicates and segments are the observed ranges
-(\texttt{bench\_ltfhplus\_compare\_1thread.csv}). (b)~Four threads, 2{,}000
-families (\texttt{bench\_scaling.csv}). (c)~End-to-end register scoring
-(pedigree extraction, bounds and PA), each size timed once. Blue circles are
-two-generation registers (\texttt{bench\_population\_scale.csv}); the orange
-diamond is a three-generation register with a median of \Ndemorel\ relatives
-per proband (\texttt{report/evidence/overview\_demo.json}).}
+\Nlockfamilies\ nuclear families against LTFHPlus 2.2.0 and LTFGRS 1.2.0,
+from the 6 December 2026 rerun; points are means over \Nlockreps\ replicates
+and segments are the observed ranges
+(\texttt{bench\_ltfhplus\_compare\_1thread\_20261206.csv}). The teal
+connector compares LTpred Gibbs with both R Gibbs arms. (b)~Four threads,
+2{,}000 families (\texttt{bench\_scaling.csv}). (c)~End-to-end register
+scoring (pedigree extraction, bounds and PA), each size timed once. Blue
+circles are two-generation registers
+(\texttt{bench\_population\_scale.csv}); the orange diamond is a
+three-generation register with a median of \Ndemorel\ relatives per proband
+(\texttt{report/evidence/overview\_demo.json}).}
 \label{fig:speed}
 \end{figure}
 
@@ -1037,7 +1085,11 @@ mixture on three cohorts of 200 families (\texttt{benchmarks/RESULTS.md}
 implementations and $0.00001\pm0.00001$ between PA mixture implementations.
 The mixture comparison used each package's own bounds contract: LTpred
 constructs the lifetime split from $K_{\mathrm{pop}}$, while LTFGRS uses the
-upper bound passed to it.
+upper bound passed to it. A rerun against LTFGRS 1.2.0 left all three of its
+locks where they were (Gibbs RMSE $0.00448\pm 0.00024$ against the archived
+$0.00457\pm 0.00002$; PA mixture RMSE $0.00001$ in both). Its LTpred PA rows
+are $0.008$ and $0.007$ ms per family against the archived $0.125$ and $0.132$,
+which carried the same cold-call artefact as the classic lock.
 
 \FloatBarrier
 
@@ -1052,6 +1104,21 @@ $1.47\pm 0.04\times$ over case/control, with $\lambda_{\mathrm{GC}}$
 consistent with $1$. The oracle phenotype, true $a_i$, reached
 $8.77\pm0.57\times$ in the same design, so a score from parents and one
 sibling recovers a small part of what the true genetic liability would give.
+
+Three replicates leave that interval wide, so we repeated the design with ten
+(seeds 1--10; \texttt{benchmarks/RESULTS.md} \S4). The NCP ratio was
+$1.492\pm 0.016\times$ ($95\%$ CI $[1.456,1.529]$), $0.023$ above the archived
+estimate and $0.6$ of its standard error, with PA and Gibbs agreeing to the
+fourth decimal; the oracle phenotype reached $8.72\pm 0.24\times$. The null
+$\lambda_{\mathrm{GC}}$ was $1.020\pm 0.010$ ($95\%$ CI $[0.997,1.043]$): the
+interval contains $1$, but the point estimate sits $1.9$ SE above it, which
+the archived $1.008\pm 0.022$ could not show. Table~\ref{tab:gwas} stays bound
+to the archived artifact. The current tree reproduces its case/control and
+oracle rows exactly and its PA row to $5\times 10^{-14}$, and differs from its
+Gibbs row by $0.02\%$ of the ratio. Seeded estimates are bitwise identical at
+one and four Numba threads on both sides of the 128-family threshold, so that
+difference is a change in the sampler since the artifact was written rather
+than a thread effect.
 
 \subsection{What personalisation is worth}
 
@@ -1201,7 +1268,11 @@ liability, where the PGS alone reached \Nrspgs\ and classic LT-FH alone
 a two-fold cross-fitted OLS within the held-out half, and the classic LT-FH
 score includes each proband's own status. The incremental $R^{2}$ was
 $+0.103\pm 0.007$ for LT-FH over the PGS and $+0.168\pm 0.018$ for the PGS
-over LT-FH ($95\%$ CI half-widths).
+over LT-FH ($95\%$ CI half-widths). That joint $R^{2}$ is an upper bound
+rather than a deployable result: the combiner's two weights are fitted against
+the held-out cohort's true additive liability, which no prospective analysis
+can observe. A deployable version would fit the weights on the discovery half
+and apply them to the held-out half; we have not run it.
 
 The two scores had a correlation of $0.2009\pm 0.0046$, against
 $0.2003\pm 0.0050$ from \eqref{eq:pgs-fh} at $p=1$. Two noisy scores of the
@@ -1455,9 +1526,47 @@ ltpred PA
 
 \begin{table}[H]
 \centering
+\caption{The 6 December 2026 rerun of Table~\ref{tab:ltfhplus}, against
+LTFGRS 1.2.0 and LTFHPlus 2.2.0 under the corrected warm-up contract. Values
+are means $\pm$ SEs over twelve independently seeded replicates of $200$
+nuclear families, with one Numba thread and one \texttt{future} worker. The
+first RMSE column uses LTFHPlus Gibbs as the reference; the second uses the
+LTFGRS implementation of the same algorithm, so its entry in the LTFHPlus row
+is the gap between the two R Gibbs implementations. Every correlation was
+$0.9998$ or higher. Warm-up is the first full-size call.}
+\label{tab:ltfhplusrerun}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Estimator & RMSE vs LTFHPlus Gibbs & RMSE vs LTFGRS arm
+  & warm-up s & warm s & ms/fam.\ & peak MiB \\
+\midrule
+LTFHPlus 2.2.0 Gibbs
+  & --- & $0.00513\pm 0.00006$
+  & $9.854\pm 0.106$ & $9.878\pm 0.072$ & $49.39\pm 0.36$ & $440.5\pm 0.9$ \\
+LTFGRS 1.2.0 Gibbs
+  & $0.00513\pm 0.00006$ & ---
+  & $9.907\pm 0.070$ & $9.997\pm 0.074$ & $49.98\pm 0.37$ & $435.1\pm 0.8$ \\
+LTFGRS 1.2.0 PA
+  & $0.00447\pm 0.00010$ & ---
+  & $1.791\pm 0.013$ & $1.763\pm 0.010$ & $8.81\pm 0.05$ & $367.1\pm 1.3$ \\
+ltpred Gibbs
+  & $0.00402\pm 0.00005$ & $0.00404\pm 0.00006$
+  & $6.011\pm 0.025$ & $5.900\pm 0.034$ & $29.50\pm 0.17$ & $179.8\pm 0.1$ \\
+ltpred PA
+  & $0.00447\pm 0.00010$ & $0.00008\pm 0.00001$
+  & $0.1287\pm 0.0046$ & $0.00095\pm 0.00001$ & $0.00476\pm 0.00006$
+  & $178.5\pm 0.1$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[H]
+\centering
 \caption{Classic LT-FH increases causal-SNP noncentrality in the
 independent-SNP simulation. Estimates are means $\pm$ SEs across three
-cohorts of 10,000 probands. Power is the fraction of 30 causal SNPs at
+cohorts of 10,000 probands, from the archived artifact; the ten-replicate
+rerun is reported in the text. Power is the fraction of 30 causal SNPs at
 $p<5\times 10^{-8}$. $\lambda_{\mathrm{GC}}$ uses the 4,970 null SNPs.}
 \label{tab:gwas}
 \small

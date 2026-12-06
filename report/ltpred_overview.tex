@@ -87,7 +87,7 @@
 {\normalsize Bjarni J\'ohann Vilhj\'almsson\par}
 {\small\color{ltgrey}Aarhus University and SMARTbiomed\quad\textperiodcentered\quad
 \href{\repo}{LTpred v0.8.4}\quad\textperiodcentered\quad
-Revision 7, 5 December 2026\par}
+Revision 8, 6 December 2026\par}
 \vspace{0.55em}
 
 \noindent
@@ -542,10 +542,17 @@ proband's later diagnosis into the score raised it to \Nregaucleak.
 
 We timed each algorithm in LTpred and in the corresponding R package on
 identical bounds and one thread, using \Nlockfamilies\ classic LT-FH nuclear
-families in each of \Nlockreps\ replicates (\panel{fig:speed}{a}). After
-warm-up, PA in LTpred ran \Nfoldpa$\times$ faster than PA in LTFGRS 1.0.1
-(mean RMSE between them \Nlockpa), and Gibbs ran \Nfoldgibbs$\times$ faster
-than Gibbs in LTFHPlus 2.2.0 (mean RMSE \Nlockgibbs). With the PA-FGRS
+families in each of \Nlockreps\ replicates (\panel{fig:speed}{a}). Every arm
+warms up on the full family set and times an identical second call. An earlier
+version warmed up on eight families, which never reached the parallel kernel
+that LTpred's PA uses above 128 families, so part of a one-off
+\Nlockwarmltpredpams\ ms load was charged to the timed call. After warm-up, PA
+in LTpred ran \Nfoldpa$\times$ faster than PA in LTFGRS 1.2.0 (mean RMSE
+between them \Nlockpa), and Gibbs ran \Nfoldgibbs$\times$ faster than Gibbs in
+LTFHPlus 2.2.0 and \Nfoldgibbsltfgrs$\times$ faster than Gibbs in LTFGRS
+1.2.0 (mean RMSE \Nlockgibbs\ and \Nlockgibbsltfgrs). LTpred's Gibbs was
+closer to each R Gibbs implementation than the two R implementations were to
+each other (RMSE $0.0051$). With the PA-FGRS
 censoring mixture~\eqref{eq:mix}, the two PA implementations agreed to RMSE
 \Nlockpamix\ (\fn{bench\_personalised\_compare.csv}).
 
@@ -555,9 +562,11 @@ censoring mixture~\eqref{eq:mix}, the two PA implementations agreed to RMSE
   \caption{\textbf{PA in LTpred was \Nfoldpa$\times$ faster than its R
   counterpart on identical bounds, and register scoring time grew in
   proportion to the number of probands.} All timings on an Apple M2 Pro.
-  (a)~Warm single-thread calls on \Nlockfamilies\ nuclear families; points are
+  (a)~Warm single-thread calls on \Nlockfamilies\ nuclear families against
+  LTFHPlus 2.2.0 and LTFGRS 1.2.0, from the 6 December 2026 rerun; points are
   means over \Nlockreps\ replicates and segments are the observed ranges
-  (\fn{bench\_ltfhplus\_compare\_1thread.csv}).
+  (\fn{bench\_ltfhplus\_compare\_1thread\_20261206.csv}). The teal connector
+  compares LTpred Gibbs with both R Gibbs arms.
   (b)~Four threads, 2{,}000 families (\fn{bench\_scaling.csv}).
   (c)~End-to-end register scoring (pedigree extraction, bounds and PA), each
   size timed once. Blue circles are two-generation registers
@@ -584,8 +593,11 @@ PA deviation was \Nenginepasamplemax, in rare high-liability families where
 several truncations interact (\panel{fig:agreement}{a}). Across the 27 cells
 of prevalence, heritability and pedigree structure in the classic LT-FH grid,
 the mean PA--Gibbs correlation never fell below \Naccmin\
-(\panel{fig:agreement}{b}). We therefore recommend PA for single-trait
-analyses and Gibbs when several traits are modelled jointly.
+(\panel{fig:agreement}{b}). A second Gibbs seed on the same cohort put the
+PA--Gibbs gap at $0.58$ times the gap between the two Gibbs runs, so this
+agreement is not distinguished from the sampler's own noise. We therefore
+recommend PA for single-trait analyses and Gibbs when several traits are
+modelled jointly.
 
 \begin{figure}[htbp]
   \centering
@@ -667,8 +679,11 @@ which gives \Npgsfhtheory\ here ($p = 1$; the assumptions are in the methods
 report). Two noisy scores therefore share little, which is the reason to
 combine them. A two-fold cross-fitted linear combination reached
 \Nrsjoint, a paired gain of $+\Nrsadded$ (95\% CI \Nrsaddedlow--\Nrsaddedhigh)
-over the PGS alone. In real data, we recommend fitting the combination against
-observed outcomes in an independent, family-disjoint cohort.
+over the PGS alone. That combination is an upper bound, because its two
+weights were fitted against the held-out cohort's true genetic liability,
+which no prospective analysis can observe. In real data, we recommend fitting
+the combination against observed outcomes in an independent, family-disjoint
+cohort.
 
 \FloatBarrier
 
@@ -788,7 +803,7 @@ Figure or result & Saved evidence file & Version / provenance \\
 \midrule
 Figure~\ref{fig:concept} & Analytical construction (\fn{overview\_figures.py}) & Verified vs.\ LTpred v0.8.2 PA/quad \\
 Figs.~\ref{fig:demo}, \ref{fig:speed}c ($\diamond$), \ref{fig:agreement}a & \fn{overview\_demo.json} & v0.8.2, commit \fn{\Ndemocommit} \\
-Figure~\ref{fig:speed}a & \fn{bench\_ltfhplus\_compare\_1thread.csv} & v0.4.1 R-lock campaign \\
+Figure~\ref{fig:speed}a & \fn{bench\_ltfhplus\_compare\_\allowbreak 1thread\_\allowbreak 20261206.csv} & v0.8.4 rerun, LTFGRS 1.2.0 (6 Dec 2026) \\
 Figure~\ref{fig:speed}b & \fn{bench\_scaling.csv} & v0.4.0 controlled scaling (4 thr.) \\
 Figure~\ref{fig:speed}c ($\circ$) & \fn{bench\_population\_scale.csv} & v0.7.4, commit \fn{ed05a87} \\
 Figure~\ref{fig:agreement}b & \fn{bench\_accuracy.csv} & v0.4.0 27-cell grid \\
@@ -807,7 +822,10 @@ Competing risks \& register checks & \fn{bench\_cip\_estimation.csv}, \fn{bench\
 \FloatBarrier
 
 The v0.8.4 rerun (commit \fn{f96e71f}) reproduced the register example's
-score summaries and plotted values. The \repoFile{report/README.md}{report
+score summaries and plotted values. The R-package comparison in
+Section~\ref{sec:speed} was rerun on 6 December 2026 against LTFGRS 1.2.0
+under a corrected warm-up contract; \S30 of the benchmark ledger records that
+rerun beside the archived values. The \repoFile{report/README.md}{report
 README} gives commands to rerun the demo, regenerate the figures and build
 the PDF.
 

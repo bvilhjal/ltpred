@@ -392,18 +392,22 @@ def fig_demo(num, demo):
 
 
 def fig_speed(num, demo):
-    one = rows("bench_ltfhplus_compare_1thread.csv")
+    one = rows("bench_ltfhplus_compare_1thread_20261206.csv")
+    archived = rows("bench_ltfhplus_compare_1thread.csv")
+    stale = rows("bench_ltfhplus_compare_1thread_20261206_oldcontract.csv")
     scale = [r for r in rows("bench_scaling.csv") if r["axis"] == "family_size"]
     pop = sorted((r for r in rows("bench_population_scale.csv") if r["arm"] == "register"),
                  key=lambda r: int(r["n"]))
 
     fig, (a, b, c) = row_figure(2.30, [1.22, 1.05, 1.02])
 
-    # Panel a: 1-thread locked comparison against R packages
+    # Panel a: 1-thread locked comparison against the R packages, under the
+    # corrected time contract (full-size warm-up, then an identical timed call).
     arms = [
-        ("ltfgrs_pa", "LTFGRS PA", GREY, 3.4),
-        ("ltpred_pa", "LTpred PA", BLUE, 2.4),
-        ("ltfhplus", "LTFHPlus Gibbs", GREY, 1.0),
+        ("ltfgrs_pa", "LTFGRS PA", GREY, 4.2),
+        ("ltpred_pa", "LTpred PA", BLUE, 3.2),
+        ("ltfhplus", "LTFHPlus Gibbs", GREY, 1.8),
+        ("ltfgrs_gibbs", "LTFGRS Gibbs", GREY, 0.9),
         ("ltpred_gibbs", "LTpred Gibbs", BLUE, 0.0),
     ]
     category_axis(a, [y for _, _, _, y in arms], [label for _, label, _, _ in arms])
@@ -413,20 +417,36 @@ def fig_speed(num, demo):
         means[key] = ms.mean()
         a.hlines(y, ms.min(), ms.max(), color=color, lw=1.0)
         a.plot(ms.mean(), y, "o", ms=3.6, color=color, mec="white", mew=0.4, zorder=3)
-        a.annotate(f"{ms.mean():.3g}", (ms.max(), y), xytext=(4, 0),
-                   textcoords="offset points", va="center", fontsize=6.9, color=TEXT)
-    fold_pa = np.mean([float(r["seconds_ltfgrs_pa"]) / float(r["seconds_ltpred_pa"]) for r in one])
-    fold_gb = np.mean([float(r["seconds_ltfhplus"]) / float(r["seconds_ltpred_gibbs"]) for r in one])
-    a.annotate("", xy=(means["ltpred_pa"], 2.9), xytext=(means["ltfgrs_pa"], 2.9),
+        a.annotate(np.format_float_positional(ms.mean(), precision=3, unique=False,
+                                              fractional=False, trim="k"),
+                   (ms.max(), y), xytext=(4, 0), textcoords="offset points", va="center",
+                   fontsize=6.9, color=TEXT)
+
+    def fold(table, numerator, denominator):
+        return np.mean([float(r[f"seconds_{numerator}"]) / float(r[f"seconds_{denominator}"])
+                        for r in table])
+
+    def mean_col(table, key):
+        return np.mean([float(r[key]) for r in table])
+
+    fold_pa = fold(one, "ltfgrs_pa", "ltpred_pa")
+    fold_gb = fold(one, "ltfhplus", "ltpred_gibbs")
+    fold_gb_grs = fold(one, "ltfgrs_gibbs", "ltpred_gibbs")
+    a.annotate("", xy=(means["ltpred_pa"], 3.7), xytext=(means["ltfgrs_pa"], 3.7),
                arrowprops=dict(arrowstyle="<->", color=ORANGE, lw=0.85, mutation_scale=7))
-    a.text(np.sqrt(means["ltpred_pa"] * means["ltfgrs_pa"]), 2.97, f"{int(round(fold_pa)):,}× faster",
+    a.text(np.sqrt(means["ltpred_pa"] * means["ltfgrs_pa"]), 3.77, f"{int(round(fold_pa)):,}× faster",
            ha="center", va="bottom", fontsize=6.9, fontweight="bold", color=ORANGE)
-    a.hlines(0.5, means["ltpred_gibbs"], means["ltfhplus"], color=TEAL, lw=1.0)
-    a.text(17.0, 0.5, f"{fold_gb:.2f}× faster", ha="right", va="center", fontsize=6.9,
-           fontweight="bold", color=TEAL)
+    # Both R Gibbs rows against LTpred Gibbs: a spine from the LTpred row up to
+    # each R row, so the label cannot be read as one R row against the other.
+    a.vlines(means["ltpred_gibbs"], 0.0, 1.8, color=TEAL, lw=0.85, zorder=1)
+    for key, y in (("ltfgrs_gibbs", 0.9), ("ltfhplus", 1.8)):
+        a.hlines(y, means["ltpred_gibbs"], means[key], color=TEAL, lw=0.85, zorder=1)
+    a.text(means["ltpred_gibbs"] / 1.5, 0.45,
+           f"{min(fold_gb, fold_gb_grs):.2f}–{max(fold_gb, fold_gb_grs):.2f}× faster",
+           ha="right", va="center", fontsize=6.9, fontweight="bold", color=TEAL)
 
     a.set_xscale("log")
-    a.set(xlim=(0.0025, 240), ylim=(-0.55, 3.95), xlabel="Time per family (ms, log scale)")
+    a.set(xlim=(0.0025, 240), ylim=(-0.55, 4.75), xlabel="Time per family (ms, log scale)")
     a.xaxis.set_major_locator(FixedLocator([0.01, 0.1, 1, 10, 100]))
     a.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
     a.xaxis.set_minor_locator(FixedLocator([]))
@@ -434,10 +454,32 @@ def fig_speed(num, demo):
 
     num["foldpa"] = fmt_int(fold_pa)
     num["foldgibbs"] = f"{fold_gb:.2f}"
-    num["lockpa"] = f"{np.mean([float(r['rmse_pa_ltfgrs']) for r in one]):.5f}"
-    num["lockgibbs"] = f"{np.mean([float(r['rmse_gibbs_ltfhplus']) for r in one]):.4f}"
+    num["foldgibbsltfgrs"] = f"{fold_gb_grs:.2f}"
+    num["lockpa"] = f"{mean_col(one, 'rmse_pa_ltfgrs'):.5f}"
+    num["lockgibbs"] = f"{mean_col(one, 'rmse_gibbs_ltfhplus'):.4f}"
+    num["lockgibbsltfgrs"] = f"{mean_col(one, 'rmse_gibbs_ltfgrs_gibbs'):.4f}"
+    num["lockrssltfgrs"] = fmt_int(mean_col(one, "peak_rss_bytes_ltfgrs_pa") / 1048576.0)
     num["lockreps"] = fmt_int(len(one))
     num["lockfamilies"] = fmt_int(float(one[0]["n_fam"]))
+    num["lockmsltfgrspa"] = f"{means['ltfgrs_pa']:.2f}"
+    num["lockmsltpredpa"] = f"{means['ltpred_pa']:.4f}"
+    num["lockmsltfhplus"] = f"{means['ltfhplus']:.1f}"
+    num["lockmsltfgrsgibbs"] = f"{means['ltfgrs_gibbs']:.1f}"
+    num["lockmsltpredgibbs"] = f"{means['ltpred_gibbs']:.1f}"
+    num["lockwarmltpredpa"] = fmt_int(1000.0 * mean_col(one, "seconds_ltpred_pa_warmup_full"))
+    num["lockwarmltpredpams"] = f"{1000.0 * mean_col(one, 'seconds_ltpred_pa_warmup_full'):.1f}"
+
+    # The archived lock (v0.4.1 tree, eight-family warm-up) and the same design
+    # rerun on the current tree under that old contract: what the revision
+    # corrected, kept as numbers for the report and the talk.
+    num["foldpacommit"] = fmt_int(fold(archived, "ltfgrs_pa", "ltpred_pa"))
+    num["foldgibbscommit"] = f"{fold(archived, 'ltfhplus', 'ltpred_gibbs'):.2f}"
+    num["lockmsltfgrspacommit"] = f"{mean_col(archived, 'ms_per_fam_ltfgrs_pa'):.2f}"
+    num["lockmsltpredpacommit"] = f"{mean_col(archived, 'ms_per_fam_ltpred_pa'):.4f}"
+    num["lockrssltfgrscommit"] = fmt_int(mean_col(archived, "peak_rss_bytes_ltfgrs_pa") / 1048576.0)
+    num["foldpaoldcontract"] = fmt_int(fold(stale, "ltfgrs_pa", "ltpred_pa"))
+    num["lockmsltpredpaoldcontract"] = f"{mean_col(stale, 'ms_per_fam_ltpred_pa'):.4f}"
+    num["lockmsltpredpaoldcontracttotal"] = f"{1000.0 * mean_col(stale, 'seconds_ltpred_pa'):.1f}"
 
     # Panel b: Scaling with pedigree size (2,000 families, 4 threads)
     nrel = np.array([int(r["n_relatives"]) for r in scale])

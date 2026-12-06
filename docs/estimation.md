@@ -358,7 +358,9 @@ chi2 = len(y) * ((Xs.T @ y) / len(y)) ** 2
 ```
 
 In the replicated independent-SNP, non-overlapping-family benchmark, PA and
-Gibbs gave a `1.47 ± 0.04×` causal-SNP noncentrality ratio over case/control.
+Gibbs gave a `1.49 ± 0.02×` causal-SNP noncentrality ratio over case/control
+in ten replicates (95% CI 1.456–1.529); the archived three-replicate run gave
+`1.47 ± 0.04×`, which the current tree reproduces to 0.02%.
 That is not the squared-correlation effective-N proxy or a real-LD,
 relatedness-aware mixed-model result. Cohort-specific thresholds removed the
 inflation in one secular-trend simulation; they do not replace ordinary GWAS

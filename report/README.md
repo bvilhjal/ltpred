@@ -3,8 +3,8 @@
 The [PowerPoint talk](talk/LTpred_methods_talk.pptx) and [slide PDF](talk/LTpred_methods_talk.pdf)
 follow two families from their records to a score, then show the report's own
 figures for solver agreement, speed, association signal and prediction, and the
-published real-data results. Revision 3 covers LTpred 0.8.4 in 19 slides between
-the cover and the closing slide, with six backup slides. The
+published real-data results. Revision 4 covers LTpred 0.8.4 in 21 slides between
+the cover and the closing slide, with eight backup slides. The
 [speaker notes](talk/LTpred_methods_talk_notes.md) give the sources. The [worked example](talk/worked_example.py) checks posterior
 means and variances from the public Python API against exact Gaussian conditioning.
 
@@ -51,17 +51,22 @@ distribution.
 
 ## Overview report
 
-[From family records to genetic liability](ltpred_overview.pdf) (revision 7)
+[From family records to genetic liability](ltpred_overview.pdf) (revision 8)
 explains why and how to use LTpred: the liability-threshold intuition, the
 model and inference engines, the scoring and fitting contracts, a worked
 three-generation register analysis, and the speed, association, calibration
 and fitting evidence. The [LaTeX source](ltpred_overview.tex) uses seven
 deterministic plots and generated macros (`tables/overview_numbers.tex`)
 from saved evidence. The plots are drawn at their printed size (183 mm wide,
-Arial, 5 to 7 pt lettering) and included unscaled. The report describes LTpred v0.8.4. The figures keep the
-versions and timings of their original runs, including the v0.8.2 worked
-example. Reruns at v0.8.3 and v0.8.4 reproduced its score summaries. The v0.8.4
-rerun also reproduced every plotted value.
+Arial, 5 to 7 pt lettering) and included unscaled. The report describes LTpred v0.8.4. Apart from the
+speed panel, the figures keep the versions and timings of their original runs,
+including the v0.8.2 worked example. Reruns at v0.8.3 and v0.8.4 reproduced its
+score summaries. The v0.8.4 rerun also reproduced every plotted value. Figure
+4a is the exception: on 6 December 2026 it was re-sourced to the one-thread
+rerun against LTFGRS 1.2.0 with a full-size warm-up on every arm
+(`benchmarks/bench_ltfhplus_compare_1thread_20261206.csv`), which adds the
+LTFGRS Gibbs arm; the archived v0.4.1 comparison stays in the ledger and in the
+methods report.
 Rebuild from the repository root with NumPy, SciPy, Matplotlib and Tectonic
 installed.
 
@@ -69,6 +74,10 @@ installed.
 python report/overview_figures.py
 (cd report && tectonic -X compile ltpred_overview.tex)
 ```
+
+`python report/figure_proofs.py report/figures/overview_speed.pdf <outdir>`
+renders print-size, greyscale and deuteranopia proofs of one figure for the
+label and contrast checks; it needs the publication-figure kit's `figkit.py`.
 
 Use the `[fast,sim]` environment to rerun the worked example. The incidence
 curve comes from independent simulated follow-up that ends before the target

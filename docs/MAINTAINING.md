@@ -172,13 +172,18 @@ limitation and the factor model are follow-up work in `research/`.
 Rules: never transcribe numbers by hand — `paper/tables/` are static snapshots
 of committed CSVs that `scripts/check_evidence.py` recomputes cell by cell;
 record commit, environment, seeds and command for every run; describe
-`research/` results as exploratory. Writing order: freeze notation; draft
+`research/` results as exploratory. Warm every timed arm on the full family
+set: PA switches kernels at 128 families, so a small warm-up times the wrong
+one (RESULTS §1, 2026-12-06). `benchmarks/bench_flip_checks.py` degrades four
+existing cells and requires the suite's own metric to flag each one, so run it
+after changing a metric (RESULTS §37). Writing order: freeze notation; draft
 methods from the tested contracts; insert the tables; write results from the
 ledger; add limitations (ascertainment, incidence misspecification, PA
 approximation, pedigree overlap, transportability); rebuild the PDF and run
 the checks. External dependencies: a HAPNEST/Linux environment for real LD;
-R LTFHPlus 2.2.0 and LTFGRS 1.0.1 for `bench_ltfhplus_compare.py`; the owner's
-PyPI setup; a Zenodo deposit after the final evidence freeze.
+R LTFHPlus 2.2.0 and LTFGRS 1.2.0 for `bench_ltfhplus_compare.py` (the
+archived one-thread lock used LTFGRS 1.0.1); the owner's PyPI setup; a Zenodo
+deposit after the final evidence freeze.
 
 ## 3. Review findings
 

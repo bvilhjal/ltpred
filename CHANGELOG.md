@@ -18,6 +18,19 @@ itemised; the full per-release notes up to v0.7.4 are in git history
   figure-led evidence with its tables in an appendix, and the deck (revision 3)
   is rebuilt around the report figures. No plotted value or quoted number
   changed.
+- Benchmark revision of 6 December 2026, with no package change: the one-thread
+  comparison with the R packages was rerun against LTFGRS 1.2.0 under a
+  corrected warm-up contract (every arm warmed up on the full family set), so
+  report Figure 4a and the seminar deck (revision 4) now quote 1,854 ± 25×
+  (LTFGRS 1.2.0 PA 8.81 ms per family against LTpred's 0.0048 ms). The archived
+  1,425 ± 22× from LTFGRS 1.0.1 stays in the ledger and the methods report;
+  under the old contract the current tree gives 117×. The rerun also adds a
+  Gibbs-seed control (Pearson–Aitken sits closer to a Gibbs run than another
+  Gibbs run does, by a ratio of 0.58), a flip-check script that degrades four
+  cells and requires the suite's own metric to flag each one, and ten replicates
+  of the GWAS design (causal-SNP NCP ratio 1.49 ± 0.02×). The joint
+  polygenic-score and family-score R² of 0.338 is now stated as an upper bound,
+  because its weights were fitted against the held-out cohort's true liability.
 
 ## 0.8.4 — 2026-12-05
 

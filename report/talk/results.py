@@ -28,25 +28,85 @@ def add_results(d):
        alt="Residuals of Pearson–Aitken and Gibbs scores against nuclear-family quadrature.")
 
     s = d.content(
+        "PA is as close to Gibbs as Gibbs is to itself",
+        sub="A second Gibbs seed on the same cohort: gaps are 1 − correlation × 100,000",
+        beat="result", evidence="simulation",
+        link="That agreement looks perfect, but Gibbs is a sampler: two runs of the same families with different "
+             "seeds do not agree perfectly either, so we measured that gap.",
+        band="“PA equals Gibbs” is not distinguished from the sampler’s own noise.",
+        source="benchmarks/bench_accuracy_gibbsspread_20261206.csv · benchmarks/RESULTS.md Table 1.2 · LTpred v0.8.4",
+        key_points=["The middle column is two Gibbs runs of the same families, different seeds.",
+                    "Pearson–Aitken is closer to a Gibbs run than that, in every structure."],
+        notes="Gibbs is a Monte Carlo sampler, so two runs of the same families with different seeds differ. The "
+              "middle column is that seed-to-seed gap and the left column is the gap between Pearson–Aitken and one "
+              "of those runs, both as one minus the correlation. In all three family structures PA sits closer to a "
+              "Gibbs run than another Gibbs run does, by a ratio of about 0.58. So we cannot distinguish “PA equals "
+              "Gibbs” from the sampler’s own noise; what the evidence supports is that PA is at least as close to "
+              "Gibbs as Gibbs is to itself. Against the truth nothing changes: the correlation with true genetic "
+              "liability is 0.4092 for PA and 0.4093 for Gibbs in the parents cell. If PA were the exact posterior "
+              "mean the ratio would be one half, and 0.58 is a little above that, which is what a small approximation "
+              "error would do; this design does not test that, so we do not lean on it.\n\nElapsed time 12:00.",
+    )
+    top, _ = d.body_box(sub=True, band=True)
+    d.table(s, d.mx, top + 0.55, d.cw, [
+        ["Family structure", "1 − corr(PA, Gibbs)", "1 − corr(Gibbs, Gibbs)", "Ratio"],
+        ["Parents", "8.1", "14.3", "0.56"],
+        ["Parents + siblings", "9.0", "15.4", "0.59"],
+        ["Extended", "8.6", "14.8", "0.58"],
+    ], col_w=[3.3, 3.5, 3.7, d.cw - 10.5], size=19, row_h=0.66, align={1: "r", 2: "r", 3: "r"})
+
+    s = d.content(
         f"The same scores arrive {n['Nfoldpa']} times sooner",
         sub=f"Report Figure 4a: identical bounds, one thread, {n['Nlockfamilies']} nuclear families, {n['Nlockreps']} replicates",
         beat="result", evidence="timing",
         link="So the default solver is accurate. Because it is also deterministic, it can be compiled, and that is "
              "where the time goes.",
-        source="Report Figure 4a · benchmarks/bench_ltfhplus_compare_1thread.csv · LTpred v0.4.1, LTFGRS 1.0.1, "
-               "LTFHPlus 2.2.0 · Apple M2 Pro",
+        source="Report Figure 4a · benchmarks/bench_ltfhplus_compare_1thread_20261206.csv · LTpred v0.8.4, "
+               "LTFGRS 1.2.0, LTFHPlus 2.2.0 · Apple M2 Pro",
         key_points=["The axis is logarithmic: milliseconds per family.",
-                    "Same algorithm on each row; the difference is the implementation."],
-        notes="We gave LTpred and the R packages the same bounds and one thread each. Pearson–Aitken in LTFGRS takes "
-              f"9.12 milliseconds per family and LTpred takes 0.0064, which is {n['Nfoldpa']} times faster. For Gibbs the gain "
-              f"over LTFHPlus is {n['Nfoldgibbs']} times. LTFHPlus is our own package, so this is mostly a comparison "
-              "with ourselves.\n\nElapsed time 12:20.",
+                    "Same algorithm on each row: PA against PA, Gibbs against both R Gibbs implementations."],
+        notes="We gave LTpred and the R packages the same bounds and one thread each, with every arm warmed up on "
+              f"the full family set. Pearson–Aitken in LTFGRS 1.2.0 takes {n['Nlockmsltfgrspa']} milliseconds per family and LTpred takes "
+              f"{n['Nlockmsltpredpa']}, which is {n['Nfoldpa']} times faster. For Gibbs the gain is {n['Nfoldgibbs']} times over LTFHPlus and "
+              f"{n['Nfoldgibbsltfgrs']} times over LTFGRS, which now implements Gibbs as well. LTpred’s Gibbs is closer to each of them "
+              "than they are to each other. LTFHPlus is our own package, so this is mostly a comparison with "
+              "ourselves.\n\nElapsed time 12:50.",
     )
     figure_and_numbers(d, s, "speed", "a", [
         (n["Nfoldpa"] + "×", "Pearson–Aitken against LTFGRS in R"),
-        (n["Nfoldgibbs"] + "×", "Gibbs against LTFHPlus in R"),
+        (n["Nfoldgibbs"] + "–" + n["Nfoldgibbsltfgrs"] + "×", "Gibbs against the two R Gibbs implementations"),
     ], f"Scores agree with the R packages to RMSE {n['Nlockpa']} (PA) and {n['Nlockgibbs']} (Gibbs).",
        alt="Time per family for Pearson–Aitken and Gibbs in LTpred and in the R packages.")
+
+    s = d.content(
+        "A rerun found a fault in how we timed",
+        sub="The same 200 families on one thread: the archived run, then today’s tree twice",
+        beat="result", evidence="timing",
+        link=f"That {n['Nfoldpa']}× is new. It comes from rerunning the comparison against the current R release, and the "
+             "rerun also showed that the script behind the old number no longer reproduces it.",
+        band="Under the old contract, today’s code gives 117×.",
+        source="benchmarks/bench_ltfhplus_compare_1thread_20261206{,_oldcontract}.csv · LTpred v0.8.4, "
+               "LTFGRS 1.2.0 · Apple M2 Pro",
+        key_points=["The warm-up has to reach the kernel the timed call uses.",
+                    "The archived 1,425× stands: its tree had no 128-family switch."],
+        notes="LTpred’s Pearson–Aitken switches from a serial to a parallel kernel at 128 families. The old benchmark "
+              "warmed up on eight families, so it compiled the serial kernel, and the first call on 200 families paid "
+              f"for loading the parallel one: about {n['Nlockwarmltpredpa']} milliseconds, against 0.95 for the call that follows. On the tree "
+              "that produced the archived number there was no such switch, so its eight-family warm-up was enough "
+              "and 1,425× stands. On today’s tree the same script gives 117×, a sixteen-fold artefact of the contract "
+              f"that would have been quoted as a result. With the corrected contract the fold is {n['Nfoldpa']}×, 30% above the "
+              "archived one because both sides moved: LTpred’s warm PA is 35% faster per family than at v0.4.1, and "
+              "LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added a Gibbs implementation, which is the "
+              "fifth row on the previous slide. Another benchmark was using one core of this machine for the last "
+              "three minutes of the rerun, so read the timings as descriptive.\n\nElapsed time 14:00.",
+    )
+    top, _ = d.body_box(sub=True, band=True)
+    d.table(s, d.mx, top + 0.55, d.cw, [
+        ["Tree", "R release", "Warm-up", "LTpred PA, timed call", "LTFGRS PA / LTpred PA"],
+        ["v0.4.1", "LTFGRS 1.0.1", "8 families", "1.28 ± 0.02 ms", "1,425 ± 22×"],
+        ["v0.8.4", "LTFGRS 1.2.0", "8 families", "15.3 ± 0.7 ms", "117 ± 4×"],
+        ["v0.8.4", "LTFGRS 1.2.0", "200 families", "0.95 ± 0.01 ms", f"{n['Nfoldpa']} ± 25×"],
+    ], col_w=[1.1, 2.1, 1.75, 3.0, d.cw - 7.95], size=19, row_h=0.66, align={2: "c", 3: "r", 4: "r"})
 
     s = d.content(
         f"{n['Npopn']} register probands take 28 seconds",
@@ -62,7 +122,7 @@ def add_results(d):
               f"parent links and ages: {n['Npopsecs']} seconds and {n['Npoprss']} MiB at the largest size, or about {n['Npoprate']} probands "
               "per second. Each size was timed once after warm-up, so there is no interval on these points. The orange "
               "diamond is the three-generation example from the report, where each proband has a median of "
-              f"{n['Ndemorel']} relatives within three degrees.\n\nElapsed time 13:20.",
+              f"{n['Ndemorel']} relatives within three degrees.\n\nElapsed time 15:00.",
     )
     figure_and_numbers(d, s, "speed", "c", [
         (n["Npopsecs"] + " s", f"for {n['Npopn']} probands from {n['Npoppeople']} register rows"),
@@ -82,7 +142,7 @@ def add_results(d):
               f"the same simulated cohort. Ages alone give {n['Nncpadult']}, relatives alone {n['Nncpsinglek']}, and both together "
               f"{n['Nncpfull']}. Adding relatives to exactly the same proband bounds gave a paired gain of {n['Nncpadded']}. "
               "Sex and birth year are covariates in every analysis. In this design the relatives contribute more than "
-              "the ages do.\n\nElapsed time 14:40.",
+              "the ages do.\n\nElapsed time 16:20.",
     )
     figure_and_numbers(d, s, "power", "a", [
         (n["Nncpfull"] + "×", "LT-FH++ against case–control status"),
@@ -106,7 +166,7 @@ def add_results(d):
               "two analyses. For autism the counts were three, four and three, and for depression and schizophrenia no "
               "method found anything. Emil M. Pedersen was first author of that work. The paper itself concludes that "
               "there was little power improvement for ADHD, so the honest summary is that the gain is large for some "
-              "outcomes and absent for others.\n\nElapsed time 16:00.",
+              "outcomes and absent for others.\n\nElapsed time 17:40.",
     )
     top, bottom = d.body_box(sub=True, band=True)
     d.bar_chart(s, d.mx + 0.4, top + 0.1, d.cw - 0.8, bottom - top - 0.2,
@@ -127,7 +187,7 @@ def add_results(d):
               "every relative at that date and score from the family alone, with an incidence curve estimated from "
               f"earlier records. Thirty years later, {n['Ndemotop']}% of the top tenth had been diagnosed against "
               f"{n['Ndemobottom']}% of the bottom tenth; overall it was {n['Ndemooverall']}%. The intervals treat people as "
-              "independent, which they are not in a register with overlapping families, so read them as descriptive.\n\nElapsed time 17:10.",
+              "independent, which they are not in a register with overlapping families, so read them as descriptive.\n\nElapsed time 18:50.",
     )
     figure_and_numbers(d, s, "demo", "c", [
         (n["Ndemotop"] + "%", "diagnosed by 70 in the top score decile"),
@@ -137,18 +197,22 @@ def add_results(d):
 
     s = d.content(
         "Family history adds to a polygenic score",
-        sub="Report Figure 6c: five paired train and test simulations",
+        sub="Report Figure 6c: five paired train and test simulations; the combination is a ceiling",
         beat="result", evidence="simulation",
         link="But most cohorts with family records also have genotypes, so the practical question is whether "
              "the two scores overlap.",
         source="Report Figure 6c · benchmarks/bench_pgs_comparison.csv · LTpred v0.4.1",
         key_points=["The outcome is held-out R² with the true genetic liability.",
-                    "The combination is a two-fold cross-fitted linear model."],
+                    "The combination is a two-fold cross-fitted linear model, fitted on the truth."],
         notes=f"A polygenic score trained in half of each cohort reached an R² of {n['Nrspgs']} with true genetic liability "
               f"in the other half, and LT-FH reached {n['Nrsltfh']}. Combined they reached {n['Nrsjoint']}, a paired gain of "
               f"{n['Nrsadded']} over the polygenic score alone. Intuitively, the polygenic score sees the common variants it was "
               "trained on, while the family score sees everything the relatives share, measured with a great deal of "
-              "noise. In real data the combination should be fitted against observed outcomes.\n\nElapsed time 18:10.",
+              "noise. One caveat belongs with the combined number: its two weights were fitted against the held-out "
+              "cohort’s true liability, which no real analysis can observe, so it is an upper bound rather than a "
+              "deployable model. A deployable version fits the weights on the discovery half and applies them to the "
+              "held-out half; we have not run it. In real data the combination should be fitted against observed "
+              "outcomes.\n\nElapsed time 19:50.",
     )
     figure_and_numbers(d, s, "power", "c", [
         (n["Nrsjoint"], f"R² of the combination (PGS alone {n['Nrspgs']})"),

@@ -207,7 +207,7 @@ def add_takehome(d):
               "phenotypes: they use each woman’s own diagnosis. If we instead want to rank people for future risk, we "
               "withhold the person’s own status and censor every relative at the prediction date, so that a mother’s "
               "later diagnosis cannot leak into an earlier prediction. A risk in percent needs a further step, which is "
-              "calibration against observed outcomes. The package and the method papers are cited in CITATION.cff.\n\nElapsed time 20:30.",
+              "calibration against observed outcomes. The package and the method papers are cited in CITATION.cff.\n\nElapsed time 22:10.",
     )
     top, bottom = d.body_box(sub=True, band=True)
     left_w, right_x = 3.9, d.mx + 5.6

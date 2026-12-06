@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the LTpred methods seminar, revision 3, for package version 0.8.4.
+"""Build the LTpred methods seminar, revision 4, for package version 0.8.4.
 
     ~/anaconda3/bin/python report/talk/build_deck.py --pdf --previews
 
@@ -25,12 +25,18 @@ OTHERS = MARKS[4]                   # slate: the published methods
 OURS = MARKS[0]                     # blue: LTpred
 PAPERS = "Hujoel et al. 2020 · Pedersen et al. 2022, 2023 · Dybdahl Krebs et al. 2024"
 COLUMNS = ["Relatives", "Onset ages", "Uncertain onset timing", "Time per family"]
-PUBLISHED = [
-    ("LT-FH", ["yes", ("no", "one threshold"), None, None], OTHERS),
-    ("ADuLT", [("no", "proband only"), "yes", ("part", "pins each onset"), None], OTHERS),
-    ("LT-FH++", ["yes", "yes", ("part", "pins each onset"), ("part", "51 ms in R")], OTHERS),
-    ("PA-FGRS", ["yes", ("part", "for controls only"), "yes", ("part", "9 ms in R")], OTHERS),
-]
+
+
+def published(n):
+    """The published rows of the gap matrix; the last column is our own matched R timing."""
+    return [
+        ("LT-FH", ["yes", ("no", "one threshold"), None, None], OTHERS),
+        ("ADuLT", [("no", "proband only"), "yes", ("part", "pins each onset"), None], OTHERS),
+        ("LT-FH++", ["yes", "yes", ("part", "pins each onset"),
+                     ("part", f"{n['Nlockmsltfhplus']} ms in R")], OTHERS),
+        ("PA-FGRS", ["yes", ("part", "for controls only"), "yes",
+                     ("part", f"{n['Nlockmsltfgrspa']} ms in R")], OTHERS),
+    ]
 
 
 def add_history(d):
@@ -63,7 +69,7 @@ def add_history(d):
 def add_gap(d, filled):
     n = numbers()
     if filled:
-        ours = ["yes", "yes", ("yes", "choose the encoding"), ("yes", "0.006 ms")]
+        ours = ["yes", "yes", ("yes", "choose the encoding"), ("yes", f"{n['Nlockmsltpredpa']} ms")]
         s = d.content(
             "One package now covers every column", beat="meaning",
             sub="The matrix from the start of the talk, with our row filled in",
@@ -76,7 +82,7 @@ def add_gap(d, filled):
                   "adds is that they are the same call with a different argument, and that the deterministic solver "
                   f"is {n['Nfoldpa']} times faster than its R counterpart. The package also fits heritability from "
                   "independent families and extracts pedigrees from register rows, which are in the report and the "
-                  "backup slides. It is, to a first approximation, a port. It is a fairly quick port.\n\nElapsed time 19:50.",
+                  "backup slides. It is, to a first approximation, a port. It is a fairly quick port.\n\nElapsed time 21:30.",
         )
     else:
         ours = [(None, "to be shown")] * 4
@@ -94,7 +100,7 @@ def add_gap(d, filled):
                   "timed, LTFHPlus and LTFGRS; we did not time the other two. Our row is still empty.\n\nElapsed time 3:10.",
         )
     top, _ = d.body_box(sub=True, band=filled)
-    d.gap_matrix(s, d.mx, top + 0.05, d.cw, COLUMNS, PUBLISHED + [("LTpred", ours, OURS)], highlight=4,
+    d.gap_matrix(s, d.mx, top + 0.05, d.cw, COLUMNS, published(n) + [("LTpred", ours, OURS)], highlight=4,
                  row_h=0.6, head_h=0.62, label_w=2.0, size=17)
 
 
@@ -202,7 +208,7 @@ def add_limits(d):
               f"all birth cohorts turns a cohort trend into association signal: a null inflation of {n['Nlgcsingle']} in our "
               "simulation. Third, pinning onsets is too confident when onset timing is noisy. Finally, everything we "
               "have shown from LTpred itself is simulated; the real-data results are from the R packages. A faster "
-              "solver repairs none of this. One can at least estimate the wrong answer quite precisely.\n\nElapsed time 19:10.",
+              "solver repairs none of this. One can at least estimate the wrong answer quite precisely.\n\nElapsed time 20:50.",
     )
     top, bottom = d.body_box(sub=True)
     fx, _, fw, _ = place(d, s, "calibration", "a", d.mx, top, 7.0, bottom - top - 0.1,
@@ -226,7 +232,7 @@ def build(outdir):
             notes="LTpred estimates a person’s genetic liability to a disease from the diagnoses and ages of their "
                   "family, without genotypes. The models are published; four of them, two of which we developed. The "
                   "package puts them behind one estimator and makes them fast enough for a register. Start with two "
-                  "families.\n\nMethods seminar for statistical geneticists and register researchers. Talk revision 3 "
+                  "families.\n\nMethods seminar for statistical geneticists and register researchers. Talk revision 4 "
                   "describes LTpred v0.8.4.\n\nElapsed time 0:25.")
     d.section("Why")
     add_opening(d)

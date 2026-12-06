@@ -203,7 +203,8 @@ would otherwise use.
 effective-$N$ proxy the script prints. Two probands show the shrinkage
 behind it: an affected one gets $\hat{\mu}_i=+0.947$ with posterior
 variance $0.271$, an unaffected one $-0.119$ with variance $0.430$.
-RESULTS §4 replicates this design (causal-SNP NCP ratio 1.47×).
+RESULTS §4 replicates this design (causal-SNP NCP ratio 1.49× in ten
+replicates; the archived three-replicate run gave 1.47×).
 
 ADuLT ties the baseline for a structural reason, not by coincidence:
 with no relatives and a single lifetime $T$ it is a monotone relabelling

@@ -88,3 +88,46 @@ def add_backup(d):
         s = d.content(title, sub=sub, evidence="simulation", source=source, notes=notes)
         top, bottom = d.body_box(sub=True)
         place(d, s, name, letter, d.mx, top, d.cw, bottom - top - 0.1, alt)
+
+    s = d.content(
+        "Backup: the rerun, arm by arm",
+        sub="200 nuclear families, one thread, twelve replicates, full-size warm-up",
+        source="benchmarks/bench_ltfhplus_compare_1thread_20261206.csv · LTpred v0.8.4 · Apple M2 Pro",
+        notes="Warm-up is the first full-size call and warm is the identical call that follows. The LTpred PA row is "
+              "the one to read for the contract: about 129 milliseconds on the first call and 0.95 on the second. The "
+              "agreement is in the ledger: LTpred’s Gibbs is 0.0040 from each R Gibbs implementation while the two R "
+              "implementations are 0.0051 from each other, and the two PA implementations are 0.00008 apart. LTFGRS "
+              "1.2.0’s PA arm peaks about 107 MiB above 1.0.1’s, so the archived memory row is a statement about a "
+              "superseded release. Another benchmark occupied one core of this machine for the last three minutes of "
+              "the run, so the timing columns are descriptive.",
+    )
+    top, _ = d.body_box(sub=True)
+    d.table(s, d.mx, top + 0.15, d.cw, [
+        ["Arm", "Warm-up s", "Warm s", "ms per family", "Peak RSS MiB"],
+        ["LTFHPlus 2.2.0 Gibbs", "9.854 ± 0.106", "9.878 ± 0.072", "49.39 ± 0.36", "440.5 ± 0.9"],
+        ["LTFGRS 1.2.0 Gibbs", "9.907 ± 0.070", "9.997 ± 0.074", "49.98 ± 0.37", "435.1 ± 0.8"],
+        ["LTFGRS 1.2.0 PA", "1.791 ± 0.013", "1.763 ± 0.010", "8.81 ± 0.05", "367.1 ± 1.3"],
+        ["LTpred Gibbs", "6.011 ± 0.025", "5.900 ± 0.034", "29.50 ± 0.17", "179.8 ± 0.1"],
+        ["LTpred PA", "0.1287 ± 0.0046", "0.00095 ± 0.00001", "0.00476 ± 0.00006", "178.5 ± 0.1"],
+    ], col_w=[2.75, 2.3, 2.35, 2.35, d.cw - 9.75], size=17, row_h=0.6, align={1: "r", 2: "r", 3: "r", 4: "r"})
+
+    s = d.content(
+        "Backup: can the suite fail?",
+        sub="Four deliberate degradations that the suite’s own metrics must flag; three replicates each",
+        source="benchmarks/bench_flip_checks.csv · benchmarks/RESULTS.md §37 · LTpred v0.8.4",
+        notes="A benchmark suite that has never failed is not evidence, so this script degrades the inputs or the "
+              "settings of four existing cells and requires the suite’s own metric to notice. All four degradations "
+              "were flagged in every replicate, twelve of twelve. Two of the intact arms double as reproductions: the "
+              "permuted-score check’s intact NCP ratio of 1.34 to 1.48 brackets the committed 1.47, and the "
+              "wrong-heritability check’s degraded slope of 2.18 to 2.44 matches the 2.24 on the limits slide. The "
+              "degradations are coarse, so this proves that the metrics are wired to the right quantities, not that "
+              "the suite is finely calibrated.",
+    )
+    top, _ = d.body_box(sub=True)
+    d.table(s, d.mx, top + 0.15, d.cw, [
+        ["Check", "Degradation", "Metric", "Intact", "Degraded"],
+        ["F1", "Gibbs draws ÷ 10", "1 − corr(PA, Gibbs)", "0.00007–0.00009", "0.00066–0.00076"],
+        ["F2", "Liability score permuted", "Causal-SNP NCP ratio", "1.34–1.48", "−0.07 to +0.02"],
+        ["F3", "h² assumed 0.2 (truth 0.5)", "Calibration slope", "0.94–1.07", "2.18–2.44"],
+        ["F4", "Relatives’ bounds shuffled", "corr(estimate, true g)", "0.38–0.46", "0.21–0.28"],
+    ], col_w=[1.15, 3.3, 2.95, 2.2, d.cw - 9.6], size=17, row_h=0.6, align={3: "r", 4: "r"})
