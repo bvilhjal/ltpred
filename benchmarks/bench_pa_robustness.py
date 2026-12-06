@@ -112,9 +112,10 @@ def fold_order(fam_vec, prev, n_fam, n_orders, seed, h2=0.5):
 
 
 def _mean_se(vals):
+    """Mean and SE across seeds; a single seed has no SE (NaN, not 0.0)."""
     vals = np.asarray(vals, float)
     if len(vals) < 2:
-        return float(vals[0]), 0.0
+        return float(vals[0]), np.nan
     return float(vals.mean()), float(vals.std(ddof=1) / np.sqrt(len(vals)))
 
 

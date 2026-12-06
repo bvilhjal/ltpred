@@ -38,6 +38,27 @@ tbl <- read.csv(in_csv, stringsAsFactors = FALSE)
 tbl$lower <- as.numeric(tbl$lower)
 tbl$upper <- as.numeric(tbl$upper)
 
+# Same time contract as the Python arms (bench_ltfhplus_compare.py worker_main):
+# warm up on the *full* family set, then time an identical second call, and
+# record the warm-up (first-call) time separately. A small warm-up subset is not
+# enough for a microsecond-scale estimator: ltpred's PA switches from the serial
+# to the parallel kernel at 128 families, so an 8-family warm-up leaves the
+# kernel the timed call actually uses uncompiled and charges its load to the
+# measurement. Warming every arm at full size keeps the contract identical
+# across arms and makes the first-call cost visible instead of hidden.
+set.seed(seed)
+t_warm <- proc.time()[["elapsed"]]
+invisible(estimate_liability(
+  .tbl = tbl,
+  h2 = h2,
+  pid = "indiv_ID",
+  fam_id = "fam_ID",
+  role = "role",
+  out = c("genetic"),
+  tol = tol
+))
+seconds_warmup <- proc.time()[["elapsed"]] - t_warm
+
 set.seed(seed)
 t0 <- proc.time()[["elapsed"]]
 est <- estimate_liability(
@@ -56,6 +77,7 @@ out <- data.frame(
   genetic_est = est$genetic_est,
   genetic_se = est$genetic_se,
   seconds = elapsed,
+  seconds_warmup_full = seconds_warmup,
   workers = future::nbrOfWorkers(),
   seed = seed,
   r_version = R.version.string,
@@ -64,5 +86,6 @@ out <- data.frame(
   stringsAsFactors = FALSE
 )
 write.csv(out, out_csv, row.names = FALSE)
-cat(sprintf("LTFHPlus %s  workers=%s  seed=%d  families=%d  seconds=%.3f\n",
-            out$ltfhplus_version[1], out$workers[1], seed, nrow(out), elapsed))
+cat(sprintf("LTFHPlus %s  workers=%s  seed=%d  families=%d  seconds=%.3f  warmup=%.3f\n",
+            out$ltfhplus_version[1], out$workers[1], seed, nrow(out), elapsed,
+            seconds_warmup))

@@ -1,0 +1,13 @@
+check,metric,intact,degraded,expected,passed,rep,seed,lambda_gc_degraded
+F1 gibbs draws /10,"1 - corr(PA, Gibbs)",8.58657580493638e-05,0.0007647582930586649,degraded >= 2.0x intact,True,0,1,
+F2 score permuted,causal-SNP NCP ratio / c-c,1.3768514163363392,-0.05074351600732368,degraded <= 1.10,True,0,1,0.9778558830728669
+F3 h2 assumed 0.2,calibration slope,0.970637821701281,2.2452172432530686,|degraded - 1| >= 0.20,True,0,1,
+F4 relatives shuffled,"corr(estimate, true g)",0.38451431944790343,0.23433566237527642,intact - degraded >= 0.02,True,0,1,
+F1 gibbs draws /10,"1 - corr(PA, Gibbs)",6.959918343085736e-05,0.0006596912933821697,degraded >= 2.0x intact,True,1,2,
+F2 score permuted,causal-SNP NCP ratio / c-c,1.3355250098637599,-0.06850252494227418,degraded <= 1.10,True,1,2,1.0092127897866718
+F3 h2 assumed 0.2,calibration slope,1.0700034698029608,2.442495777118361,|degraded - 1| >= 0.20,True,1,2,
+F4 relatives shuffled,"corr(estimate, true g)",0.4605225461701948,0.28294438669137056,intact - degraded >= 0.02,True,1,2,
+F1 gibbs draws /10,"1 - corr(PA, Gibbs)",7.977671114922646e-05,0.0007352543584414617,degraded >= 2.0x intact,True,2,3,
+F2 score permuted,causal-SNP NCP ratio / c-c,1.4842565686892661,0.020468801843807935,degraded <= 1.10,True,2,3,1.0128794457403258
+F3 h2 assumed 0.2,calibration slope,0.9413442471010603,2.1765996016539813,|degraded - 1| >= 0.20,True,2,3,
+F4 relatives shuffled,"corr(estimate, true g)",0.3983294802841259,0.2128938602524958,intact - degraded >= 0.02,True,2,3,

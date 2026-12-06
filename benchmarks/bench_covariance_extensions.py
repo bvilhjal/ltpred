@@ -95,12 +95,15 @@ def _metrics(est, truth):
 
 
 def summarise_t(values):
-    """Mean and 95% t CI across replicates (pairing away simulation noise)."""
+    """Mean and 95% t CI across replicates (pairing away simulation noise).
+
+    One replicate has no spread, so the half-width is NaN rather than 0.0: a
+    zero here would read as a measured interval of zero width."""
     v = np.asarray(values, dtype=float)
     v = v[np.isfinite(v)]
     mean = float(np.mean(v))
     if len(v) <= 1:
-        return mean, 0.0
+        return mean, np.nan
     se = float(np.std(v, ddof=1) / np.sqrt(len(v)))
     return mean, float(student_t.ppf(0.975, len(v) - 1) * se)
 

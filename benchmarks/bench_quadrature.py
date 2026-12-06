@@ -123,23 +123,26 @@ def main():
                             encoding=encoding, seed=seed, engine=name,
                             seconds=t, ms_per_family=1000.0 * t / args.n_fam,
                             corr_truth=float(np.corrcoef(e, true_g)[0, 1])))
+                    # Keep this cell's comparison rows so the printed line below
+                    # reports this cell, not the first one in the table.
+                    cell_cmp = {}
                     for a, b in (("pa", "quadrature"), ("gibbs", "quadrature"),
                                  ("pa", "gibbs")):
                         diff = est[a] - est[b]
-                        rows.append(dict(
+                        cell_cmp[f"{a}_vs_{b}"] = dict(
                             structure="+".join(structure), prevalence=prev,
                             encoding=encoding, seed=seed, engine=f"{a}_vs_{b}",
                             seconds="", ms_per_family="",
                             corr_truth=float(np.corrcoef(est[a], est[b])[0, 1]),
                             rmse=float(np.sqrt(np.mean(diff ** 2))),
-                            max_abs=float(np.max(np.abs(diff)))))
-                    pa_row = next(r for r in rows
-                                  if r["engine"] == "pa_vs_quadrature")
+                            max_abs=float(np.max(np.abs(diff))))
+                    rows.extend(cell_cmp.values())
+                    pa_row = cell_cmp["pa_vs_quadrature"]
                     print(f"{'+'.join(structure):12s} K={prev:4.2f} "
                           f"{encoding:8s} seed {seed}: "
                           f"RMSE(PA,quad)={pa_row['rmse']:.4f}  "
                           f"corr(PA,truth)="
-                          f"{next(r['corr_truth'] for r in rows if r['engine'] == 'pa' and r['seed'] == seed and r['structure'] == '+'.join(structure) and r['prevalence'] == prev and r['encoding'] == encoding):.4f}"
+                          f"{float(np.corrcoef(est['pa'], true_g)[0, 1]):.4f}"
                           f"  {secs['quadrature'] / secs['pa']:.0f}x PA time"
                           f"  quad {1000 * secs['quadrature'] / args.n_fam:.2f} ms/fam")
 

@@ -155,23 +155,35 @@ def families_from_tbl_k(path):
 
 
 def worker_main(args):
-    """Isolated estimator process; mirrors bench_ltfhplus_compare's worker."""
+    """Isolated estimator process; mirrors bench_ltfhplus_compare's worker.
+
+    Warm-up runs on the full family set for the same reason as there: ltpred's
+    PA switches from the serial to the parallel kernel at 128 families, so a
+    small warm-up slice leaves the timed call's kernel uncompiled and charges
+    its load to the measurement. The warm-up time is written out as
+    ``seconds_warmup_full``.
+    """
     families = families_from_tbl_k(args.tbl)
-    warm = families[: min(8, len(families))]
     if args.mixture:
-        estimate(warm, args.h2, "pa", tol=args.tol, use_mixture=True)
+        t0 = time.perf_counter()
+        estimate(families, args.h2, "pa", tol=args.tol, use_mixture=True)
+        warmup = time.perf_counter() - t0
         t0 = time.perf_counter()
         est, _ = estimate(families, args.h2, "pa", tol=args.tol,
                           use_mixture=True)
         label = "pa_mixture"
     elif args.worker == "pa":        # pragma: no cover - anchor arm
-        estimate(warm, args.h2, "pa", tol=args.tol)
+        t0 = time.perf_counter()
+        estimate(families, args.h2, "pa", tol=args.tol)
+        warmup = time.perf_counter() - t0
         t0 = time.perf_counter()
         est, _ = estimate(families, args.h2, "pa", tol=args.tol)
         label = "pa"
     else:
-        estimate(warm, args.h2, "gibbs", n_sim=args.n_sim,
+        t0 = time.perf_counter()
+        estimate(families, args.h2, "gibbs", n_sim=args.n_sim,
                  burn_in=args.burn_in, tol=args.tol, seed=args.seed)
+        warmup = time.perf_counter() - t0
         t0 = time.perf_counter()
         est, _ = estimate(families, args.h2, "gibbs", n_sim=args.n_sim,
                           burn_in=args.burn_in, tol=args.tol,
@@ -185,10 +197,13 @@ def worker_main(args):
             seen.add(key)
             fam_ids.append(key)
     write_rows(args.out, [dict(fam_ID=fid, genetic_est=float(value),
-                               seconds=seconds, method=label)
+                               seconds=seconds, seconds_warmup_full=warmup,
+                               method=label)
                           for fid, value in zip(fam_ids, est)],
-               fields=("fam_ID", "genetic_est", "seconds", "method"))
-    print(f"ltpred {label}  families={len(fam_ids)}  seconds={seconds:.4f}")
+               fields=("fam_ID", "genetic_est", "seconds",
+                       "seconds_warmup_full", "method"))
+    print(f"ltpred {label}  families={len(fam_ids)}  seconds={seconds:.4f}  "
+          f"warmup={warmup:.4f}")
     return 0
 
 
@@ -349,6 +364,16 @@ def main():
             openblas_num_threads=os.environ.get("OPENBLAS_NUM_THREADS", ""),
             r_workers=args.workers, h2=H2, prevalence=PREV, tol=TOL,
             n_sim=N_SIM, burn_in=BURN_IN))
+
+    # Carry the environment onto every row as well as the trailing meta row: a
+    # reader (or a script) that takes a single estimator row otherwise sees
+    # blank version and thread fields, and the lock cannot be attributed to the
+    # R package release that produced it.
+    environment = next(r for r in rows_out if r["estimator"] == "environment")
+    for r in rows_out:
+        for key, value in environment.items():
+            if key not in ("rep", "panel", "estimator"):
+                r.setdefault(key, value)
 
     fields = []
     for r in rows_out:

@@ -146,8 +146,9 @@ def main():
         for key in keys:
             values = np.asarray([rep[key] for rep in reps])
             m[key] = float(values.mean())
+            # A single replicate has no standard error: NaN, never 0.0.
             m[f"se_{key}"] = (float(values.std(ddof=1) / np.sqrt(args.reps))
-                               if args.reps > 1 else 0.0)
+                               if args.reps > 1 else np.nan)
         rows.append(m)
         print("  R=%.1f/30y | stratified-null λ_GC: cohort-aware=%.2f±%.2f  "
               "single-K=%.2f±%.2f  case/control=%.2f±%.2f | "

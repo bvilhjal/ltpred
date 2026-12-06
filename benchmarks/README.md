@@ -165,12 +165,28 @@ follow these groups. Scripts whose Output is `stdout` archive no artifact.
 
 | Script | Measures | Output |
 |---|---|---|
-| `bench_ltfhplus_compare.py` | **opt-in** lock against LTFHPlus Gibbs and LTFGRS PA: scores, per-family time, fold times, isolated peak RSS (exits 2 without R or LTFHPlus) | `bench_ltfhplus_compare*.csv` |
+| `bench_ltfhplus_compare.py` | **opt-in** lock against LTFHPlus Gibbs and LTFGRS PA **and Gibbs** (the Gibbs arm needs LTFGRS ≥ 1.2.0; older installs skip it): scores, per-family time, fold times, isolated peak RSS (exits 2 without R or LTFHPlus) | `bench_ltfhplus_compare*.csv` |
 | `bench_personalised_compare.py` | **opt-in** lock on the LT-FH++ features beyond the classic bounds: age-CIP personalised intervals/pins vs LTFHPlus Gibbs, and the PA-FGRS censoring mixture vs LTFGRS `useMixture=TRUE` under each package's own input encoding (exits 2 without R, LTFHPlus or LTFGRS) | `bench_personalised_compare.csv` |
 | `bench_scaling.py` | wall-clock scaling with #families and family size; families/s and speed-up | `bench_scaling.csv` |
 | `bench_quadrature.py` | the quadrature engine on its own scope: accuracy vs PA/Gibbs (quadrature as the near-exact reference) and per-family cost | `bench_quadrature.csv` |
 | `bench_population_scale.py` | cohort-scale throughput of the register pipeline (10k/50k/200k probands) and array PA (350k rows), the same-shape number as published scaling claims | `bench_population_scale.csv` |
 | `bench_time_memory.py` | matched package versions: first-call and warm runtime, process RSS and call-allocation peaks for graph construction, PA batching and register scoring, with exact output agreement | JSON capsule (`--output`) |
+
+**Verification**
+
+| Script | Measures | Output |
+|---|---|---|
+| `bench_flip_checks.py` | four deliberate degradations (Gibbs draws ÷10, permuted score, wrong h², shuffled relatives) that the suite's own metrics must flag; exits 1 if any check fails to notice | `bench_flip_checks.csv` |
+
+**Time contract for the R-package locks.** Every arm in `bench_ltfhplus_compare.py`
+and `bench_personalised_compare.py` warms up on the **full** family set and then
+times an identical second call; the warm-up (first call) is recorded separately
+as `seconds_*_warmup_full`. A small warm-up slice is not enough: ltpred's PA
+switches from the serial to the parallel kernel at 128 families, so an 8-family
+warm-up left the timed call's kernel unloaded and charged its load to the
+measurement (14.3 ms instead of 0.74 ms for 200 families). R arms are seeded
+(LTFHPlus and the LTFGRS Gibbs arm) and record their seed; the LTFGRS PA arm is
+deterministic and needs none.
 
 `_common.py` holds the shared simulation, estimation, GWAS, replicate-summary,
 CSV-writing and plotting helpers, plus a minimal PLINK `.bed` reader for the

@@ -36,23 +36,29 @@ def _metrics(est, true_g, status):
 
 METRICS = ("corr_gibbs", "corr_pa", "slope_gibbs", "slope_pa",
            "rmse_gibbs", "rmse_pa", "eff_n_proxy_gibbs", "eff_n_proxy_pa",
-           "gibbs_pa_corr")
+           "gibbs_pa_corr", "gibbs_gibbs_corr")
 
 
-def run(n_fam, h2s, prevs, n_sim, seed, reps):
-    cells = [(sname, h2, prev) for sname in STRUCTURES for h2 in h2s
+def run(n_fam, h2s, prevs, n_sim, seed, reps, structures=None):
+    structures = structures or STRUCTURES
+    cells = [(sname, h2, prev) for sname in structures for h2 in h2s
              for prev in prevs]
     acc = {cell: {k: [] for k in METRICS} for cell in cells}
     timings = {cell: [] for cell in cells}
     for rep in range(reps):
         print(f"\nreplicate {rep + 1}/{reps} (seed {seed + rep})")
-        for sname, fam_vec in STRUCTURES.items():
+        for sname, fam_vec in structures.items():
             for h2 in h2s:
                 for prev in prevs:
                     sim = simulate_families(fam_vec, h2, prev, n_fam, seed + rep)
                     true_g, status = sim.genetic, sim.status["o"]
                     gibbs, t_g = estimate(sim.families, h2, "gibbs", n_sim=n_sim,
                                           seed=seed + rep)
+                    # A second sampler seed on the same cohort gives the Gibbs
+                    # Monte-Carlo spread directly, so the PA-Gibbs gap can be
+                    # compared with it instead of being read as exact equality.
+                    gibbs2, _ = estimate(sim.families, h2, "gibbs", n_sim=n_sim,
+                                         seed=seed + rep + 500_000)
                     pa, t_p = estimate(sim.families, h2, "pearson-aitken")
                     cg = _metrics(gibbs, true_g, status)
                     cp = _metrics(pa, true_g, status)
@@ -61,14 +67,16 @@ def run(n_fam, h2s, prevs, n_sim, seed, reps):
                                 rmse_gibbs=cg[2], rmse_pa=cp[2],
                                 eff_n_proxy_gibbs=cg[3],
                                 eff_n_proxy_pa=cp[3],
-                                gibbs_pa_corr=np.corrcoef(gibbs, pa)[0, 1])
+                                gibbs_pa_corr=np.corrcoef(gibbs, pa)[0, 1],
+                                gibbs_gibbs_corr=np.corrcoef(gibbs, gibbs2)[0, 1])
                     for k, v in vals.items():
                         acc[(sname, h2, prev)][k].append(v)
                     timings[(sname, h2, prev)].append((t_g, t_p))
                     print(f"  {sname:14s} h2={h2:.1f} K={prev:.2f} | "
                           f"corr PA={cp[0]:.3f} Gibbs={cg[0]:.3f} | "
                           f"PA eff-N proxy={cp[3]:.2f}x | "
-                          f"agree={vals['gibbs_pa_corr']:.4f} | "
+                          f"agree={vals['gibbs_pa_corr']:.4f} "
+                          f"(Gibbs vs Gibbs {vals['gibbs_gibbs_corr']:.4f}) | "
                           f"t: {t_g:.2f}s / {t_p:.3f}s")
     rows = []
     print("\nacross-seed means ± SE (sd/sqrt(reps)):")
@@ -86,7 +94,9 @@ def run(n_fam, h2s, prevs, n_sim, seed, reps):
               f"Gibbs={row['corr_gibbs']:.3f}±{row['se_corr_gibbs']:.3f} | "
               f"PA eff-N proxy={row['eff_n_proxy_pa']:.2f}"
               f"±{row['se_eff_n_proxy_pa']:.2f}x | "
-              f"agree={row['gibbs_pa_corr']:.4f}±{row['se_gibbs_pa_corr']:.4f}")
+              f"agree={row['gibbs_pa_corr']:.5f}±{row['se_gibbs_pa_corr']:.5f} "
+              f"(Gibbs vs Gibbs {row['gibbs_gibbs_corr']:.5f}"
+              f"±{row['se_gibbs_gibbs_corr']:.5f})")
     return rows
 
 
@@ -102,6 +112,9 @@ def main():
     ap.add_argument("--n-sim", type=int, default=25_000)
     ap.add_argument("--reps", type=int, default=5,
                     help="independent seeds per grid cell (seed, seed+1, ...)")
+    ap.add_argument("--structures", nargs="+", default=None,
+                    choices=sorted(STRUCTURES),
+                    help="subset of the family structures (default: all three)")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
     if args.reps < 1:
@@ -116,7 +129,10 @@ def main():
              seed=args.seed + 10_000)
     estimate(warm.families, args.h2[0], "pearson-aitken")
 
-    rows = run(args.n_fam, args.h2, args.prev, args.n_sim, args.seed, args.reps)
+    structures = (None if args.structures is None
+                  else {k: STRUCTURES[k] for k in args.structures})
+    rows = run(args.n_fam, args.h2, args.prev, args.n_sim, args.seed, args.reps,
+               structures=structures)
     path = write_csv(rows)
     print(f"\nwrote {os.path.basename(path)}")
     print(f"total runtime: {(time.perf_counter() - t_start) / 60:.1f} min")

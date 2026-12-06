@@ -3,7 +3,7 @@
 The evidence ledger for the scripts in this directory. §§1–30 and §32 are
 simulation and cross-package results, each backed by a committed CSV beside its
 script except §17 and §18 (stdout only); §31 and §33 summarise JSON capsules
-under [`results/`](results/). How to run and archive a benchmark is in the
+under [`results/`](results/); §37 checks that the suite can fail. How to run and archive a benchmark is in the
 [README](README.md); `scripts/check_evidence.py` pins the release-defining
 numbers here to their artifacts. Nothing here is a timing or validation of the
 current source tree: each value applies to its recorded design and provenance,
@@ -31,6 +31,7 @@ arm64); stack B is Python 3.10.20, NumPy 1.26.4, SciPy 1.15.3.
 | 2026-09-21 | — | §21 accuracy | BLAS 1 | Cholesky `h2 A` draw, 2026-09-03 design |
 | 2026-09-23 | v0.7.1 `5b42b13` | §21 throughput | BLAS 1 | one-minute load 2.1 |
 | 2026-09-09, 09-16, 09-23 | v0.6.1, dev, v0.7.1 | §31, §33, §31a | per capsule README | JSON capsules |
+| 2026-12-06 | v0.8.4 `999c56b` | §1 (second Gibbs seed), §4 (ten replicates), §30, §34, §37 (flip checks) | A, Numba 1 (`bench_ltfhplus_compare`) or 4, BLAS 1 | revision reruns against LTFGRS 1.2.0 under the corrected warm-up contract; one-minute load 2.11 → 4.73 in the last three minutes of the §30 rerun, so its timings are descriptive |
 
 Runs before `run_manifest.jsonl` was reinstated on 2026-09-03 have no
 surviving per-run source record.
@@ -60,10 +61,10 @@ screen applied under `sampling="population"`.
 
 | finding | evidence | § |
 |---|---|---|
-| **PA is the right default for the tested single-trait, no-mixture work.** | Mean corr(PA, Gibbs) 0.9995–1.0000 over the 27-cell grid (five seeds per cell); the stressful-pedigree benchmark remains at least 0.9991 (worst single-seed 0.99916); indistinguishable downstream causal-NCP results. In the 4-thread timing run the PA object path is **392–518× faster** than grouped Gibbs. The ratio is not thread-count-free (Gibbs is parallel, the PA object path largely serial): quote it with its thread count or not at all. | 1, 2, 14 |
+| **PA is the right default for the tested single-trait, no-mixture work.** | Mean corr(PA, Gibbs) 0.9995–1.0000 over the 27-cell grid (five seeds per cell); the stressful-pedigree benchmark remains at least 0.9991 (worst single-seed 0.99916); indistinguishable downstream causal-NCP results. A second Gibbs seed on the same cohort puts the PA–Gibbs gap at 0.58× the Gibbs seed-to-seed gap, so the agreement is not distinguished from sampler noise (Table 1.2). In the 4-thread timing run the PA object path is **392–518× faster** than grouped Gibbs. The ratio is not thread-count-free (Gibbs is parallel, the PA object path largely serial): quote it with its thread count or not at all. | 1, 2, 14 |
 | **ltpred Gibbs matches public LTFHPlus on the same families.** | Against LTFHPlus 2.2.0, corr = 0.9999, RMSE = 0.0041 ± 0.0002 (200 nuclear families, three cohorts, the R package's own Gibbs settings). | 30 |
-| **Public PA is LTFGRS, not LTFHPlus** (LTFHPlus 2.2.0 is Gibbs-only). | ltpred PA and LTFGRS 1.0.1 `method="PA"` agree at corr = 1.0000 (RMSE 0.000087 ± 0.000008). Same-algorithm folds on this machine: **6.786 ± 0.079×** (LTFHPlus Gibbs / ltpred Gibbs), **1418 ± 30×** (LTFGRS PA / ltpred PA). Mixing algorithms, LTFHPlus / ltpred PA is **8086 ± 250×**, which is not "LT-FH++, but faster". | 30 |
-| **Classic LT-FH improves simulated independent-SNP causal NCP, with mean null λ_GC near one.** | Causal-SNP NCP ratio **1.47 ± 0.04×** over case/control by PA or Gibbs across three independent-SNP replicates. | 4 |
+| **Public PA is LTFGRS, not LTFHPlus** (LTFHPlus 2.2.0 is Gibbs-only; since 1.2.0 LTFGRS implements Gibbs as well as PA). | ltpred PA and LTFGRS `method="PA"` agree at corr = 1.0000 (RMSE 0.000087 ± 0.000008 against 1.0.1; 0.000080 against 1.2.0). Same-algorithm folds on this machine at 4 threads: **6.786 ± 0.079×** (LTFHPlus Gibbs / ltpred Gibbs), **1418 ± 30×** (LTFGRS PA / ltpred PA); mixing algorithms, LTFHPlus / ltpred PA is **8086 ± 250×**, which is not "LT-FH++, but faster". **The 4-thread folds predate the 2026-12-06 time-contract revision and the LTFGRS 1.2.0 Gibbs arm — see §30's revision subsection before quoting them.** | 30 |
+| **Classic LT-FH improves simulated independent-SNP causal NCP, with mean null λ_GC near one.** | Causal-SNP NCP ratio **1.47 ± 0.04×** over case/control by PA or Gibbs across three independent-SNP replicates; a ten-replicate rerun on 2026-12-06 gives **1.49 ± 0.02×** (95% CI [1.46, 1.53], null λ_GC 1.020 ± 0.010). See §4's revision subsection before quoting the three-replicate cells: the current tree does not reproduce their Gibbs row. | 4 |
 | **Full personalised LT-FH++ adds independent-SNP NCP beyond matched ADuLT.** | Same age/sex/cohort proband bounds: ADuLT **1.049 ± 0.004×**, full LT-FH++ **1.194 ± 0.006×**; paired increment **+0.1454 ± 0.0155** NCP-ratio units (95% CI half-width). LT-FH++ adjusted calibration slope **1.004 ± 0.015**, mean PA/Gibbs agreement 0.99998. | 15 |
 | **Cohort-blind family thresholds inflate stratified-null λ_GC; cohort-aware thresholds do not.** | At a 4× lifetime-prevalence trend per 30 birth years: single-K **16.460 ± 0.399**, cohort-specific K **1.007 ± 0.040**; independent null SNPs near 1 for every method. Personalised CIP is a confounding-control device, not only a power tweak. | 13 |
 | **Sex-specific CIP improves stratum calibration, not proven adjusted independent-SNP NCP.** | Prespecified sex-only scenario: correct sex curves close the female-minus-male mean-score-error gap by **0.05016 ± 0.00095** (paired 95% CI); the adjusted NCP-ratio increment **0.0041 ± 0.0044** is unresolved. | 15 |
@@ -90,6 +91,40 @@ heritability and informative relatives. Relative gain over a case/control label
 is often largest for rarer disease; the largest grid mean is 2.53 ± 0.52×
 (extended, h²=0.2, K=0.01). Low-prevalence cells are noisy (parents +
 siblings, h²=0.2, K=0.05 gives 2.11 ± 0.15×), so their ordering is descriptive.
+
+### Revision 2026-12-06: a second Gibbs seed, and what "PA equals Gibbs" can mean
+
+`bench_accuracy.py` now runs a **second Gibbs seed on the same cohort**, so the
+sampler's own run-to-run spread is measured rather than assumed
+(`--structures parents parents+sibs extended --h2 0.5 --prev 0.05`). The
+committed 27-cell `bench_accuracy.csv` is untouched; this arm's artifact is kept
+as `benchmarks/bench_accuracy_gibbsspread_20261206.csv`.
+
+*Table 1.2. PA–Gibbs against Gibbs–Gibbs, mean ± SE over five seeds
+(1,500 families, h² = 0.5, K = 0.05, 25,000 draws).*
+
+| Family structure | corr(PA, Gibbs) | corr(Gibbs, Gibbs) | 1 − PA·Gibbs | 1 − Gibbs·Gibbs | ratio |
+|---|---:|---:|---:|---:|---:|
+| parents | 0.999919 ± 0.000002 | 0.999857 ± 0.000004 | 8.1 × 10⁻⁵ | 14.3 × 10⁻⁵ | 0.56 ± 0.02 |
+| parents + siblings | 0.999910 ± 0.000002 | 0.999846 ± 0.000003 | 9.0 × 10⁻⁵ | 15.4 × 10⁻⁵ | 0.59 ± 0.02 |
+| extended | 0.999914 ± 0.000002 | 0.999852 ± 0.000005 | 8.6 × 10⁻⁵ | 14.8 × 10⁻⁵ | 0.58 ± 0.02 |
+
+The ratio is (1 − corr(PA, Gibbs)) / (1 − corr(Gibbs, Gibbs)). Its SE is the
+delta-method value treating the two correlations as independent, which is
+conservative because they share a Gibbs run (the worst case, perfect negative
+correlation, gives ± 0.03 per cell).
+
+**Reading.** In all three structures the PA–Gibbs gap is about **0.58×** the
+Gibbs seed-to-seed gap (mean 0.578 ± 0.013), so "PA equals Gibbs" is **not
+distinguished from the sampler's own Monte-Carlo noise**. The statement the
+evidence supports is that PA sits closer to a Gibbs run than another Gibbs run
+of the same cohort does. If PA were the exact posterior mean and the sampler
+noise were independent of the signal, the ratio would be 1/2 on this
+(1 − corr) scale — 1/√2 is the RMSE scale. The observed 0.58 is a little above
+1/2, which is what a small approximation error in PA would produce, but this
+design does not check the noise assumptions that comparison needs, so we do not
+interpret the difference. Accuracy against the truth is unchanged either way:
+corr(PA, g) = 0.4092 against corr(Gibbs, g) = 0.4093 in the parents cell.
 
 ## 2. Controlled runtime scaling (`bench_scaling.py`)
 
@@ -174,6 +209,37 @@ Both LT-FH rows are the same classic model with different inference engines.
 Real-LD mode (not run here) excludes variants with r² >= 0.1 to any causal SNP
 from lambda/QQ calibration, since causal proxies are associated, not null.
 Neither mode is a related-sample mixed-model analysis.
+
+### Revision 2026-12-06: ten replicates, and which committed cells still reproduce
+
+Table 4.1 is a three-replicate record from the v0.6.2-era tree (artifact written
+2026-09-14). The same script was rerun at ten replicates (seeds 1–10, four Numba
+threads); its first three seeds are the committed design.
+
+*Table 4.2. Ten replicates, mean ± SE (t-based 95% CI half-width in brackets).*
+
+| Phenotype | mean causal chi² | causal-SNP NCP ratio / c-c | power at 5e-8 | lambda GC |
+|---|---:|---:|---:|---:|
+| case/control | 39.49 ± 1.10 (±2.50) | 1.00× | 38.0 ± 2.8% | 0.999 ± 0.008 |
+| classic LT-FH (Gibbs) | 58.32 ± 1.25 (±2.83) | 1.492 ± 0.016 (±0.037)× | 46.7 ± 2.1% | 1.020 ± 0.010 |
+| classic LT-FH (PA) | 58.31 ± 1.25 (±2.82) | 1.492 ± 0.016 (±0.037)× | 46.7 ± 2.1% | 1.019 ± 0.010 |
+| oracle true g | 334.32 ± 1.42 (±3.22) | 8.721 ± 0.243 (±0.549)× | 75.0 ± 2.2% | 1.013 ± 0.011 |
+
+The NCP-ratio intervals exclude 1.0 and are about five times narrower than Table
+4.1's, so the headline stands with a restated point estimate: **1.49 ± 0.02×**.
+The LT-FH null lambda is 1.020 ± 0.010 (95% CI [0.997, 1.043]) — the interval
+contains one, but the estimate sits 1.9 SE above it, so "near one" should carry
+the interval.
+
+Rerunning the committed design (three replicates, seeds 1–3) on the current tree
+reproduces Table 4.1's case/control and oracle rows bit-for-bit and its PA row to
+5e-14, but **not** its Gibbs row: mean causal chi² 57.593 against 57.582, NCP
+ratio 1.46910 against 1.46884, lambda 1.00666 against 1.00768. Thread count is
+not the cause — seeded Gibbs and PA estimates are bitwise identical at one and
+four Numba threads, on cohorts of 100 and 300 families (both sides of the
+128-family parallel threshold) — so Table 4.1's Gibbs cells are v0.6.2-era
+numbers the current sampler does not reproduce. The difference is 0.02% of the
+ratio and leaves the claim untouched; quote the Gibbs cells from Table 4.2.
 
 ## 5. Heritability fitting (`bench_fit_heritability.py`)
 
@@ -1320,6 +1386,78 @@ effectively serial, and its fold is unchanged at one thread (1425×) and four
 implementation and are more portable, but still machine-specific. Quote either
 with its thread count.
 
+### Revision 2026-12-06: LTFGRS 1.2.0, a corrected time contract, and a Gibbs arm
+
+Three things changed, and Tables 30.1–30.3 above are historical records of the
+pre-revision design.
+
+**The comparator moved.** CRAN's current LTFGRS is **1.2.0 (2026-11-20)**; the
+committed lock is against 1.0.1. 1.2.0 also implements `method = "Gibbs"`
+(LT-FH++), with the same hardcoded budget as LTFHPlus 2.2.0 — 10⁵ draws per
+round, burn-in 1,000, whole rounds repeated until the batch-means SE falls
+below `tol` — so ltpred's Gibbs now has a same-package comparator at an equal
+budget. The lock gained that arm (`--no-ltfgrs-gibbs` restores the three-arm
+design); it is seeded per replicate, because unlike PA it is stochastic.
+
+**The time contract was corrected.** Every arm used to warm up on the first 8
+families and then time the full 200-family call. ltpred's PA switches from the
+serial to the parallel kernel at 128 families, so the warm-up never reached the
+kernel the timed call uses, and part of a ~129 ms one-off load landed in the
+measurement. On the current tree the old contract reports PA at 15.3 ms and the
+LTFGRS-PA fold at **117×**; under the corrected contract (full-size warm-up,
+then an identical second call, warm-up recorded as `seconds_*_warmup_full`) the
+same families give 1.0 ms and **1854×**. The committed 1425× is therefore not a
+cold-call artefact: it was measured on the v0.4.1 tree (2026-08-20), which had
+no kernel switch at 128 families, so its eight-family warm-up was enough. The
+30% difference to the corrected rerun comes from both sides — ltpred's warm PA
+is 35% faster per family in 0.8.4 (0.0048 against 0.0064 ms) and LTFGRS 1.2.0 is
+3% faster than 1.0.1 (8.81 against 9.12 ms) — but rerunning the committed design
+today no longer reproduces 1425×. The rerun artifact is also kept in the
+repository as `benchmarks/bench_ltfhplus_compare_1thread_20261206.csv`, which is
+what the report figures and the seminar deck now draw.
+
+**Rerun (12 replicates, one Numba thread, one R worker, corrected contract).**
+
+*Table 30.4. Score agreement, mean ± SE.*
+
+| Pair | corr | RMSE |
+|---|---:|---:|
+| ltpred PA vs LTFGRS 1.2.0 PA | 1.0000 ± 0.0000 | 0.00008 ± 0.00000 |
+| ltpred Gibbs vs LTFHPlus 2.2.0 Gibbs | 0.9999 ± 0.0000 | 0.0040 ± 0.0000 |
+| ltpred Gibbs vs LTFGRS 1.2.0 Gibbs | 0.9999 ± 0.0000 | 0.0040 ± 0.0001 |
+| LTFHPlus 2.2.0 Gibbs vs LTFGRS 1.2.0 Gibbs | 0.9998 ± 0.0000 | 0.0051 ± 0.0001 |
+| ltpred PA vs ltpred Gibbs | 1.0000 ± 0.0000 | 0.0032 ± 0.0001 |
+
+ltpred's Gibbs is closer to each R Gibbs implementation than the two R
+implementations are to each other; at a shared budget that mutual gap is
+Monte-Carlo noise, and ltpred sits inside it.
+
+*Table 30.5. Cost per arm, 200 families.*
+
+| Arm | warm s | warm-up (first call) s | peak RSS (MiB) |
+|---|---:|---:|---:|
+| LTFHPlus 2.2.0 Gibbs | 9.878 ± 0.072 | 9.854 ± 0.106 | 440.5 ± 0.9 |
+| LTFGRS 1.2.0 Gibbs | 9.997 ± 0.074 | 9.907 ± 0.070 | 435.1 ± 0.8 |
+| LTFGRS 1.2.0 PA | 1.763 ± 0.010 | 1.791 ± 0.013 | 367.1 ± 1.3 |
+| ltpred Gibbs | 5.900 ± 0.034 | 6.011 ± 0.025 | 179.8 ± 0.1 |
+| ltpred PA | 0.0010 ± 0.0000 | 0.1287 ± 0.0046 | 178.5 ± 0.1 |
+
+*Table 30.6. Folds at one thread (mean ± SE of per-replicate ratios).*
+
+| Comparison | This rerun | Table 30.3 |
+|---|---:|---:|
+| LTFHPlus Gibbs / ltpred Gibbs | 1.675 ± 0.017× | 1.751 ± 0.012× |
+| LTFGRS Gibbs / ltpred Gibbs | 1.695 ± 0.012× | — |
+| LTFGRS PA / ltpred PA | 1854 ± 25× | 1425 ± 22× |
+| LTFHPlus Gibbs / ltpred PA | 10387 ± 122× | — |
+
+LTFGRS 1.2.0's PA arm peaks ~107 MiB above 1.0.1's, so the LTFGRS RSS row in
+Table 30.1 is a statement about a superseded release. Another benchmark on the
+host (ldpred3-gwfm's SBayesRC comparison, one core) ran during the last three
+minutes of this rerun, 1-minute load 2.11 → 4.73: read Tables 30.5–30.6 as
+descriptive, not as a speed ranking. The 4-thread equivalents of Table 30.6
+have not been rerun under the corrected contract.
+
 ## 31. Time and memory: v0.6.1 versus v0.6.0
 
 The [clean-source rerun](results/2026-09-09-time-memory-v061-rerun/README.md)
@@ -1483,6 +1621,43 @@ batched kernel); as in §30 they are not "the same method, faster". The pytest
 mirror of this lock is `tests/test_r_lock.py` (censored-cohort fixtures), so a
 port regression fails CI without R.
 
+### Revision 2026-12-06: rerun against LTFGRS 1.2.0
+
+CRAN's current LTFGRS is **1.2.0 (2026-11-20)**; Table 34.1 was locked against
+1.0.1. Three replicates, seed 20260928, four Numba threads, one R worker,
+corrected time contract (full-size warm-up, as in §30's revision).
+
+*Table 34.3. Score locks against LTFGRS 1.2.0 (mean ± SE over 3 replicates).*
+
+| Lock | LTFGRS 1.2.0 | Table 34.1 (1.0.1) |
+|---|---|---|
+| ltpred Gibbs vs LTFHPlus 2.2.0 Gibbs (personalised bounds) | corr 0.99969 ± 0.00011, RMSE 0.00448 ± 0.00024 | 0.99969 ± 0.00010, 0.00457 ± 0.00002 |
+| ltpred PA mixture vs LTFGRS PA mixture | corr 1.00000 ± 0.00000, RMSE 0.00001 ± 0.00001 | 1.00000 ± 0.00000, 0.00001 ± 0.00001 |
+| ltpred PA vs LTFGRS PA (no-mixture anchor) | corr 0.99999 ± 0.00000, RMSE 0.00164 ± 0.00067 | 0.99999 ± 0.00000, 0.0016 ± 0.0007 |
+
+**The locks are unchanged, and 1.2.0's mixture fix cannot move them.** That fix
+stops `tnorm_mixture_conditional()` applying its `K_i`/`K_pop` weight to pinned
+rows (`lower == upper`); in 1.0.1 the weight is
+`cdf_pop / (cdf_pop + (1 - cdf_pop)·(K_pop - K_i)/K_pop)`, which is exactly 1
+when `K_i = K_pop` — and this campaign's LTFGRS encoding fills `K_i = K_pop` on
+every pinned row, because LTFGRS rejects `NA` there. ltpred's own validator
+goes further and rejects `K_i`/`K_pop` on a pinned row outright.
+
+*Table 34.4. Cost, ms per family (Table 34.2 in brackets).*
+
+| Estimator | ms / family | peak RSS (MiB) |
+|---|---:|---:|
+| LTFHPlus Gibbs | 49.81 (51.15) | 435.2 (437.6) |
+| ltpred Gibbs | 7.69 (7.75) | 180.6 (180.0) |
+| LTFGRS PA mixture | 9.49 (10.23) | 363.9 (254.9) |
+| ltpred PA mixture | **0.008** (0.125) | 195.6 (180.6) |
+| ltpred PA | **0.007** (0.132) | 180.3 (180.9) |
+
+The two ltpred PA rows in Table 34.2 were cold-first-call numbers, inflated
+about 16× by the warm-up contract §30's revision describes; the LTFGRS RSS row
+is a 1.0.1 number. The artifact now also carries the environment (package
+versions, thread counts) on every row rather than on one trailing meta row.
+
 ## 35. The quadrature engine versus PA and Gibbs on its own scope
 (`bench_quadrature.py`)
 
@@ -1549,6 +1724,31 @@ A construction note for reruns: this campaign builds its trio registers with
 the vectorised constructor, not `simulate_pedigree`. The quadratic mating loop
 it was avoiding (`ids.index` per candidate pair) was replaced in 0.7.5 by an
 id→row index; pedigrees stayed bit-identical (CHANGELOG; review ledger N7).
+
+## 37. Can the suite fail? (`bench_flip_checks.py`)
+
+A benchmark suite that has never failed is not evidence. This script degrades
+the inputs or the settings of four existing cells and requires the suite's own
+metric to notice; it exits 1 if any check fails to flag its degradation. Three
+replicates; artifact `bench_flip_checks.csv`.
+
+*Table 37.1. Intact against degraded, range over three replicates.*
+
+| Check | Degradation | Metric | Intact | Degraded | Margin fixed in code |
+|---|---|---|---|---|---|
+| F1 | Gibbs draws ÷ 10 | 1 − corr(PA, Gibbs) | 0.00007–0.00009 | 0.00066–0.00076 | ≥ 2× |
+| F2 | liability score permuted | causal-SNP NCP ratio | 1.34–1.48 | −0.07 to +0.02 | ≤ 1.10 |
+| F3 | h² assumed 0.2 (truth 0.5) | calibration slope | 0.94–1.07 | 2.18–2.44 | \|slope − 1\| ≥ 0.20 |
+| F4 | relatives' bounds shuffled | corr(estimate, true g) | 0.38–0.46 | 0.21–0.28 | drop ≥ 0.02 |
+
+All four degradations were flagged in every replicate (12/12). Two intact arms
+double as reproductions of committed claims: F2's intact NCP ratio (1.34–1.48)
+brackets §4's committed 1.47 ± 0.04 and sits just below the ten-replicate
+1.49 ± 0.02 (§4 revision), and F3's degraded slope (2.18–2.44) matches §12's
+2.240 ± 0.015 at assumed h² = 0.2. The degradations are coarse — F2 collapses
+the NCP ratio to zero and F3 moves the slope by more than a full unit — so
+these checks prove the metrics are wired to the right quantities, not that the
+suite is finely calibrated.
 
 ## Historical report changes
 

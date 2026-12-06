@@ -5,7 +5,8 @@ assortative mating, unmodelled sibship environment and wrong prevalence.
 Independent cohorts report correlation with true genetic liability and
 calibration slope. The default design uses h2=0.5, parents plus one sib,
 8,000 families and five replicates. Results are diagnostics, not acceptance
-gates. Writes `bench_misspecification.csv`.
+gates. Prints to stdout; this script retains no CSV artifact (see
+`benchmarks/README.md` and RESULTS.md §18).
 """
 
 from __future__ import annotations
