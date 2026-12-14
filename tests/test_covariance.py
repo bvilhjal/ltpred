@@ -138,6 +138,30 @@ def test_malformed_roles_rejected(bad):
         get_relatedness("o", bad, 0.5)
 
 
+def _sibling_cohort(role, concordant, first=0, n=1000, cases=500):
+    """Proband-sibling pairs at K = 0.5 with ``concordant`` case and control pairs."""
+    from ltpred import Family, Member
+
+    def member(r, affected):
+        return Member(r, 0., np.inf) if affected else Member(r, -np.inf, 0.)
+    return [Family(first + i, [member("o", i < cases),
+                               member(role, i < concordant or cases <= i < 2*cases - concordant)])
+            for i in range(n)]
+
+
+@pytest.mark.parametrize("spelling", ["S1", "G", "O"])
+@pytest.mark.parametrize("fitter", ["fit_pairwise", "fit_variance_components"])
+def test_noncanonical_role_spellings_cannot_identify_components(spelling, fitter):
+    # Full siblings identify only 0.5 A + C. Spelling half of them "S1" gave
+    # additive relatedness without the sibship kernel, a second design row
+    # and finite A and C estimates; canonical spelling is rank-deficient.
+    import ltpred
+    families = _sibling_cohort(spelling, 280) + _sibling_cohort("s1", 315, first=1000)
+    controls = dict(n_iter=8, burn_in=4, seed=1) if fitter == "fit_variance_components" else {}
+    with pytest.raises(ValueError, match="valid relative abbreviation"):
+        getattr(ltpred, fitter)(families, components=("A", "C"), sampling="population", **controls)
+
+
 @pytest.mark.parametrize("ok", ["g", "o", "m", "f", "s", "s1", "mgm", "c1.1", "mhs2", "pau3"])
 def test_wellformed_roles_accepted(ok):
     assert not np.isnan(get_relatedness("g", ok, h2=1.0))

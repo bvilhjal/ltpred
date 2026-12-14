@@ -214,7 +214,9 @@ def test_prediction_is_invariant_to_post_index_outcomes_but_not_preindex_history
 
 
 @pytest.mark.parametrize("child_birth", [2020.0, 2025.0])
-def test_prediction_leaves_newborn_and_not_yet_born_members_uninformative(child_birth):
+def test_prediction_leaves_newborn_and_not_yet_born_members_out(child_birth):
+    # A child born at or after the landmark is no relative yet, and neither
+    # the child nor the child's other parent enters the pedigree.
     ids = ["o", "c", "sp"]
     father = [None, "o", None]
     mother = [None, "sp", None]
@@ -225,10 +227,62 @@ def test_prediction_leaves_newborn_and_not_yet_born_members_uninformative(child_
         index_time=np.array([2020.0]), cip_ages=CIP_AGES,
         cip_values=CIP_VALUES, k_pop=K_POP, h2=0.5, max_degree=1)
     np.testing.assert_allclose(out.est, [0.0], rtol=0, atol=1e-15)
-    np.testing.assert_array_equal(out.n_relatives, [1])
+    np.testing.assert_array_equal(out.n_relatives, [0])
     np.testing.assert_array_equal(out.n_conditioned, [0])
-    np.testing.assert_array_equal(out.n_closure_only, [1])
-    np.testing.assert_array_equal(out.degree_max, [1])
+    np.testing.assert_array_equal(out.n_closure_only, [0])
+    np.testing.assert_array_equal(out.degree_max, [0])
+
+
+# Proband o and the cousin share grandparents gf/gm, so the cousin's child
+# "prior" is four steps from o. A child "future" of o and prior's mother,
+# born in 2025, opens the three-step route o -> future -> partner -> prior.
+_LANDMARK_IDS = ["o", "f", "a", "gf", "gm", "cousin", "partner", "prior", "future"]
+_LANDMARK_FATHER = ["f", "gf", "gf", None, None, None, None, "cousin", "o"]
+_LANDMARK_MOTHER = [None, "gm", "gm", None, None, "a", None, "partner", "partner"]
+_LANDMARK_BIRTH = np.array([1980., 1950., 1950., 1920., 1920., 1980., 1980., 2005., 2025.])
+_LANDMARK_AGE = np.array([50., 80., 80., 100., 100., 50., 50., 10., 5.])
+_LANDMARK_COUNTS = ("n_relatives", "n_conditioned", "n_closure_only", "degree_max")
+
+
+def _landmark_scores(index, prior_case):
+    """Prediction scores of o without and with the child born in 2025."""
+    status = np.array([0] * 7 + [prior_case, 0])
+
+    def score(n):
+        return estimate_liabilities(
+            _LANDMARK_IDS[:n], _LANDMARK_FATHER[:n], _LANDMARK_MOTHER[:n],
+            probands=["o"], status=status[:n], age=_LANDMARK_AGE[:n],
+            use="prediction", birth_time=_LANDMARK_BIRTH[:n], index_time=[index],
+            cip_ages=[0., 100.], cip_values=[0., .1], k_pop=.1, h2=.5, max_degree=3)
+    return score(8), score(9)
+
+
+@pytest.mark.parametrize("prior_case", [0, 1])
+@pytest.mark.parametrize("index", [2010.0, 2020.0, 2025.0])
+def test_prediction_is_invariant_to_births_after_the_landmark(index, prior_case):
+    # Nobody born at or after the landmark is known then, so their parent
+    # links must not route the search to earlier records.
+    without, with_future = _landmark_scores(index, prior_case)
+    for name in ("est", "var", *_LANDMARK_COUNTS):
+        np.testing.assert_array_equal(getattr(with_future, name), getattr(without, name))
+
+
+@pytest.mark.parametrize("birth", [[1980., 2020., 1920.], [1980., 1950., 2025.]])
+def test_prediction_rejects_future_ancestors_even_in_closure(birth):
+    with pytest.raises(ValueError, match="ancestor.*before index_time"):
+        estimate_liabilities(
+            ["o", "f", "gf"], ["f", "gf", None], [None] * 3, probands=["o"],
+            status=[0, 0, 0], age=[55., 80., 100.], birth_time=birth, index_time=[2020.],
+            use="prediction", cip_ages=CIP_AGES, cip_values=CIP_VALUES, h2=.5, max_degree=1)
+
+
+def test_prediction_traverses_through_relatives_born_before_the_landmark():
+    # Five years after that birth the route is known, and prior's 2015
+    # diagnosis enters at three steps.
+    without, with_future = _landmark_scores(2030.0, 1)
+    np.testing.assert_array_equal(without.n_conditioned, [5])
+    np.testing.assert_array_equal(with_future.n_conditioned, [8])
+    assert with_future.est[0] > without.est[0] + 1e-3
 
 
 def test_gwas_conditions_on_the_proband_status():

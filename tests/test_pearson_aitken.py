@@ -15,7 +15,8 @@ from ltpred.pearson_aitken import (pa_algorithm, pa_estimate_batched,
 from ltpred.thresholds import pa_thresholds
 from ltpred.estimate import (estimate_liability, _estimate_liability_pa,
                              estimate_liability_pa_arrays,
-                             estimate_liability_gibbs_arrays)
+                             estimate_liability_gibbs_arrays,
+                             estimate_liability_from_kinship)
 
 from _helpers import imr
 
@@ -341,6 +342,73 @@ def test_mixture_path_applies_the_pin_checks_of_the_standard_path():
         pa_algorithm(cov4, lo, hi, K_i=K_i, K_pop=K_pop)
 
 
+def _hybrid_cohort(n=24, seed=3):
+    """Nuclear families with pinned onsets on cases and the age mixture on controls."""
+    rng = np.random.default_rng(seed)
+    cases = rng.random((n, 4)) < .3
+    follow = rng.uniform(.06, .24, (n, 4))
+    pins = rng.normal(1.5, .3, (n, 4))
+    lower = np.where(cases, pins, -np.inf)
+    upper = np.where(cases, pins, -stats.norm.ppf(follow))
+    return (lower, upper, np.where(cases, np.nan, follow),
+            np.where(cases, np.nan, .25))
+
+
+def test_certified_hybrid_pa_skips_the_pin_support_scan(monkeypatch):
+    # The high-level estimators build or repair a strictly positive-definite
+    # covariance. Its support is all of R^d, so no pin can contradict another
+    # or determine a remaining row, yet the hybrid path rescanned the cohort
+    # once per pin mask (0.33 of 0.37 s in a 17-role profile). Without the
+    # certificate the scan runs and returns the same bytes.
+    import ltpred.estimate as estimate_module
+    import ltpred.pearson_aitken as pa
+    calls = []
+    scan = pa._check_pin_support
+    monkeypatch.setattr(pa, "_check_pin_support",
+                        lambda *args: calls.append(1) or scan(*args))
+    lower, upper, K_i, K_pop = _hybrid_cohort()
+    assert np.any(lower == upper) and np.any(~np.isnan(K_i))
+    A = np.array([[1., .5, .5, .5], [.5, 1., 0., .5], [.5, 0., 1., .5],
+                  [.5, .5, .5, 1.]])
+
+    def run():
+        arrays = estimate_liability_pa_arrays(
+            ["o", "m", "f", "s1"], lower, upper, h2=.5, K_i=K_i, K_pop=K_pop,
+            use_mixture=True)
+        kinship = estimate_liability_from_kinship(
+            A, lower, upper, h2=.5, K_i=K_i, K_pop=K_pop, use_mixture=True)
+        return (*arrays, kinship[0], kinship[2])
+
+    certified = run()
+    assert calls == []
+    monkeypatch.setattr(estimate_module, "_PD_CERTIFIED", object())
+    checked = run()
+    assert len(calls) == 2
+    for got, expected in zip(checked, certified):
+        np.testing.assert_array_equal(got, expected)
+
+
+def test_pin_support_scan_finds_a_contradiction_in_a_later_mask_group():
+    # Row 2 copies row 1. Families cycle through three pin masks; only family
+    # 7 pins the copies at different values. The direct API keeps the scan.
+    h2 = .5
+    cov = np.array([[h2, h2, h2, .2], [h2, 1., 1., .3], [h2, 1., 1., .3],
+                    [.2, .3, .3, 1.]])
+    lower = np.tile([-np.inf, -np.inf, -np.inf, -np.inf], (9, 1))
+    upper = np.tile([np.inf, np.inf, np.inf, .8], (9, 1))
+    K_i = np.tile([np.nan, np.nan, np.nan, .05], (9, 1))
+    K_pop = np.tile([np.nan, np.nan, np.nan, .1], (9, 1))
+    for f in range(9):
+        if f % 3 == 1:
+            lower[f, 1:3] = upper[f, 1:3] = 1.2
+        elif f % 3 == 2:
+            lower[f, 1] = upper[f, 1] = .7
+    pa_estimate_batched(cov, lower, upper, K_is=K_i, K_pops=K_pop)
+    lower[7, 2] = upper[7, 2] = 1.3
+    with pytest.raises(ValueError, match="incompatible"):
+        pa_estimate_batched(cov, lower, upper, K_is=K_i, K_pops=K_pop)
+
+
 def test_target_determined_by_a_pin_reports_that_value_on_both_paths():
     # Perfect correlation between the target and a pinned relative: after the
     # pin's fold the target's conditional variance has collapsed, so the
@@ -598,6 +666,33 @@ def test_pa_accepts_merely_psd_covariance():
     assert np.isfinite(est) and np.isfinite(var)
     est, var = pa_estimate_batched(psd, [[-np.inf, 1.0]], [[np.inf, np.inf]])
     assert np.isfinite(est[0]) and np.isfinite(var[0])
+
+
+def test_pa_checks_symmetry_in_each_pairs_own_units():
+    cov = np.diag([1e-12, 1e-12, 1.0])
+    cov[0, 1] = 0.9e-12
+    with pytest.raises(ValueError, match="symmetric"):
+        pa_algorithm(cov, [-np.inf] * 3, [np.inf] * 3)
+
+
+@pytest.mark.parametrize("scale", [1e-320, 1e-12, 1e-11, 1e8])
+def test_pa_rejects_an_indefinite_covariance_at_any_scale(scale):
+    # [[1, 2], [2, 1]] is no covariance in any units. A raw-scale tolerance
+    # floored at one admitted it below 1e-10 and returned a standardised mean
+    # of 1.596 with zero variance.
+    cov = scale * np.array([[1.0, 2.0], [2.0, 1.0]])
+    lo, hi = [-np.inf, np.sqrt(scale)], [np.inf, np.inf]
+    with pytest.raises(ValueError, match="positive-semidefinite"):
+        pa_algorithm(cov, lo, hi)
+    with pytest.raises(ValueError, match="positive-semidefinite"):
+        pa_estimate_batched(cov, [lo], [hi])
+
+
+@pytest.mark.parametrize("scale", [1e-12, 1.0, 1e8])
+def test_pa_accepts_singular_psd_covariance_at_any_scale(scale):
+    # Correlation one is valid singular support; the scale-free check keeps it.
+    est, var = pa_algorithm(scale * np.ones((2, 2)), [-np.inf, np.sqrt(scale)], [np.inf, np.inf])
+    assert np.isfinite(est) and np.isfinite(var)
 
 
 @pytest.mark.parametrize("fn", ["pa_algorithm", "pa_estimate_batched"])

@@ -24,7 +24,7 @@ from numpy.typing import ArrayLike
 
 from ._numba import _jit, _jit_parallel, prange
 from ._mathfun import _norm_cdf, _norm_ppf
-from ._validation import reject_non_real, validate_bounds
+from ._validation import reject_masked, reject_non_real, validate_bounds
 
 __all__ = ["rtmvnorm_gibbs", "gibbs_params"]
 
@@ -534,7 +534,8 @@ def _as_bounds(a):
     of large per-family bound arrays), otherwise coerce to float64. The kernels'
     internal state and accumulators stay float64 regardless, so only the big
     ``(F, d)`` inputs shrink; the covariance / conditional-regression factors are
-    unaffected. Boolean, string and complex input is refused."""
+    unaffected. Boolean, string, complex and masked input is refused."""
+    reject_masked(a, context="bounds")
     if isinstance(a, (list, tuple)):
         reject_non_real(a)
     a = np.ascontiguousarray(a)
@@ -845,6 +846,8 @@ def rtmvnorm_gibbs(covmat: ArrayLike, lower: ArrayLike = -np.inf,
 
     if fixed is None:
         fixed = (upper - lower) < _FIXED_TOL
+    else:
+        reject_masked(fixed, context="fixed")
     fixed = np.broadcast_to(np.asarray(fixed, dtype=bool), (d,)).copy()
 
     try:

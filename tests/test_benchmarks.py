@@ -16,6 +16,60 @@ from ltpred.covariance import kinship_from_pedigree
 
 PGS = load_script("benchmarks/bench_pgs_comparison.py")
 REGISTER = load_script("benchmarks/bench_register_pipeline.py")
+RECOVERY = load_script("benchmarks/bench_pairwise_recovery.py")
+ACCURACY = load_script("benchmarks/bench_accuracy.py")
+
+
+def test_gap_ratio_uses_paired_seeds_and_ratio_of_means():
+    gap = np.array([0.01, 0.04, 0.02])
+    ratio, se = ACCURACY._paired_gap_ratio(1 - gap, 1 - 2 * gap)
+    assert ratio == pytest.approx(0.5)
+    assert se == pytest.approx(0.0, abs=1e-14)
+    assert ACCURACY._paired_gap_ratio([0.9, 0.7], [0.8, 0.7])[0] == pytest.approx(0.8)
+    assert np.isnan(ACCURACY._paired_gap_ratio([0.9], [0.8])[1])
+    assert np.isnan(ACCURACY._paired_gap_ratio([0.9], [1.0])).all()
+
+
+def test_recovery_reports_coverage_denominator():
+    est = {c: np.array([truth, truth + 0.1, 0.]) for c, truth in RECOVERY.TRUTH.items()}
+    se = dict.fromkeys(est, np.array([0.02, 0.02, np.nan]))
+    se["M"] = np.full(3, np.nan)
+    rows, _ = RECOVERY.summarise(1500, 3, est, se)
+    assert rows[0]["n_finite_se"] == 2 and rows[0]["coverage"] == 0.5
+    assert rows[2]["n_finite_se"] == 0 and np.isnan(rows[2]["coverage"])
+
+
+@pytest.mark.parametrize("save_replicates", [False, True])
+def test_recovery_cohorts_draw_distinct_streams_across_sizes(monkeypatch, tmp_path, save_replicates):
+    # The documented run's seeds 100 + 1000 i + r gave 11,364 cohorts only
+    # 5,866 seeds: cohorts at different sizes repeated their first families,
+    # which the original cross-size bias fit treated as independent.
+    seeds = []
+
+    def record(task):
+        seeds.append(task[2])
+        draw = np.random.default_rng(len(seeds)).random(len(RECOVERY.COMPONENTS))
+        return (dict(zip(RECOVERY.COMPONENTS, draw)),
+                dict.fromkeys(RECOVERY.COMPONENTS, 1.0))
+
+    monkeypatch.setattr(RECOVERY, "_one", record)
+    monkeypatch.setattr(RECOVERY, "HERE", str(tmp_path))
+    args = ["bench_pairwise_recovery.py", "--budget", "8800000", "--sizes", "1500",
+            "3000", "6000", "12000", "24000", "--jobs", "1"]
+    if save_replicates:
+        args.append("--save-replicates")
+    monkeypatch.setattr("sys.argv", args)
+    RECOVERY.main()
+    assert len(seeds) == 11_364
+    assert len(set(seeds)) == len(seeds)
+    states = {np.random.SeedSequence(s).generate_state(4).tobytes() for s in seeds}
+    assert len(states) == len(seeds)
+    path = tmp_path / "bench_pairwise_recovery_replicates.csv"
+    assert path.exists() == save_replicates
+    if save_replicates:
+        with path.open() as f:
+            assert [(int(r["seed"]), int(r["n_fam"]), int(r["replicate"]))
+                    for r in csv.DictReader(f)] == seeds
 
 
 # --- bench_pgs_comparison.py ---

@@ -132,9 +132,10 @@ P1 1.357
 P2 0.462
 ```
 
-For a GWAS, explicitly join `res.pids` to the genotyped proband IDs, residualize
-the phenotype for sex, cohort, ancestry PCs, batch and other design covariates,
-and validate calibration under the actual sampling design; see
+For a GWAS, join `res.pids` to the genotyped proband IDs. Include sex, cohort,
+ancestry PCs, batch and other design covariates in the association model, or
+residualize both phenotype and genotypes on that same design with an intercept.
+Validate calibration under the actual sampling design. See
 [Using the estimate in a GWAS](estimation.md#using-the-estimate-in-a-gwas).
 
 ## Population register input

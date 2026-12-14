@@ -26,7 +26,7 @@ from numpy.typing import ArrayLike
 from scipy.stats import binom
 
 from ._mathfun import norm_cdf
-from ._validation import reject_non_real, validate_bounds
+from ._validation import reject_masked, reject_non_real, validate_bounds
 from .covariance import get_relatedness, _is_full_sib, _is_mates
 from .gibbs import (gibbs_params, _gibbs_advance_chain,
                     _init_chain, _FIXED_TOL, _seed_rng)
@@ -87,6 +87,7 @@ def _validate_weights(weights, n_families, context):
     """Return per-family IPW weights as a positive finite float array."""
     if weights is None:
         return None
+    reject_masked(weights, context=f"{context}: weights")
     w = np.asarray(weights, dtype=float)
     if w.ndim != 1 or w.shape[0] != n_families:
         raise ValueError(

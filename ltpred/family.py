@@ -123,9 +123,12 @@ def _proband_pid(family):
 
 
 def _key_column(values, dtype=None):
-    """A 1-D id column. NumPy would turn a sequence of tuple ids (composite
-    keys such as ``(cohort, person)``) into a 2-D array of their fields; keep
-    one tuple per row instead."""
+    """A 1-D id column that keeps each id of a sequence as given.
+
+    NumPy would turn tuple ids (composite keys such as ``(cohort, person)``)
+    into a 2-D array of their fields, and integers beyond int64 mixed with
+    other numbers into float64, where distinct ids collide. Arrays keep their
+    dtype."""
     if not isinstance(values, np.ndarray):
         values = list(values)
         if any(isinstance(v, tuple) for v in values):
@@ -133,6 +136,7 @@ def _key_column(values, dtype=None):
             for i, v in enumerate(values):
                 column[i] = v
             return column
+        return np.asarray(values, dtype=object)
     return np.asarray(values, dtype=dtype)
 
 
@@ -149,21 +153,20 @@ def families_from_columns(fam_id: ArrayLike, role: ArrayLike, lower: ArrayLike,
     and mixed string/non-string ids raise. Retain role ``o`` and its pid even
     when its bounds are uninformative.
     """
-    raw_fam_id = fam_id
+    from ._validation import reject_masked, reject_non_real
+    reject_masked(fam_id, role, lower, upper, pid, K_i, K_pop, aod,
+                  context="families_from_columns columns")
+    sequence = not isinstance(fam_id, np.ndarray)
     fam_id = _key_column(fam_id)
-    if fam_id.dtype.kind in "US" and not (
-            isinstance(raw_fam_id, np.ndarray) and raw_fam_id.dtype.kind in "US"):
-        # NumPy stringifies a mixed sequence, so 1 and "1" would silently
-        # group as one family. Refuse the ambiguity instead of guessing.
-        items = np.asarray(raw_fam_id, dtype=object).ravel()
-        if not all(isinstance(x, (str, bytes)) or _is_missing_id(x)
-                   for x in items):
-            raise ValueError(
-                "fam_id mixes string and non-string ids (e.g. 1 and '1'), "
-                "which would merge distinct families; convert every fam_id "
-                "to one type first")
+    if sequence and any(isinstance(x, (str, bytes)) for x in fam_id) and not all(
+            isinstance(x, (str, bytes)) or _is_missing_id(x) for x in fam_id):
+        # A sequence mixing 1 and "1" is more likely a type mistake than two
+        # families (NumPy would stringify and merge them). Refuse to guess.
+        raise ValueError(
+            "fam_id mixes string and non-string ids (e.g. 1 and '1'), "
+            "which would merge distinct families; convert every fam_id "
+            "to one type first")
     role = np.asarray(role, dtype=object)
-    from ._validation import reject_non_real
     reject_non_real(lower, upper, context="families_from_columns lower/upper")
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
@@ -195,8 +198,9 @@ def families_from_columns(fam_id: ArrayLike, role: ArrayLike, lower: ArrayLike,
         # String ids need the textual sentinels a CSV loader produces. These
         # are worse than a float NaN: NaN != NaN fragments records into
         # singletons, whereas every "" or "NA" compares *equal* and merges
-        # unrelated probands into one family.
-        missing = np.array([_is_missing_id(x) for x in fam_id], dtype=bool)
+        # unrelated probands into one family. A Python int is never missing.
+        missing = np.array([not isinstance(x, int) and _is_missing_id(x)
+                            for x in fam_id], dtype=bool)
     else:
         missing = np.zeros(n, dtype=bool)
     if np.any(missing):

@@ -22,11 +22,11 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._validation import validate_binary
+from ._validation import reject_masked, validate_binary
 from ._selected_kinship import _SelectedKinship, _covariance_reduction_is_safe
 from .covariance import _kinship_A, _PSD_CERTIFIED, _PD_CERTIFIED
 from .estimate import estimate_liability_from_kinship
-from .pedigree import build_parent_graph, extract_pedigree
+from .pedigree import build_parent_graph, _extract_pedigree
 from .thresholds import _cip_bounds, _validate_cip_curve
 from .family import _is_missing_id, _is_missing_parent
 from ._results import _TableExport
@@ -173,9 +173,10 @@ def estimate_liabilities(
     ``use="gwas"`` includes the proband's diagnosis. ``use="prediction"``
     leaves it uninformative and requires aligned ``birth_time`` plus one
     ``index_time`` per proband. Every relative is censored at their own age
-    ``index_time - birth_time``; future records become controls and people not
-    yet born are uninformative. Ancestral closure is also uninformative unless
-    ``condition_closure=True``.
+    ``index_time - birth_time``; future records become controls. The pedigree
+    search visits only people born before the index time, so later births
+    neither count as relatives nor connect relatives. Ancestral closure is
+    uninformative unless ``condition_closure=True``.
 
     ``kinship_cache_size`` bounds selected-pair reuse. Zero disables caching,
     warns and is usually much slower without meaningful memory savings.
@@ -210,6 +211,7 @@ def estimate_liabilities(
         raise ValueError("max_degree must be at least 1")
 
     status_array = validate_binary(status, name="status", ndim=1)
+    reject_masked(age, birth_time, index_time, context="age, birth_time or index_time")
     age_array = np.asarray(age, dtype=float)
     if status_array.shape != (n,) or age_array.shape != (n,):
         raise ValueError("status and age must be one-dimensional and aligned to ids")
@@ -367,29 +369,20 @@ def estimate_liabilities(
         gwas_lower, gwas_upper = bounds(status_array, age_array, stratum_codes)
 
     for k, proband in enumerate(probands):
-        ped = extract_pedigree(graph, proband, max_degree=max_degree)
+        # A prediction searches only people born before its landmark; later
+        # births are unknown then and must not connect earlier records.
+        landmark = None if index_array is None else float(index_array[k])
+        ped = _extract_pedigree(graph, proband, pos[proband], max_degree, birth_array, landmark)
         m = len(ped.ids)
         member_index = ped.member_index
-        member_status = status_array[member_index].copy()
-        member_age = age_array[member_index].copy()
-        not_born = np.zeros(m, dtype=bool)
-
         if use == "prediction":
-            member_birth = birth_array[member_index]
-            cutoff_age = float(index_array[k]) - member_birth
-            # Zero attained age also carries zero observable follow-up. Treat a
-            # member born exactly at the landmark like one not yet born.
-            not_born = cutoff_age <= 0.0
-            post_index = record_time[member_index] > float(index_array[k])
-            available_post_index = post_index & ~not_born
-            member_status[available_post_index] = False
-            member_age[available_post_index] = cutoff_age[available_post_index]
-            # Supply a harmless finite placeholder to the threshold builder;
-            # these rows become uninformative immediately below.
-            member_status[not_born] = False
-            member_age[not_born] = 0.0
-
-        if use == "prediction":
+            # Integer indexing gives private copies. All relatives were
+            # already born, and the proband's own bounds are discarded below.
+            member_status = status_array[member_index]
+            member_age = age_array[member_index]
+            post_index = record_time[member_index] > landmark
+            member_status[post_index] = False
+            member_age[post_index] = landmark - birth_array[member_index[post_index]]
             lower, upper = bounds(member_status, member_age,
                                   None if stratum_codes is None
                                   else stratum_codes[member_index])
@@ -401,7 +394,6 @@ def estimate_liabilities(
         if not condition_closure:
             uninformative |= ped.closure_only
         if use == "prediction":
-            uninformative |= not_born
             uninformative[0] = True
         lower[uninformative] = -np.inf
         upper[uninformative] = np.inf

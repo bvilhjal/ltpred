@@ -13,6 +13,60 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
+- Fix `fit_pairwise_multi` stopping near its starting value for rare traits.
+  At prevalence 0.0002, all 60 simulated cohorts admitted a likelihood
+  improvement with a change in h² larger than 0.1. None did after scaling
+  the objective and steps by local sensitivity and checking convergence in
+  covariance units. Unresolved fits raise. The tutorial's rg now rounds to
+  0.5434 instead of 0.5435 (SE 0.076).
+- `estimate_liabilities(use="prediction")` now searches only people born
+  before each proband's `index_time`. A later birth could connect the proband
+  to an earlier record and change the score: a child born in 2025 moved a 2020
+  score from -0.090 to -0.041. People not yet born no longer count in
+  `n_relatives`, `n_closure_only` or `degree_max`. A required ancestor born
+  at or after the landmark signals inconsistent dates and raises.
+- `simulate_under_LTM_multi` rejects a pedigree whose additive relationships
+  differ from the role grammar the fitters use. Siblings listed without their
+  parents were simulated as unrelated, and a sibling-only fit then returned
+  h² = 0.05 for a true 0.35.
+- `simulate_register_liabilities` requires the incidence curve to start at 0.
+  A positive first value recorded every earlier onset at the first age, where
+  scoring pinned it: with 10% incidence at the first knot, affected founders'
+  mean genetic score was 0.641 instead of 0.877. The tutorial, the overview
+  demonstration and the register benchmark now anchor their curves at birth;
+  the tutorial output and the demonstration's reported numbers are unchanged.
+- `get_relatedness` no longer lowercases roles, so `S1`, `G` or `O` raises in
+  every fitter and estimator. Additive relatedness read `S1` as a sibling while
+  the sibship kernel did not, which turned a sibling-only design into an
+  apparently identified A + C fit (A = 0.37, C = 0.21).
+- `families_from_columns` keeps each id of a list as given. A list mixing
+  integers beyond int64 with other numbers became float64, where neighbouring
+  ids collided: `[2**63, 2**63 + 1, 25]` gave two families, and the merged
+  proband's score moved from -0.144 to +0.177. String-id lists also group about
+  20% faster.
+- Reject masked entries in diagnoses, event codes, ages, birth and index
+  times, incidence curves, bounds, family columns and weights. Reading a
+  hidden diagnosis changed Kaplan–Meier incidence from 0.50 to 0.67.
+- `pa_algorithm` and `pa_estimate_batched` check symmetry and positive
+  semidefiniteness in correlation units. Previously `[[1, 2], [2, 1]]`
+  scaled by 1e-12 passed and returned a posterior with zero variance.
+- Pearson–Aitken with the censoring mixture no longer rescans pinned families
+  when the estimators have built a strictly positive-definite covariance,
+  where no pin can contradict another. On 8,192 seventeen-role families with
+  2,740 pin masks, scoring was 5.3× faster at one thread and 12–13× at four to
+  eight, with identical estimates and variances. Direct `pa_algorithm` and
+  `pa_estimate_batched` calls keep the check, now grouped by sorting (1.32×
+  faster at 65,536 families).
+- The GWAS sketch adjusts phenotype and genotypes on the same design.
+  The methods report describes the exact-binomial case-rate screen and
+  the Gibbs sampler's numerical conventions.
+- The recovery benchmark uses separate streams per size and replicate
+  and reports the coverage denominator. We recovered all 11,364 historical
+  fits and recalculated uncertainty across sizes accounting for shared seeds.
+  The PA–Gibbs comparison now reports paired SEs and states its assumptions.
+  Both scripts can save individual results with `--save-replicates`.
+  The worked register spans four generations. The ten-replicate GWAS and
+  LTFGRS 1.2.0 data are archived beside their scripts.
 - Reports and seminar deck revised: the seven report figures are redrawn at
   print size, the methods report gains an introduction, a worked example and
   figure-led evidence with its tables in an appendix, and the deck (revision 3)

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._validation import validate_binary
+from ._validation import reject_masked, validate_binary
 
 __all__ = ["CipCurve", "kaplan_meier_cip", "aalen_johansen_cip"]
 
@@ -37,6 +37,7 @@ class CipCurve:
 
 def _validate_followup(age_entry, age_exit):
     """Float 1-D follow-up arrays: finite, ``0 <= entry <= exit``, non-empty."""
+    reject_masked(age_entry, age_exit, context="follow-up ages")
     age_entry = np.asarray(age_entry, dtype=float)
     age_exit = np.asarray(age_exit, dtype=float)
     if age_entry.ndim != 1 or age_exit.ndim != 1 or age_entry.shape != age_exit.shape:
@@ -81,6 +82,7 @@ def kaplan_meier_cip(age_entry: ArrayLike, age_exit: ArrayLike,
     event rather than censoring: use `aalen_johansen_cip` instead.
     """
     age_entry, age_exit = _validate_followup(age_entry, age_exit)
+    reject_masked(is_event, context="is_event")
     is_event_raw = np.asarray(is_event)
     if is_event_raw.shape != age_entry.shape:
         raise ValueError("is_event must match the follow-up arrays' length")
@@ -125,6 +127,7 @@ def aalen_johansen_cip(age_entry: ArrayLike, age_exit: ArrayLike,
     exhausted.
     """
     age_entry, age_exit = _validate_followup(age_entry, age_exit)
+    reject_masked(event_type, context="event_type")
     event_type = np.asarray(event_type)
     if event_type.shape != age_entry.shape:
         raise ValueError("event_type must match the follow-up arrays' length")

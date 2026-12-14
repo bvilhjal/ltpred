@@ -31,7 +31,7 @@ arm64); stack B is Python 3.10.20, NumPy 1.26.4, SciPy 1.15.3.
 | 2026-09-21 | — | §21 accuracy | BLAS 1 | Cholesky `h2 A` draw, 2026-09-03 design |
 | 2026-09-23 | v0.7.1 `5b42b13` | §21 throughput | BLAS 1 | one-minute load 2.1 |
 | 2026-09-09, 09-16, 09-23 | v0.6.1, dev, v0.7.1 | §31, §33, §31a | per capsule README | JSON capsules |
-| 2026-12-06 | v0.8.4 `999c56b` | §1 (second Gibbs seed), §4 (ten replicates), §30, §34, §37 (flip checks) | A, Numba 1 (`bench_ltfhplus_compare`) or 4, BLAS 1 | revision reruns against LTFGRS 1.2.0 under the corrected warm-up contract; one-minute load 2.11 → 4.73 in the last three minutes of the §30 rerun, so its timings are descriptive |
+| 2026-12-06 | v0.8.4 `999c56b`, benchmark edits recorded in `8af1c10` | §1 (second Gibbs seed), §4 (ten replicates), §30, §34, §37 (flip checks) | A, Numba 1 (`bench_ltfhplus_compare`) or 4, BLAS 1 | revision reruns against LTFGRS 1.2.0 under the corrected warm-up contract; one-minute load 2.11 → 4.73 in the last three minutes of the §30 rerun, so its timings are descriptive |
 
 Runs before `run_manifest.jsonl` was reinstated on 2026-09-03 have no
 surviving per-run source record.
@@ -61,7 +61,7 @@ screen applied under `sampling="population"`.
 
 | finding | evidence | § |
 |---|---|---|
-| **PA is the right default for the tested single-trait, no-mixture work.** | Mean corr(PA, Gibbs) 0.9995–1.0000 over the 27-cell grid (five seeds per cell); the stressful-pedigree benchmark remains at least 0.9991 (worst single-seed 0.99916); indistinguishable downstream causal-NCP results. A second Gibbs seed on the same cohort puts the PA–Gibbs gap at 0.58× the Gibbs seed-to-seed gap, so the agreement is not distinguished from sampler noise (Table 1.2). In the 4-thread timing run the PA object path is **392–518× faster** than grouped Gibbs. The ratio is not thread-count-free (Gibbs is parallel, the PA object path largely serial): quote it with its thread count or not at all. | 1, 2, 14 |
+| **PA is the right default for the tested single-trait, no-mixture work.** | Mean corr(PA, Gibbs) 0.9995–1.0000 over the 27-cell grid (five seeds per cell); the stressful-pedigree benchmark remains at least 0.9991 (worst single-seed 0.99916); indistinguishable downstream causal-NCP results. A second Gibbs seed on the same cohort puts the PA–Gibbs gap at 0.56–0.59× the Gibbs seed-to-seed gap, against ≈0.50 for exact PA under the noise assumptions below (Table 1.2). In the 4-thread timing run the PA object path is **392–518× faster** than grouped Gibbs. The ratio is not thread-count-free (Gibbs is parallel, the PA object path largely serial): quote it with its thread count or not at all. | 1, 2, 14 |
 | **ltpred Gibbs matches public LTFHPlus on the same families.** | Against LTFHPlus 2.2.0, corr = 0.9999, RMSE = 0.0041 ± 0.0002 (200 nuclear families, three cohorts, the R package's own Gibbs settings). | 30 |
 | **Public PA is LTFGRS, not LTFHPlus** (LTFHPlus 2.2.0 is Gibbs-only; since 1.2.0 LTFGRS implements Gibbs as well as PA). | ltpred PA and LTFGRS `method="PA"` agree at corr = 1.0000 (RMSE 0.000087 ± 0.000008 against 1.0.1; 0.000080 against 1.2.0). Same-algorithm folds on this machine at 4 threads: **6.786 ± 0.079×** (LTFHPlus Gibbs / ltpred Gibbs), **1418 ± 30×** (LTFGRS PA / ltpred PA); mixing algorithms, LTFHPlus / ltpred PA is **8086 ± 250×**, which is not "LT-FH++, but faster". **The 4-thread folds predate the 2026-12-06 time-contract revision and the LTFGRS 1.2.0 Gibbs arm — see §30's revision subsection before quoting them.** | 30 |
 | **Classic LT-FH improves simulated independent-SNP causal NCP, with mean null λ_GC near one.** | Causal-SNP NCP ratio **1.47 ± 0.04×** over case/control by PA or Gibbs across three independent-SNP replicates; a ten-replicate rerun on 2026-12-06 gives **1.49 ± 0.02×** (95% CI [1.46, 1.53], null λ_GC 1.020 ± 0.010). See §4's revision subsection before quoting the three-replicate cells: the current tree does not reproduce their Gibbs row. | 4 |
@@ -92,39 +92,42 @@ is often largest for rarer disease; the largest grid mean is 2.53 ± 0.52×
 (extended, h²=0.2, K=0.01). Low-prevalence cells are noisy (parents +
 siblings, h²=0.2, K=0.05 gives 2.11 ± 0.15×), so their ordering is descriptive.
 
-### Revision 2026-12-06: a second Gibbs seed, and what "PA equals Gibbs" can mean
+### Revision 2026-12-06 and paired analysis 2026-12-14
 
-`bench_accuracy.py` now runs a **second Gibbs seed on the same cohort**, so the
-sampler's own run-to-run spread is measured rather than assumed
-(`--structures parents parents+sibs extended --h2 0.5 --prev 0.05`). The
-committed 27-cell `bench_accuracy.csv` is untouched; this arm's artifact is kept
-as `benchmarks/bench_accuracy_gibbsspread_20261206.csv`.
+How close are two Gibbs runs on the same families? The second run uses the
+same cohort and adds 500,000 to the sampler seed. The three cells below are
+from `bench_accuracy_gibbsspread_20261206.csv`, separate from the 27-cell grid.
 
-*Table 1.2. PA–Gibbs against Gibbs–Gibbs, mean ± SE over five seeds
-(1,500 families, h² = 0.5, K = 0.05, 25,000 draws).*
+*Table 1.2. Agreement over five cohorts per structure (seeds 1–5, 1,500
+families, h² = 0.5, K = 0.05, 25,000 draws). Each entry is an estimate ± SE.
+The last column compares the two mean gaps from perfect correlation.*
 
-| Family structure | corr(PA, Gibbs) | corr(Gibbs, Gibbs) | 1 − PA·Gibbs | 1 − Gibbs·Gibbs | ratio |
-|---|---:|---:|---:|---:|---:|
-| parents | 0.999919 ± 0.000002 | 0.999857 ± 0.000004 | 8.1 × 10⁻⁵ | 14.3 × 10⁻⁵ | 0.56 ± 0.02 |
-| parents + siblings | 0.999910 ± 0.000002 | 0.999846 ± 0.000003 | 9.0 × 10⁻⁵ | 15.4 × 10⁻⁵ | 0.59 ± 0.02 |
-| extended | 0.999914 ± 0.000002 | 0.999852 ± 0.000005 | 8.6 × 10⁻⁵ | 14.8 × 10⁻⁵ | 0.58 ± 0.02 |
+| Family structure | corr(PA, Gibbs 1) | corr(Gibbs 1, Gibbs 2) | Gap ratio ± paired SE |
+|---|---:|---:|---:|
+| parents | 0.999919 ± 0.000002 | 0.999857 ± 0.000004 | 0.5644 ± 0.0033 |
+| parents + siblings | 0.999910 ± 0.000002 | 0.999846 ± 0.000003 | 0.5855 ± 0.0092 |
+| extended | 0.999914 ± 0.000002 | 0.999852 ± 0.000005 | 0.5848 ± 0.0056 |
 
-The ratio is (1 − corr(PA, Gibbs)) / (1 − corr(Gibbs, Gibbs)). Its SE is the
-delta-method value treating the two correlations as independent, which is
-conservative because they share a Gibbs run (the worst case, perfect negative
-correlation, gives ± 0.03 per cell).
+For each seed let x and y be one minus the first and second correlations.
+The ratio R is mean(x)/mean(y). Its paired delta-method SE is
+sd(x − R y)/(√5 mean(y)). Both gaps use Gibbs 1. Replaying the three cells
+at `b074eb3` on stack A (four Numba threads, BLAS 1, `bench_accuracy.py
+--h2 0.5 --prev 0.05 --seed 1 --reps 5`) reproduced both correlations'
+archived means and SEs within 10⁻¹³. The seed-level sample covariances of x
+and y were 5.080663, 2.361010 and 4.924774 × 10⁻¹¹ in table order. These
+supply the missing covariance term in the original summary. The [paired
+records](paired_analysis_20261214.json) preserve both correlations. With five seeds
+per cell, the SEs are approximate. The structures share seeds.
 
-**Reading.** In all three structures the PA–Gibbs gap is about **0.58×** the
-Gibbs seed-to-seed gap (mean 0.578 ± 0.013), so "PA equals Gibbs" is **not
-distinguished from the sampler's own Monte-Carlo noise**. The statement the
-evidence supports is that PA sits closer to a Gibbs run than another Gibbs run
-of the same cohort does. If PA were the exact posterior mean and the sampler
-noise were independent of the signal, the ratio would be 1/2 on this
-(1 − corr) scale — 1/√2 is the RMSE scale. The observed 0.58 is a little above
-1/2, which is what a small approximation error in PA would produce, but this
-design does not check the noise assumptions that comparison needs, so we do not
-interpret the difference. Accuracy against the truth is unchanged either way:
-corr(PA, g) = 0.4092 against corr(Gibbs, g) = 0.4093 in the parents cell.
+**Reading.** The PA–Gibbs gap was 56–59% of the gap between Gibbs runs.
+Suppose PA gives the exact posterior mean and both Gibbs errors are
+centred, independent, have equal variance and are uncorrelated with that mean.
+If r is the population correlation of the two runs, the PA–Gibbs correlation
+is √r and the gap ratio is 1/(1 + √r), about 0.50 here. The corresponding
+RMSE ratio is 1/√2. The observed gaps exceed the first reference, but this
+experiment cannot separate PA approximation error from departures from the
+sampler assumptions. In the parents cell, correlations with simulated
+genetic liability were 0.4092 for PA and 0.4093 for Gibbs.
 
 ## 2. Controlled runtime scaling (`bench_scaling.py`)
 
@@ -214,7 +217,11 @@ Neither mode is a related-sample mixed-model analysis.
 
 Table 4.1 is a three-replicate record from the v0.6.2-era tree (artifact written
 2026-09-14). The same script was rerun at ten replicates (seeds 1–10, four Numba
-threads); its first three seeds are the committed design.
+threads); its first three seeds are the committed design. Artifact:
+`bench_gwas_power_10reps_20261206.csv` (SHA-256
+`daa296fa8606d95f5b88b5521674ba14e756232d0fe766b441be898fb3b946b3`), from
+`NUMBA_NUM_THREADS=4 python benchmarks/bench_gwas_power.py --reps 10 --seed 1`
+on stack A (package `999c56b`, benchmark sources in `8af1c10`).
 
 *Table 4.2. Ten replicates, mean ± SE (t-based 95% CI half-width in brackets).*
 
@@ -702,9 +709,10 @@ code), with left truncation and competing risks. It matches the LT-FH++
 construction (Pedersen et al. 2022: Aalen-Johansen with death and emigration as
 competing events, sex × birth-year strata).
 
-**Table 19.1.** One simulated registry cohort (N = 50,000; known logistic CIP,
-lifetime prevalence 0.10; Gompertz mortality; administrative censoring; one arm
-with a 1995 register start). Artifact: `bench_cip_estimation.csv`.
+**Table 19.1.** One simulated registry cohort per scenario (N = 50,000 each;
+seeds 20260719 without mortality, 20260720 with mortality, 20260721 with a
+1995 register start; known logistic CIP, lifetime prevalence 0.10; Gompertz
+mortality; administrative censoring). Artifact: `bench_cip_estimation.csv`.
 
 | arm | estimator and estimand | result |
 |---|---|---|
@@ -715,9 +723,9 @@ with a 1995 register start). Artifact: `bench_cip_estimation.csv`.
 | delayed entry (register starts 1995) | Aalen-Johansen | max abs error 0.0019 |
 | end-to-end | estimated curve -> `thresholds_from_cip` -> `estimate_liability` | calibration slope 1.0023 vs 1.0069 with the oracle curve; correlation identical (0.3861) |
 
-Grid containment is single-dataset, not repeated-sample coverage (a
-person-level bootstrap would give that), and repeated-run uncertainty of the
-end-to-end scores was not retained. Estimand choice is the user's call
+Grid containment is single-dataset, not repeated-sample coverage, which needs
+repeated cohorts (a bootstrap of one cohort cannot establish it), and
+repeated-run uncertainty of the end-to-end scores was not retained. Estimand choice is the user's call
 (`docs/cip-estimation.md`): the crude curve is the published LT-FH++ convention,
 while the net curve is the one the threshold-crossing model implies when death is
 independent of liability.
@@ -732,8 +740,8 @@ payoff arm measures relatives reached within `max_degree` only.*
 parent-offspring records (the Pedersen et al. 2025 graph-extraction niche;
 full-sibling edges give the standard degree scale: parents/siblings 1,
 grandparents/half-sibs/aunts 2, first cousins 3). Exactness and scale use one
-simulated 3-generation population (2,683 persons, remarriages and cousin
-links); the payoff is replicated over five independent populations (2,529 to
+simulated population of founders and three descendant generations (2,683
+persons, remarriages and cousin links); the payoff is replicated over five independent populations (2,529 to
 2,719 persons). `±` is across-replicate SE (sd/sqrt(R)); the paired contrast
 carries a t-based 95% CI. Per-replicate values are in
 `bench_pedigree_inference.csv` (long format `rep, metric, value`; rep 0 marks
@@ -766,8 +774,8 @@ seed-locked constants.*
 
 `ltpred.pipeline.estimate_liabilities` chains trio records -> pedigree
 discovery -> per-stratum CIP thresholds -> per-proband scores. Five independent
-synthetic registers (3-generation populations of 2,529 to 2,719 with
-remarriages; one consistent liability field `G ~ N(0, h2 A)`, `L = G + E`;
+synthetic registers (founders and three descendant generations, 2,529 to
+2,719 persons with remarriages; one consistent liability field `G ~ N(0, h2 A)`, `L = G + E`;
 crossing model with a logistic CIP, lifetime prevalence 0.10). `±` is
 across-replicate SE (sd/sqrt(R)); paired contrasts carry t-based 95% CIs.
 Per-replicate values are in `bench_register_pipeline.csv` (long format
@@ -1505,17 +1513,24 @@ gain is in §21.
 
 *Commit `b6065ff`, 2026-09-10 (Table 0.1); 806 s. `--jobs` sets only the worker
 count: per-replicate seeds make the output identical at any value (verified 1
-against 6).*
+against 6). That run seeded cohort `r` of size index `i` with `100 + 1000 i + r`;
+the script now draws one stream per seed, size and replicate, so a rerun
+changes every row.*
 
-11,364 independent, unascertained population cohorts of `o, m, f, s1, s2`
-families at a common threshold, 10% prevalence, truths `A = 0.30`,
-`C = 0.15`, `M = 0.10`, totalling 43,974,000 simulated families. Replicates
-are allocated proportional to `1/N`, so SE(bias) is 0.0009, 0.0007 and 0.0009
-for A, C and M at *every* cohort size.
+11,364 unascertained population cohorts of `o, m, f, s1, s2` families at a
+common threshold, 10% prevalence, truths `A = 0.30`, `C = 0.15`, `M = 0.10`,
+totalling 43,974,000 simulated families. Cohorts of one size are independent.
+Across sizes the seeds repeat (5,866 distinct seeds), so a cohort shares its
+first families with cohorts of other sizes. Replicates are allocated
+proportional to `1/N`, so SE(bias) is 0.0009, 0.0007 and 0.0009 for A, C and M
+at *every* cohort size.
 
 **Table 32.1.** Bias, SE calibration, coverage and boundary pinning by N.
+Coverage uses the same finite-SE subset for all three components. The final
+column counts M estimates below 10⁻⁵, including positive values below that
+cutoff.
 
-| N | replicates | bias A | bias C | bias M | SE/SD A | coverage A | pinned |
+| N | replicates | bias A | bias C | bias M | SE/SD A | coverage A | M pinned |
 |---:|---:|---:|---:|---:|---:|---:|---:|
 | 1,500 | 5,866 | -0.0032 | -0.0005 | -0.0019 | 1.01 | 0.948 | 10.2% |
 | 3,000 | 2,933 | -0.0014 | -0.0009 | -0.0024 | 1.00 | 0.952 | 2.9% |
@@ -1523,29 +1538,55 @@ for A, C and M at *every* cohort size.
 | 12,000 | 733 | +0.0002 | +0.0005 | +0.0008 | 0.96 | 0.944 | 0.0% |
 | 24,000 | 366 | -0.0009 | +0.0007 | +0.0002 | 0.97 | 0.940 | 0.0% |
 
-- **Consistent, with a small negative `1/N` finite-sample bias.** Weighted
-  least squares on `bias(N) = b0 + b1/N` puts `b0` at +0.00005 for A (95% CI
-  -0.00113 to +0.00123), +0.00020 for C (-0.00066 to +0.00107) and +0.00024
-  for M (-0.00099 to +0.00147), all within 0.0002 of zero; `b1` is -4.67,
-  -1.57 and -3.96, and the fit is adequate (chi2/df 0.42 to 1.21, p 0.30 to
-  0.74). The largest deviation, A at N = 1,500, is -0.0032 (about 1% of the
-  parameter) and decays.
-- **The negative sign is predicted.** For one component and one
-  parent-offspring pair per family at threshold zero the estimator is
-  `2 sin(pi (p_hat - 1/2))`, concave for `A > 0`, so Jensen pulls the mean low;
-  that case's exact binomial distribution gives `N x bias -> -0.3667` at
-  `A = 0.30` (0.975 to 1.000 of the delta-method constant over N = 50 to
-  5,000). The fitted `b1 = -4.67` has the same sign and is about thirteen times
-  larger, as the harder design (ten dependent pairs, three components, 10%
-  case rate) should make it.
-- **Sandwich SEs are calibrated and intervals cover.** Mean reported SE over
-  across-replicate SD is 0.96–1.10 across all components and sizes; coverage of
-  the nominal 95% normal interval 0.940–0.975. No fit failed or was discarded.
-- **Boundary pinning is confined to the component nearest zero.** `M` (truth
-  0.10, SD 0.065 at N = 1,500) is pinned at zero in 10.2% of replicates there,
-  then 2.9%, 0.4% and nil by N = 12,000; `A` never. SEs are unavailable at the
-  boundary by design, so those replicates are counted in the last column and
-  excluded from coverage.
+### Reanalysis on 2026-12-14
+
+We reconstructed the 11,364 fits on stack B using the original seed rule
+and `b6065ff`. Tabulating the binary pairs directly, then running the original
+optimizer and family sandwich, reproduced every numeric entry in the archived
+CSV exactly. A direct call to `_one((N, 0.1, 100 + 1000*i + r))` in that
+revision gives replicate r at size index i (both zero-based). The first
+estimate and SE at each size matched directly for all three components.
+In increasing size order, the coverage denominators were **5,263, 2,849,
+1,460, 733 and 366**. New runs report `n_finite_se`.
+
+The independent unit across sizes is the **seed**. For each component we
+formed a matrix U with one row per seed and one column per size. Within a
+column with R replicates, subtract the column mean from each estimate and
+divide by √(R(R−1)). Enter zero for absent seeds. The diagonal of UᵀU
+reproduces the squared Monte Carlo SEs of the five biases. Its off-diagonals
+account for shared seeds. The [three covariance matrices](paired_analysis_20261214.json)
+and the archived bias means suffice to reproduce the fit below.
+
+**Table 32.2.** Generalised least squares fit of `bias(N) = b0 + b1/N`
+with covariance UᵀU. Approximate 95% normal intervals describe Monte Carlo
+uncertainty. The last column tests lack of fit against χ² with 3 df.
+These replace the intervals and tests that assumed independent sizes.
+
+| Component | b0 [95% interval] | b1 [95% interval] | p |
+|---|---:|---:|---:|
+| A | -0.00003 [-0.00126, +0.00119] | -4.70 [-7.84, -1.57] | 0.768 |
+| C | +0.00026 [-0.00064, +0.00116] | -1.06 [-3.41, +1.29] | 0.228 |
+| M | +0.00021 [-0.00107, +0.00149] | -3.06 [-6.21, +0.08] | 0.128 |
+
+The largest bias was −0.0032 for A at N = 1,500. Only the slope for A
+excludes zero. All three intercept intervals include zero, conditional on
+the assumed 1/N trend over five sizes.
+
+- **The boundary can reverse the sign.** For one parent–offspring pair
+  per family at threshold zero the unconstrained estimator is
+  `2 sin(pi (p_hat - 1/2))`, where `p_hat` is the concordant fraction.
+  The curvature at the population concordance p gives the leading term
+  `N × bias → −π² A p(1−p)/2`, or −0.3667 at A = 0.30. The public
+  `fit_pairwise` clips to [0, 1−eps]. Summing over the binomial distribution
+  gives `N × bias` of +2.52 at N = 50, +2.35 at 100 and +0.03 at 500.
+  By N = 5,000 the two answers agree to four decimal places. This example
+  does not predict the magnitude of the three-component bias in Table 32.1.
+- **SE calibration.** The mean reported SE among fits with finite SEs
+  divided by the empirical SD over all replicates was 0.96–1.10. Conditional
+  coverage of nominal 95% normal intervals was 0.940–0.975.
+- **Boundary estimates.** M (truth 0.10) was counted as pinned at zero in 10.2% of replicates
+  at N = 1,500. C met that cutoff in 0.19% there. A never did. The fitter
+  uses its own boundary tolerance to decide whether to withhold SEs.
 
 Scope: one design under `sampling="population"` with a known threshold; other
 prevalences, relationship structures and IPW weighting are not covered, so the
@@ -1625,7 +1666,14 @@ port regression fails CI without R.
 
 CRAN's current LTFGRS is **1.2.0 (2026-11-20)**; Table 34.1 was locked against
 1.0.1. Three replicates, seed 20260928, four Numba threads, one R worker,
-corrected time contract (full-size warm-up, as in §30's revision).
+corrected time contract (full-size warm-up, as in §30's revision). Artifact:
+`bench_personalised_compare_ltfgrs120_20261206.csv` (SHA-256
+`a405e0425dbf88070c350d79fbdc9a57d62dbb63f321e283c110e9ddd3c6853e`), from
+`NUMBA_NUM_THREADS=4 python benchmarks/bench_personalised_compare.py --reps 3
+--workers 1 --output-prefix out/mixture120` on stack A
+(package `999c56b`, warm-up changes recorded in `8af1c10`) with LTFHPlus 2.2.0
+and LTFGRS 1.2.0. The file `bench_personalised_compare.csv`
+keeps the 1.0.1 lock.
 
 *Table 34.3. Score locks against LTFGRS 1.2.0 (mean ± SE over 3 replicates).*
 

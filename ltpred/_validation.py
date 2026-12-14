@@ -7,8 +7,24 @@ import numpy as np
 from ._mathfun import norm_ppf
 
 
+def reject_masked(*values, context="input"):
+    """Raise when an input hides entries behind a NumPy mask.
+
+    Array conversion keeps the value under a mask, so a masked diagnosis would
+    silently become whatever bit it hides. Check once per call, before
+    conversion; missing records need an explicit observation policy."""
+    for value in values:
+        if np.ma.is_masked(value):
+            raise ValueError(
+                f"{context} contains masked entries, and conversion would use "
+                "the values hidden under the mask. Drop those records or give "
+                "them an explicit observation (for example uninformative "
+                "bounds), then pass plain arrays")
+
+
 def validate_binary(values, *, name="values", ndim=None):
-    """Return Boolean data after rejecting missing, sentinel, and non-binary codes."""
+    """Return Boolean data after rejecting masked, missing, sentinel and non-binary codes."""
+    reject_masked(values, context=name)
     array = np.asarray(values)
     if ndim is not None and array.ndim != ndim:
         raise ValueError(f"{name} must be a {ndim}-dimensional array")
@@ -29,7 +45,7 @@ _NON_REAL_SCALARS = (bool, np.bool_, str, bytes, complex, np.complexfloating)
 
 
 def is_non_real(value):
-    """True if a bound or its elements are Boolean, string or complex."""
+    """Reject hidden bounds and flag Boolean, string or complex entries."""
     if isinstance(value, _NON_REAL_SCALARS):
         return True
     # NumPy would promote ``[1.5, True]`` to float, so inspect list elements.
@@ -39,6 +55,8 @@ def is_non_real(value):
         if not hasattr(value, "__array__"):
             return False
         value = np.asarray(value)
+    elif isinstance(value, np.ma.MaskedArray):
+        reject_masked(value, context="bounds")
     return (value.dtype.kind in _NON_REAL_KINDS
             or (value.dtype == object and any(is_non_real(v) for v in value.flat)))
 
@@ -102,6 +120,7 @@ def validate_mixture_inputs(K_i, K_pop, *, expected_shape=None,
     def _coerce(value):
         if value is None:
             return np.full((), np.nan) if shape is None else np.full(shape, np.nan)
+        reject_masked(value, context=context)
         array = np.asarray(value)
         if not np.issubdtype(array.dtype, np.floating):
             try:

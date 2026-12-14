@@ -227,14 +227,15 @@ assumptions. Ascertainment is not repaired by changing the numerical engine;
 personalized/pinned thresholds and overlapping extracted register families
 remain outside this initial fitter's contract.
 
-One recovery campaign used $11{,}364$ independently sampled cohorts of
-parents and three offspring at $K=0.10$, with
-$(h^2,c^2,m^2)=(0.30,0.15,0.10)$ (\texttt{benchmarks/RESULTS.md} \S32).
-Mean sandwich SE divided by empirical SD ranged from $0.96$ to $1.10$
-across components and cohort sizes. Coverage of the nominal $95\%$
+One recovery campaign used $11{,}364$ simulated cohorts of parents and
+three offspring at $K=0.10$, with $(h^2,c^2,m^2)=(0.30,0.15,0.10)$
+(\texttt{benchmarks/RESULTS.md} \S32). Cohorts of one size were
+independent; seeds repeated across sizes, so the summaries below are
+within sizes. Mean sandwich SE divided by empirical SD ranged from $0.96$
+to $1.10$ across components and cohort sizes. Coverage of the nominal $95\%$
 interval ranged from $0.940$ to $0.975$ among fits with an interior SE.
-At 1,500 families, $10.2\%$ of cohorts reached a boundary and were
-excluded from the coverage calculation.
+At 1,500 families, the benchmark classified the couple component $m^2$
+as pinned at zero (estimate below $10^{-5}$) in $10.2\%$ of cohorts.
 
 \subsection{Joint genetic and environmental covariance}
 \label{sec:joint-pairwise}

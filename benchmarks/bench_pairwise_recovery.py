@@ -8,11 +8,12 @@ benchmark fits many independent simulated cohorts at several cohort sizes and
 reports:
 
   (a) **bias vs #families** — mean(fitted) - true for each component. Replicates
-      are allocated proportional to `1/N`, so SE(bias) is constant across sizes
+      are allocated proportional to `1/N`, so SE(bias) is roughly constant across sizes
       by construction and the sizes are directly comparable. A bias that is flat
       in `N` is asymptotic; one that decays as `1/N` is finite-sample.
   (b) **SE calibration and coverage** — mean reported SE over across-replicate
-      SD, and the realised coverage of the nominal 95% normal interval;
+      SD, and the realised coverage of the nominal 95% normal interval
+      among fits with a finite SE (counted in `n_finite_se`);
   (c) **boundary pinning** — the share of replicates with a component pinned at
       the non-negativity boundary, where the reported SE is unavailable by
       design and a normal interval is inappropriate.
@@ -23,11 +24,12 @@ unascertained population draws, so this characterises the estimator only under
 its supported `sampling="population"` contract with a known threshold; IPW
 weighting, personalised thresholds and ascertained designs are out of scope.
 
-There is a known intrinsic finite-sample bias here, and it is negative: in the
-one-component, one-pair-per-family case at threshold zero the estimator is
-exactly `2 sin(pi (p_hat - 1/2))` in the concordant fraction, which is concave
-for `A > 0`, giving `N x bias -> -pi^2 A p(1-p) / 2`. At the sizes below that is
-order `1e-4` and far too small to see.
+The unconstrained estimator has a known negative finite-sample bias: in the
+one-component, one-pair-per-family case at threshold zero it is exactly
+`2 sin(pi (p_hat - 1/2))` in the concordant fraction. Its curvature at the
+population value p gives `N x bias -> -pi^2 A p(1-p) / 2`. `fit_pairwise`
+clips to [0, 1-eps]. The lower bound can reverse the sign at small N. At
+`A = 0.30`, `N x bias` is +2.52 at N = 50, +0.03 at 500 and -0.37 at 5,000.
 
     python benchmarks/bench_pairwise_recovery.py
     python benchmarks/bench_pairwise_recovery.py --budget 8800000 \
@@ -66,8 +68,11 @@ def _one(task):
             {c: float(res.se[c]) for c in COMPONENTS})
 
 
-def fit_replicates(n_fam, prev, reps, seed0, jobs):
-    tasks = [(n_fam, prev, seed0 + r) for r in range(reps)]
+def fit_replicates(n_fam, prev, reps, seed, jobs):
+    # One stream per (seed, size, replicate): an offset such as
+    # seed + 1000 i + r repeats across sizes once replicates exceed the stride,
+    # and cross-size fits assume independent cohorts.
+    tasks = [(n_fam, prev, (seed, n_fam, r)) for r in range(reps)]
     if jobs > 1:
         with ProcessPoolExecutor(max_workers=jobs) as pool:
             out = list(pool.map(_one, tasks, chunksize=8))
@@ -89,12 +94,12 @@ def summarise(n_fam, reps, est, se):
         cover = (float(np.mean(np.abs(x[good] - TRUTH[c]) <= 1.96 * s[good]))
                  if good.any() else float("nan"))
         sd = float(x.std(ddof=1))
+        mean_se = float(s[good].mean()) if good.any() else float("nan")
         rows.append(dict(n_fam=n_fam, reps=reps, comp=c, truth=TRUTH[c],
                          bias=float(x.mean() - TRUTH[c]),
                          se_bias=sd / np.sqrt(reps), sd=sd,
-                         mean_se=float(np.nanmean(s)),
-                         se_over_sd=float(np.nanmean(s)) / sd,
-                         coverage=cover,
+                         mean_se=mean_se, se_over_sd=mean_se / sd if sd else np.nan,
+                         n_finite_se=int(good.sum()), coverage=cover,
                          pinned_frac=float(np.mean(est[c] < 1e-5))))
     return rows, float(np.mean(pinned))
 
@@ -105,25 +110,32 @@ def main():
                     default=[1500, 3000, 6000, 12000])
     ap.add_argument("--budget", type=int, default=300_000,
                     help="families per size; reps = budget // n_fam, so "
-                         "SE(bias) is constant across sizes")
+                         "SE(bias) is roughly constant across sizes")
     ap.add_argument("--min-reps", type=int, default=25)
     ap.add_argument("--prev", type=float, default=0.1)
     ap.add_argument("--seed", type=int, default=100)
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--save-replicates", action="store_true",
+                    help="also save each fit and its stream key for reanalysis")
     args = ap.parse_args()
+    if len(set(args.sizes)) != len(args.sizes) or min(args.sizes) < 1:
+        ap.error("--sizes must contain distinct positive cohort sizes")
 
     print(f"== fit_pairwise recovery ({'+'.join(STRUCT)}, prevalence "
           f"{args.prev}, truth A={TRUTH['A']} C={TRUTH['C']} M={TRUTH['M']}) ==")
-    rows, panel = [], []
-    for i, n in enumerate(args.sizes):
+    rows, replicates = [], []
+    for n in args.sizes:
         reps = max(args.min_reps, args.budget // n)
         t0 = time.time()
-        est, se = fit_replicates(n, args.prev, reps, args.seed + 1000 * i,
-                                 args.jobs)
+        est, se = fit_replicates(n, args.prev, reps, args.seed, args.jobs)
         got, pinned_any = summarise(n, reps, est, se)
         rows.extend(got)
-        panel.append(dict(n_fam=n, reps=reps, pinned_any=pinned_any,
-                          by_comp={r["comp"]: r for r in got}))
+        if args.save_replicates:
+            for r in range(reps):
+                row = dict(seed=args.seed, n_fam=n, replicate=r)
+                for c in COMPONENTS:
+                    row[c], row[f"se_{c}"] = est[c][r], se[c][r]
+                replicates.append(row)
         line = "  ".join(
             f"{r['comp']}={r['bias']:+.4f}+-{r['se_bias']:.4f}"
             f"(SE/SD {r['se_over_sd']:.2f}, cov {r['coverage']:.3f})"
@@ -132,12 +144,14 @@ def main():
               f"{pinned_any:.1%}  [{time.time()-t0:.0f}s]")
 
     write_csv(rows)
+    if args.save_replicates:
+        write_rows(os.path.join(HERE, "bench_pairwise_recovery_replicates.csv"), replicates)
     print("\nwrote bench_pairwise_recovery.csv")
 
 
 def write_csv(rows):
     fields = ["n_fam", "reps", "comp", "truth", "bias", "se_bias", "sd",
-              "mean_se", "se_over_sd", "coverage", "pinned_frac"]
+              "mean_se", "se_over_sd", "n_finite_se", "coverage", "pinned_frac"]
     return write_rows(os.path.join(HERE, "bench_pairwise_recovery.csv"), rows, fields)
 
 

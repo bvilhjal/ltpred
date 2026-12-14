@@ -139,10 +139,12 @@ def get_relatedness(s1: str, s2: str, h2: float) -> float:
     relatives and mates are unrelated; children in one partner group are full
     sibs. Same-side half-sib sets use the role grammar's shared-other-parent
     convention; more complex pedigrees need `construct_covmat_from_kinship`.
+    Roles are lowercase; any other spelling raises.
     """
     if isinstance(h2, (bool, np.bool_)) or not np.isfinite(h2):
         raise ValueError(f"h2 must be a finite number; got {h2!r}")
-    s1, s2 = s1.lower(), s2.lower()
+    # Roles are case-sensitive: the sibship and mate kernels match raw names,
+    # so a lowercased "S1" would be a sibling here but not there.
     _validate_relative(s1)
     _validate_relative(s2)
 
@@ -625,7 +627,8 @@ def _validate_kinship_component(value, kernel, name, n):
 
 # Internal certificates for pedigree-built matrices. _PSD_CERTIFIED skips
 # redundant A validation; covariance repair still runs. _PD_CERTIFIED also
-# certifies the assembled covariance, allowing the repair check to be skipped.
+# certifies the assembled covariance as strictly positive definite, so the
+# repair check and PA's support scans can be skipped.
 _PSD_CERTIFIED = object()
 _PD_CERTIFIED = object()
 

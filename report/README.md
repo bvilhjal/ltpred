@@ -54,7 +54,7 @@ distribution.
 [From family records to genetic liability](ltpred_overview.pdf) (revision 8)
 explains why and how to use LTpred: the liability-threshold intuition, the
 model and inference engines, the scoring and fitting contracts, a worked
-three-generation register analysis, and the speed, association, calibration
+four-generation register analysis, and the speed, association, calibration
 and fitting evidence. The [LaTeX source](ltpred_overview.tex) uses seven
 deterministic plots and generated macros (`tables/overview_numbers.tex`)
 from saved evidence. The plots are drawn at their printed size (183 mm wide,
@@ -82,7 +82,14 @@ label and contrast checks; it needs the publication-figure kit's `figkit.py`.
 Use the `[fast,sim]` environment to rerun the worked example. The incidence
 curve comes from independent simulated follow-up that ends before the target
 register begins. The JSON records the run ID, source commit, script hash,
-seed, versions and thread settings.
+seed, versions and thread settings. The archived run used package commit
+`07e0e24` and the script preserved at `1cd992c:report/overview_demo.py`
+(the file matches the recorded SHA-256). Its `generations` field counted
+three descendant generations. New runs count all four, including founders.
+The current script sets zero
+incidence at birth and the prediction search excludes later births.
+Replaying the example preserves the printed results and all decile counts.
+The archived timings still describe the original run.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \

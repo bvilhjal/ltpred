@@ -169,9 +169,11 @@ def add_engines(d):
         notes="If we knew every liability in the family, the genetic liability of the proband would be a linear "
               "regression on them. We only know bounds, so we replace the liabilities by their mean inside the "
               "bounds. Pearson–Aitken folds in one bound at a time and keeps two moments; it is deterministic and "
-              "exact for pinned onsets plus one interval. Gibbs samples inside the bounds and is exact up to Monte "
-              "Carlo error. For an additive nuclear family the integral is two-dimensional, over the two parents, and "
-              "quadrature does it to numerical precision. That last one is what lets us check the other two.\n\nElapsed time 10:00.",
+              "exact for pinned onsets plus at most one interval. Gibbs samples inside the bounds. Its Monte Carlo "
+              "standard errors measure sampling variation. It also holds intervals narrower than 10⁻⁸ fixed and "
+              "approximates the inverse Gaussian CDF in the far tails, beyond about 38 SD. For an additive, "
+              "noninbred nuclear family we can integrate over the two parents by quadrature to check the other "
+              "solvers.\n\nElapsed time 10:00.",
     )
     top, bottom = d.body_box(sub=True)
     d.equation(s, d.mx, top + 0.03, d.cw, 0.82,
@@ -184,7 +186,7 @@ def add_engines(d):
     width, y = 3.73, bottom - 1.85
     cards = [("Pearson–Aitken", "One bound at a time.\nThe default.", "jade", "calculator"),
              ("Gibbs sampling", "Draws inside the bounds.\nSeveral traits.", "violet", "dice-5"),
-             ("Quadrature", "Integrates over the parents.\nThe exact reference.", "slate", "target")]
+             ("Quadrature", "Integrates over the parents.\nNumerical reference.", "slate", "target")]
     for i, (title, body, tone, icon) in enumerate(cards):
         d.box(s, d.mx + i * (d.cw - width) / 2, y, width, 1.6, f"**{title}**\n{body}", tone=tone, size=20,
               small_rest=True, icon=icon)

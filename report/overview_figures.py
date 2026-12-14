@@ -520,7 +520,7 @@ def fig_speed(num, demo):
     c.plot([x[-1], x[-1]], [y[-1] - 2.2, 13.6], color=BLUE, lw=0.5, solid_capstyle="butt")
     c.text(x[-1] + 6, 12.6, f"Two generations\n{y[-1]:.1f} s, {int(round(float(pop[-1]['peak_rss_mib'])))} MiB RSS",
            ha="right", va="top", fontsize=6.7, color=BLUE)
-    c.annotate(f"Three generations, {gwas['seconds']:.1f} s\n{int(round(gwas['median_relatives']))} median relatives",
+    c.annotate(f"Four generations, {gwas['seconds']:.1f} s\n{int(round(gwas['median_relatives']))} median relatives",
                xy=(gwas["probands"] / 1000, gwas["seconds"]), xytext=(7, -1),
                textcoords="offset points", ha="left", va="bottom", fontsize=6.7, color=ORANGE)
     c.set(xlim=(0, 218), ylim=(0, 36.5), xlabel="Probands (thousands)", ylabel="Wall time (s)")

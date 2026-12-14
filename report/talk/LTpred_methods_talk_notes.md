@@ -19,9 +19,9 @@ Read these aloud in order. They should be the talk; where two of them only conne
 - Slide 8 · *method* · Earlier maternal onset raises Anna’s score · figure
 - Slide 9 · *method* · The encodings differ in what a record may say · figure · addresses: LT-FH ignores ages, LT-FH++ trusts every onset age and PA-FGRS trusts none
 - Slide 10 · *method* · Three solvers average over what the bounds allow · diagram, equation, icon
-- Slide 11 · *result* · The fast solver agrees with the exact one · figure, report
-- Slide 12 · *result* · PA is as close to Gibbs as Gibbs is to itself · table
-- Slide 13 · *result* · The same scores arrive 1,854 times sooner · figure, report
+- Slide 11 · *result* · PA agrees closely with quadrature · figure, report
+- Slide 12 · *result* · PA–Gibbs gaps were smaller in all three designs · table
+- Slide 13 · *result* · LTpred ran PA 1,854 times faster than LTFGRS · figure, report
 - Slide 14 · *result* · A rerun found a fault in how we timed · table
 - Slide 15 · *result* · 200,000 register probands take 28 seconds · figure, report
 - Slide 16 · *result* · Relatives and ages each add association signal · figure, report
@@ -176,7 +176,7 @@ Key points to mention
 - A parent and child have relationship one half, so covariance h²/2.
 - Pearson–Aitken is the default; Gibbs handles several traits; quadrature is the reference.
 
-If we knew every liability in the family, the genetic liability of the proband would be a linear regression on them. We only know bounds, so we replace the liabilities by their mean inside the bounds. Pearson–Aitken folds in one bound at a time and keeps two moments; it is deterministic and exact for pinned onsets plus one interval. Gibbs samples inside the bounds and is exact up to Monte Carlo error. For an additive nuclear family the integral is two-dimensional, over the two parents, and quadrature does it to numerical precision. That last one is what lets us check the other two.
+If we knew every liability in the family, the genetic liability of the proband would be a linear regression on them. We only know bounds, so we replace the liabilities by their mean inside the bounds. Pearson–Aitken folds in one bound at a time and keeps two moments; it is deterministic and exact for pinned onsets plus at most one interval. Gibbs samples inside the bounds. Its Monte Carlo standard errors measure sampling variation. It also holds intervals narrower than 10⁻⁸ fixed and approximates the inverse Gaussian CDF in the far tails, beyond about 38 SD. For an additive, noninbred nuclear family we can integrate over the two parents by quadrature to check the other solvers.
 
 Elapsed time 10:00.
 
@@ -184,39 +184,41 @@ Source: report/ltpred_methods.pdf, Sections 1 and 4 · docs/algorithm.md
 
 ## What we found
 
-### Slide 11 — The fast solver agrees with the exact one *(result)*
+### Slide 11 — PA agrees closely with quadrature *(result)*
 
-Bridge: So does the approximation in the default solver cost anything? For nuclear families we can check, because quadrature gives the exact answer.
+Bridge: How much does the approximation in the default solver cost? For these nuclear families we can check the scores against quadrature.
 
 Key points to mention
 - Each point is one family: solver minus quadrature.
-- Pearson–Aitken is as close to the reference as Gibbs at its default settings.
+- Pearson–Aitken had lower RMSE than Gibbs at its default settings in this simulation.
 
-The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on the line. Its deviations are in the upper tail, where a family has several affected or bounded members and the two-moment approximation is applied more than once. Across a separate grid of 27 designs, the correlation between PA and Gibbs never fell below 0.99951.
+The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on the line. Its deviations are in the upper tail, where a family has several affected or bounded members and the two-moment approximation is applied more than once. Across a separate grid of 27 designs, the mean correlation between PA and Gibbs never fell below 0.99951.
 
 Elapsed time 11:10.
 
 Source: Report Figure 5a · report/evidence/overview_demo.json · run 20261202T165524Z-overview-demo
 
-### Slide 12 — PA is as close to Gibbs as Gibbs is to itself *(result)*
+### Slide 12 — PA–Gibbs gaps were smaller in all three designs *(result)*
 
-Bridge: That agreement looks perfect, but Gibbs is a sampler: two runs of the same families with different seeds do not agree perfectly either, so we measured that gap.
+Bridge: How much do the scores change when we run Gibbs again on the same families with a different seed?
 
 Key points to mention
-- The middle column is two Gibbs runs of the same families, different seeds.
-- Pearson–Aitken is closer to a Gibbs run than that, in every structure.
+- The ratio divides the PA–Gibbs gap by the gap between Gibbs runs.
+- This comparison alone cannot isolate the approximation error in PA.
 
-Gibbs is a Monte Carlo sampler, so two runs of the same families with different seeds differ. The middle column is that seed-to-seed gap and the left column is the gap between Pearson–Aitken and one of those runs, both as one minus the correlation. In all three family structures PA sits closer to a Gibbs run than another Gibbs run does, by a ratio of about 0.58. So we cannot distinguish “PA equals Gibbs” from the sampler’s own noise; what the evidence supports is that PA is at least as close to Gibbs as Gibbs is to itself. Against the truth nothing changes: the correlation with true genetic liability is 0.4092 for PA and 0.4093 for Gibbs in the parents cell. If PA were the exact posterior mean the ratio would be one half, and 0.58 is a little above that, which is what a small approximation error would do; this design does not test that, so we do not lean on it.
+For each family structure we ran Gibbs twice on the same families at h² = 0.5 and K = 0.05. Each gap is one minus the correlation, averaged across five cohorts. The ratio uses the unrounded gaps. The PA–Gibbs gap was 56–59% of the gap between Gibbs runs.
+
+Suppose the two Gibbs errors are independent, centred, equal in variance and uncorrelated with the exact posterior mean. If PA returned that mean, the reference ratio would be about 0.50 on this scale, or 0.71 for RMSE. The comparison alone cannot isolate PA error. In the parents example, the correlations with true genetic liability were 0.4092 for PA and 0.4093 for Gibbs.
 
 Elapsed time 12:00.
 
 Source: benchmarks/bench_accuracy_gibbsspread_20261206.csv · benchmarks/RESULTS.md Table 1.2 · LTpred v0.8.4
 
-**Take-home:** “PA equals Gibbs” is not distinguished from the sampler’s own noise.
+**Take-home:** The PA–Gibbs gap was 56–59% of the gap between Gibbs runs.
 
-### Slide 13 — The same scores arrive 1,854 times sooner *(result)*
+### Slide 13 — LTpred ran PA 1,854 times faster than LTFGRS *(result)*
 
-Bridge: So the default solver is accurate. Because it is also deterministic, it can be compiled, and that is where the time goes.
+Bridge: How long do the Python and R implementations take to score the same families?
 
 Key points to mention
 - The axis is logarithmic: milliseconds per family.
@@ -236,13 +238,13 @@ Key points to mention
 - The warm-up has to reach the kernel the timed call uses.
 - The archived 1,425× stands: its tree had no 128-family switch.
 
-LTpred’s Pearson–Aitken switches from a serial to a parallel kernel at 128 families. The old benchmark warmed up on eight families, so it compiled the serial kernel, and the first call on 200 families paid for loading the parallel one: about 129 milliseconds, against 0.95 for the call that follows. On the tree that produced the archived number there was no such switch, so its eight-family warm-up was enough and 1,425× stands. On today’s tree the same script gives 117×, a sixteen-fold artefact of the contract that would have been quoted as a result. With the corrected contract the fold is 1,854×, 30% above the archived one because both sides moved: LTpred’s warm PA is 35% faster per family than at v0.4.1, and LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added a Gibbs implementation, which is the fifth row on the previous slide. Another benchmark was using one core of this machine for the last three minutes of the rerun, so read the timings as descriptive.
+LTpred’s Pearson–Aitken switches from a serial to a parallel kernel at 128 families. The old benchmark warmed up on eight families, so it compiled the serial kernel, and the first call on 200 families paid for loading the parallel one: about 129 milliseconds, against 0.95 for the call that follows. On the tree that produced the archived number there was no such switch, so its eight-family warm-up was enough and 1,425× stands. On v0.8.4 the same script gives 117×, a sixteen-fold artefact of the contract that would have been quoted as a result. With the corrected contract the fold is 1,854×, 30% above the archived one because both sides moved: LTpred’s warm PA is 35% faster per family than at v0.4.1, and LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added the Gibbs implementation shown on the previous slide. Another benchmark was using one core of this machine for the last three minutes of the rerun, so read the timings as descriptive.
 
 Elapsed time 14:00.
 
 Source: benchmarks/bench_ltfhplus_compare_1thread_20261206{,_oldcontract}.csv · LTpred v0.8.4, LTFGRS 1.2.0 · Apple M2 Pro
 
-**Take-home:** Under the old contract, today’s code gives 117×.
+**Take-home:** Warming up on just eight families gave 117× for LTpred v0.8.4.
 
 ### Slide 15 — 200,000 register probands take 28 seconds *(result)*
 
@@ -252,7 +254,7 @@ Key points to mention
 - Time grows in proportion to the number of probands over this range.
 - The orange point is a deeper pedigree: fewer probands, more relatives each.
 
-The blue line is a two-generation register of up to 400,206 people, scoring every child from parent links and ages: 28.4 seconds and 457 MiB at the largest size, or about 7,043 probands per second. Each size was timed once after warm-up, so there is no interval on these points. The orange diamond is the three-generation example from the report, where each proband has a median of 44 relatives within three degrees.
+The blue line is a two-generation register of up to 400,206 people, scoring every child from parent links and ages: 28.4 seconds and 457 MiB at the largest size, or about 7,043 probands per second. Each size was timed once after warm-up, so there is no interval on these points. The orange diamond is the four-generation example from the report, where each proband has a median of 44 relatives within three degrees.
 
 Elapsed time 15:00.
 

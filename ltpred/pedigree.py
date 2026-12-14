@@ -129,22 +129,33 @@ def extract_pedigree(graph: ParentGraph, proband: object,
     start = graph.index.get(proband)
     if start is None:
         raise ValueError(f"proband {proband!r} is not in the parent graph")
+    return _extract_pedigree(graph, proband, start, max_degree)
 
+
+def _extract_pedigree(graph: ParentGraph, proband: object, start: int,
+                      max_degree: int, birth: np.ndarray | None = None,
+                      landmark: float | None = None) -> Pedigree:
+    """`extract_pedigree` from ``proband`` at graph index ``start``, optionally at a landmark.
+
+    With ``birth`` (per graph index) and ``landmark``, the search visits only
+    people born before the landmark: anyone born later is unknown then, and
+    their parent links must not route the search to earlier records.
+    """
     degree = {start: 0}
     frontier = [start]
     for step in range(1, max_degree + 1):
         nxt = []
         for i in frontier:
             for j in graph.children[i]:
-                if j not in degree:
+                if j not in degree and (birth is None or birth[j] < landmark):
                     degree[j] = step
                     nxt.append(j)
             for j in (graph.sire[i], graph.dam[i]):
-                if j != -1 and j not in degree:
+                if j != -1 and j not in degree and (birth is None or birth[j] < landmark):
                     degree[j] = step
                     nxt.append(j)
             for j in graph.sibs[i]:
-                if j not in degree:
+                if j not in degree and (birth is None or birth[j] < landmark):
                     degree[j] = step
                     nxt.append(j)
         frontier = nxt
@@ -172,6 +183,12 @@ def extract_pedigree(graph: ParentGraph, proband: object,
         step = degree[i] + 1
         for j in (graph.sire[i], graph.dam[i]):
             if j != -1 and (j not in degree or step < degree[j]):
+                # Closure cannot drop a parent without changing the kinship
+                # of the retained people. A future ancestor is a data error.
+                if birth is not None and birth[j] >= landmark:
+                    raise ValueError(
+                        f"ancestor {graph.ids[j]!r} must be born before index_time "
+                        f"for proband {proband!r}. Check birth_time and parent links.")
                 degree[j] = step
                 queue.append(j)
 

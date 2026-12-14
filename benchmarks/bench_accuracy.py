@@ -39,7 +39,19 @@ METRICS = ("corr_gibbs", "corr_pa", "slope_gibbs", "slope_pa",
            "gibbs_pa_corr", "gibbs_gibbs_corr")
 
 
-def run(n_fam, h2s, prevs, n_sim, seed, reps, structures=None):
+def _paired_gap_ratio(pa_gibbs, gibbs_gibbs):
+    """Ratio of mean 1 − correlation gaps, with its paired delta-method SE."""
+    x, y = 1 - np.asarray(pa_gibbs), 1 - np.asarray(gibbs_gibbs)
+    if y.mean() <= 0:
+        return np.nan, np.nan
+    ratio = x.mean() / y.mean()
+    # The same first Gibbs chain enters both gaps for each cohort.
+    se = (np.std(x - ratio * y, ddof=1) / (np.sqrt(len(y)) * y.mean())
+          if len(y) > 1 else np.nan)
+    return ratio, se
+
+
+def run(n_fam, h2s, prevs, n_sim, seed, reps, structures=None, replicates=None):
     structures = structures or STRUCTURES
     cells = [(sname, h2, prev) for sname in structures for h2 in h2s
              for prev in prevs]
@@ -71,6 +83,9 @@ def run(n_fam, h2s, prevs, n_sim, seed, reps, structures=None):
                                 gibbs_gibbs_corr=np.corrcoef(gibbs, gibbs2)[0, 1])
                     for k, v in vals.items():
                         acc[(sname, h2, prev)][k].append(v)
+                    if replicates is not None:
+                        replicates.append(dict(structure=sname, h2=h2, prevalence=prev,
+                                               seed=seed+rep, **vals))
                     timings[(sname, h2, prev)].append((t_g, t_p))
                     print(f"  {sname:14s} h2={h2:.1f} K={prev:.2f} | "
                           f"corr PA={cp[0]:.3f} Gibbs={cg[0]:.3f} | "
@@ -85,6 +100,8 @@ def run(n_fam, h2s, prevs, n_sim, seed, reps, structures=None):
         row = dict(structure=sname, h2=h2, prevalence=prev, reps=reps)
         for k in METRICS:
             row[k], row[f"se_{k}"] = mean_se(acc[cell][k])
+        row["gap_ratio"], row["se_gap_ratio"] = _paired_gap_ratio(
+            acc[cell]["gibbs_pa_corr"], acc[cell]["gibbs_gibbs_corr"])
         t_pair = np.asarray(timings[cell])
         row["t_gibbs"] = float(t_pair[:, 0].mean())
         row["t_pa"] = float(t_pair[:, 1].mean())
@@ -116,6 +133,8 @@ def main():
                     choices=sorted(STRUCTURES),
                     help="subset of the family structures (default: all three)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--save-replicates", action="store_true",
+                    help="also save the paired metrics for each cohort")
     args = ap.parse_args()
     if args.reps < 1:
         ap.error("--reps must be at least 1")
@@ -131,8 +150,11 @@ def main():
 
     structures = (None if args.structures is None
                   else {k: STRUCTURES[k] for k in args.structures})
+    replicates = [] if args.save_replicates else None
     rows = run(args.n_fam, args.h2, args.prev, args.n_sim, args.seed, args.reps,
-               structures=structures)
+               structures=structures, replicates=replicates)
+    if args.save_replicates:
+        write_rows(os.path.join(HERE, "bench_accuracy_replicates.csv"), replicates)
     path = write_csv(rows)
     print(f"\nwrote {os.path.basename(path)}")
     print(f"total runtime: {(time.perf_counter() - t_start) / 60:.1f} min")

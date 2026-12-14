@@ -40,9 +40,11 @@ CIP_K, CIP_MID, CIP_SLOPE = 0.10, 60.0, 1.0 / 8.0
 EVAL_AGE = 70.0                               # everyone is followed to here
 INDEX_AGE = 40.0                              # the prospective cut in step 4
 
-# the generating cumulative-incidence curve, on a 1-year age grid
+# the generating cumulative-incidence curve, on a 1-year age grid; it starts
+# at zero incidence so that every onset age inverts to one liability
 AGE_GRID = np.arange(0, 121, 1.0)
 TRUE_CIP = CIP_K / (1.0 + np.exp((CIP_MID - AGE_GRID) * CIP_SLOPE))
+TRUE_CIP[0] = 0.0
 
 ids, father, mother = simulate_pedigree(
     np.random.default_rng(20260921), n_founder_pairs=100, gens=2)
@@ -267,7 +269,7 @@ print(f"inference status: {joint.inference_status}")
 simulated liability correlation 0.1551 (target 0.1511)
   h2 trait 1  fitted +0.4314 ± 0.0500   truth +0.35   (1.63 SE)
   h2 trait 2  fitted +0.4137 ± 0.0355   truth +0.40   (0.39 SE)
-  rg          fitted +0.5435 ± 0.0760   truth +0.50   (0.57 SE)
+  rg          fitted +0.5434 ± 0.0760   truth +0.50   (0.57 SE)
   residual re fitted -0.4432 ± 0.1651   truth -0.35   (0.56 SE)
 inference status: interior_cluster_sandwich
 ```
@@ -300,7 +302,8 @@ below is a real decision, with the page that carries it.
 - **The sample is unascertained.** Biobanks selected on case status are not.
   [Ascertainment](inference.md#ascertained-samples).
 - **The score is not a risk.** It is a posterior mean genetic liability. A GWAS
-  joins it on the returned proband ids and residualises the design covariates.
+  joins it on the returned proband ids and adjusts phenotype and genotypes
+  for the same covariates.
   [GWAS use](estimation.md#using-the-estimate-in-a-gwas).
 
 ## Continue with your data

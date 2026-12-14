@@ -170,6 +170,10 @@ With phenotype-major coordinates, the fitted model is
 `components=("A",)` omits S and T. Every component is PSD and residual E has
 eigenvalues at least `eps`. C means full-sibship environment; M describes
 spousal resemblance, not the inheritance consequences of assortative mating.
+As in `fit_pairwise`, the objective and parameter steps are scaled by local
+likelihood sensitivity. The final check measures the feasible score step
+in covariance units. If a sparse fit fails that check, the fitter raises
+`RuntimeError`. A component on the boundary has no ordinary normal SE.
 
 `h2 = diag(G)`, `rg` standardises G and **`re` standardises residual E**.
 Shared-environment correlations are separate in `correlations["C"]` and

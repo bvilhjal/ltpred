@@ -20,7 +20,7 @@ from scipy.special import expit
 from numpy.typing import ArrayLike
 
 from ._mathfun import norm_cdf, norm_ppf
-from ._validation import validate_binary
+from ._validation import reject_masked, validate_binary
 
 __all__ = ["convert_age_to_cir", "convert_age_to_thresh",
            "convert_liability_to_aoo", "prevalence_thresholds",
@@ -30,6 +30,7 @@ __all__ = ["convert_age_to_cir", "convert_age_to_thresh",
 
 def _validate_pop_prev(pop_prev):
     """Require prevalences in (0, 1) so liability thresholds are finite."""
+    reject_masked(pop_prev, context="pop_prev")
     prev = np.asarray(pop_prev, dtype=float)
     if np.any(~np.isfinite(prev) | (prev <= 0.0) | (prev >= 1.0)):
         raise ValueError("pop_prev must lie in the open interval (0, 1); supply a fraction, not a percentage (0.05 for 5%)")
@@ -59,7 +60,8 @@ def convert_age_to_cir(age: ArrayLike, pop_prev: ArrayLike,
     ``cir(age) = pop_prev / (1 + exp((mid_point - age) * slope))`` -- incidence
     climbs from ~0 at young ages toward ``pop_prev`` at old ages, passing half-way
     at ``mid_point``. Vectorised over ``age``."""
-    _validate_pop_prev(pop_prev)
+    pop_prev = _validate_pop_prev(pop_prev)
+    reject_masked(age, context="age")
     age = np.asarray(age, dtype=float)
     # K * expit(z) == K / (1 + exp(-z)) exactly, without overflowing exp
     # (and warning) for very young ages.
@@ -71,7 +73,7 @@ def _convert_cir_to_age(cir, pop_prev, mid_point=60.0, slope=1.0 / 8.0):
 
     ``mid_point - log(pop_prev/cir - 1) / slope``, clamped at 0. Returns ``nan``
     where ``cir >= pop_prev`` (that incidence is never reached). Vectorised."""
-    _validate_pop_prev(pop_prev)
+    pop_prev = _validate_pop_prev(pop_prev)
     cir = np.asarray(cir, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
         age = mid_point - np.log(pop_prev / cir - 1.0) / slope
@@ -89,7 +91,6 @@ def convert_age_to_thresh(age: ArrayLike, pop_prev: ArrayLike,
     higher threshold, i.e. a more extreme liability. Vectorised over ``age``.
     Port of LTFHPlus::convert_age_to_thresh (the logistic branch; the
     truncated-normal ``dist="normal"`` alternative is not ported)."""
-    age = np.asarray(age, dtype=float)
     cir = convert_age_to_cir(age, pop_prev=pop_prev, mid_point=mid_point,
                              slope=slope)
     return -norm_ppf(cir)          # -ppf(p) avoids the 1-p tail cancellation
@@ -107,6 +108,7 @@ def convert_liability_to_aoo(liability: ArrayLike, pop_prev: ArrayLike,
     age would be negative. Vectorised. Port of
     LTFHPlus::convert_liability_to_aoo (the logistic branch; the
     truncated-normal ``dist="normal"`` alternative is not ported)."""
+    reject_masked(liability, context="liability")
     liability = np.asarray(liability, dtype=float)
     cir = norm_cdf(-liability)   # Phi(-x) == 1 - Phi(x), without tail cancellation
     return _convert_cir_to_age(cir, pop_prev=pop_prev, mid_point=mid_point,
@@ -135,6 +137,7 @@ def _status_age_prevalence(status, age, pop_prev):
     otherwise turn a length mismatch or an ``(n, 1)`` column into a silently
     reshaped cohort."""
     status = _validate_status(status)
+    reject_masked(age, context="age")
     age = np.asarray(age, dtype=float)
     if age.shape not in ((), status.shape):
         raise ValueError(
@@ -216,6 +219,7 @@ def thresholds_from_cip(status: ArrayLike, age: ArrayLike, cip_ages: ArrayLike,
     whose cases use the lifetime threshold.
     """
     status = _validate_status(status)
+    reject_masked(age, context="age")
     age = np.asarray(age, dtype=float)
     if status.ndim != 1 or age.ndim != 1 or status.shape != age.shape:
         raise ValueError("status and age must be one-dimensional arrays of equal length")
@@ -232,6 +236,7 @@ def _validate_cip_curve(cip_ages, cip_values, k_pop=None, min_cip=1e-5):
 
     Split from `thresholds_from_cip` so a caller scoring many people
     against one curve (the register driver) pays the O(curve) checks once."""
+    reject_masked(cip_ages, cip_values, k_pop, context="CIP curve")
     cip_ages = np.asarray(cip_ages, dtype=float)
     cip_values = np.asarray(cip_values, dtype=float)
     if cip_ages.ndim != 1 or cip_values.ndim != 1 or cip_ages.size == 0:

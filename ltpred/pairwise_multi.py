@@ -424,19 +424,44 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
         _, vectors = np.linalg.eigh(matrices(x))
         return np.einsum('cik,cijt,cjk->ckt', vectors, basis, vectors).reshape(-1, d)
 
-    constraints = [dict(type="ineq", fun=cone, jac=cone_jac),
-                   dict(type="ineq", fun=lambda x: np.r_[1-eps-design@x, 1-eps+design@x],
-                        jac=lambda x: np.r_[-design, design])]
-    def objective(x):
-        """Per-family extended criterion and gradient for SLSQP."""
-        value, gradient, _, _ = _multi_criterion(x, thresholds, design, counts, probability_limits)
-        return value/n, gradient/n
-
     initial = np.array([.5/len(components) if i == j else 0. for _, i, j in order])
-    bounds = [(0. if i == j else -1+eps, 1-eps) for _, i, j in order]
-    fit = minimize(objective, initial, jac=True, method="SLSQP", constraints=constraints, bounds=bounds,
+    _, initial_score, initial_hessian, _ = _multi_criterion(initial, thresholds, design, counts)
+    # SLSQP stops on absolute objective changes, and its first step follows
+    # the gradient. Per-family scaling let a sparse trait's score fall below
+    # the tolerance at the start value. As in `ltpred.pairwise._fit_simplex`,
+    # scale by local likelihood sensitivity and give each parameter a step
+    # proportionate to its curvature; the floor keeps the transform finite.
+    scale = max(np.linalg.norm(initial_score, ord=np.inf),
+                np.linalg.norm(initial_hessian, ord=np.inf))
+    if not np.isfinite(scale) or scale <= 0:
+        raise RuntimeError("joint pairwise optimization failed: likelihood sensitivity is numerically zero or non-finite")
+    step = 1/np.sqrt(np.maximum(np.abs(np.diag(initial_hessian))/scale, np.finfo(float).eps))
+    step_design = design*step
+    constraints = [dict(type="ineq", fun=lambda z: cone(z*step), jac=lambda z: cone_jac(z*step)*step),
+                   dict(type="ineq", fun=lambda z: np.r_[1-eps-step_design@z, 1-eps+step_design@z],
+                        jac=lambda z: np.r_[-step_design, step_design])]
+    def objective(z):
+        """Scaled extended criterion and gradient in step coordinates ``z = x / step``."""
+        value, gradient, _, _ = _multi_criterion(z*step, thresholds, design, counts, probability_limits)
+        return value/scale, gradient*step/scale
+
+    bounds = [((0. if i == j else -1+eps)/s, (1-eps)/s) for (_, i, j), s in zip(order, step)]
+    fit = minimize(objective, initial/step, jac=True, method="SLSQP", constraints=constraints, bounds=bounds,
                    options=dict(maxiter=maxiter, ftol=tol))
-    x = np.asarray(fit.x)
+    x = np.asarray(fit.x)*step
+    # A displacement in z is multiplied by step in covariance units. If an
+    # interior fit still has a material score step, spend the remaining
+    # budget with the corresponding squared-distance tolerance. On a cone
+    # boundary the raw score need not vanish, so use the projection below.
+    check_tol = max(1e-5, 10*math.sqrt(tol))
+    step_tol = tol / step.max()**2
+    if (fit.success and fit.nit < maxiter and np.max(np.abs(fit.jac*step)) > check_tol
+            and np.min(cone(x)) > check_tol):
+        used = fit.nit
+        fit = minimize(objective, fit.x, jac=True, method="SLSQP", constraints=constraints,
+                       bounds=bounds, options=dict(maxiter=maxiter-used, ftol=step_tol))
+        fit.nit += used
+        x = np.asarray(fit.x)*step
     # SLSQP meets constraints only to about its tolerance: at tol=1e-6 a
     # boundary fit ends near -1.7e-7, so an unscaled gate rejected valid fits.
     cone_slack = max(1e-8, 10*tol)
@@ -475,16 +500,18 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
             "joint pairwise optimization ended at a correlation whose pair "
             f"probabilities underflow ({exc}); too few informative families "
             "for this model") from None
-    # Projected score check for the PSD cone, including repeated zero eigenvalues.
-    target = x - gradient/n
-    def projection(z):
-        """Squared distance to ``x - grad / n``, for the projected-score check."""
-        delta = z-target
+    # Projected score check for the PSD cone, including repeated zero
+    # eigenvalues, in the fit's step coordinates and sensitivity scale.
+    z = x/step
+    target = z - gradient*step/scale
+    def projection(w):
+        """Squared distance to the scaled score step, for the projected-score check."""
+        delta = w-target
         return .5*float(delta@delta), delta
-    projected = minimize(projection, x, jac=True, method="SLSQP", constraints=constraints, bounds=bounds,
-                         options=dict(maxiter=maxiter, ftol=min(tol, 1e-12)))
+    projected = minimize(projection, z, jac=True, method="SLSQP", constraints=constraints, bounds=bounds,
+                         options=dict(maxiter=maxiter, ftol=min(step_tol, 1e-12)))
     if (not projected.success or not np.all(np.isfinite(projected.x))
-            or np.max(np.abs(projected.x-x)) > max(1e-5, 10*math.sqrt(tol))):
+            or np.max(np.abs((projected.x-z)*step)) > check_tol):
         raise RuntimeError("joint pairwise optimization failed its constrained score check")
     # An objective tolerance bounds squared parameter error locally. Use its
     # square root when deciding whether an eigenvalue is numerically interior.

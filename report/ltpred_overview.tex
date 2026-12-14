@@ -105,7 +105,7 @@ Revision 8, 6 December 2026\par}
   causal-marker signal of case/control status, and adding relatives to the
   proband's own record accounted for $+\Nncpadded$ of that ratio (95\% CI
   \Nncpaddedlow--\Nncpaddedhigh). The default Pearson--Aitken engine agreed
-  with exact quadrature to an RMSE of \Nengineparmse\ liability units, ran
+  with quadrature to an RMSE of \Nengineparmse\ liability units, ran
   \Nfoldpa$\times$ faster than its R counterpart and scored \Npopn\ register
   probands in \Npopsecs\,s. The scale of the score depends on the supplied
   heritability and onset model, so we recommend sensitivity analyses when
@@ -304,7 +304,9 @@ independent of liability.
 For general covariances and several traits, a collapsed Gibbs sampler draws
 the interval-bounded liabilities and integrates the genetic target
 analytically~\cite{kotecha1999}, with batch-means Monte Carlo standard
-errors~\cite{jones2006}. Finally, in additive, noninbred nuclear families the
+errors~\cite{jones2006}. It holds intervals narrower than $10^{-8}$ fixed
+and approximates the inverse Gaussian CDF in the far tails (about $38$ SD
+or more). In additive, noninbred nuclear families the
 offspring liabilities are independent given the two parental genetic values,
 so the integral has at most two dimensions. We evaluate it by Gauss--Hermite
 quadrature and use it as the numerical reference in
@@ -320,7 +322,7 @@ traits, the pedigree structure and whether a censoring mixture is needed.}}
 Engine & Approximation & Multi-trait & Censoring mix & Recommended role \\
 \midrule
 PA (default) & Sequential two-moment (pins + $\le 1$ interval exact) & No & Yes & Default for single-trait GWAS, prediction and population registers \\
-Gibbs & Monte Carlo (exact as draws $\to\infty$) & Yes & No & Multi-trait correlated liabilities; stochastic cross-check on PA \\
+Gibbs & Monte Carlo with batch-means SEs & Yes & No & Multi-trait correlated liabilities; stochastic cross-check on PA \\
 Quadrature & Deterministic $\le 2$-D parental factor & No & No & Numerical reference on additive, noninbred nuclear families \\
 \bottomrule
 \end{tabular}
@@ -486,8 +488,9 @@ contains one calendar index per \fn{at\_risk\_ids} entry.
 \label{sec:example}
 
 To show how incidence estimation, GWAS scoring and prospective ranking fit
-together, we simulated a three-generation register of \Ndemopeople\ linked
-individuals ($h^2 = 0.5$, \Ndemocases\ diagnoses by age 70, a median of
+together, we simulated a register of \Ndemopeople\ linked individuals in four
+generations, founders and three generations of descendants born from 1920 to
+2010 ($h^2 = 0.5$, \Ndemocases\ diagnoses by age 70, a median of
 \Ndemorel\ relatives within three degrees; Figure~\ref{fig:demo}).
 
 \begin{figure}[htbp]
@@ -502,8 +505,9 @@ individuals ($h^2 = 0.5$, \Ndemocases\ diagnoses by age 70, a median of
   1{,}500 sampled individuals. Orange points are means in eight score-quantile
   bins ($\pm 1.96$ sample SE); the dashed line marks equality.
   (c)~Proportion diagnosed between ages 40 and 70 by decile of the age-40
-  score among \Ndemopredn\ probands, with own status withheld and relatives
-  censored at age 40 (Wilson 95\% intervals). Intervals in (b) and (c) treat
+  score among \Ndemopredn\ probands, with own status withheld and relatives'
+  records censored on the proband's 40th birthday (Wilson 95\% intervals).
+  Intervals in (b) and (c) treat
   individuals as independent and are descriptive, because pedigrees overlap.
   Run \fn{\Ndemorun} (\fn{overview\_demo.json}).}
   \label{fig:demo}
@@ -571,7 +575,7 @@ censoring mixture~\eqref{eq:mix}, the two PA implementations agreed to RMSE
   (c)~End-to-end register scoring (pedigree extraction, bounds and PA), each
   size timed once. Blue circles are two-generation registers
   (\fn{bench\_population\_scale.csv}); the orange diamond is the
-  three-generation register of Section~\ref{sec:example}
+  four-generation register of Section~\ref{sec:example}
   (\fn{overview\_demo.json}).}
   \label{fig:speed}
 \end{figure}
@@ -582,27 +586,28 @@ Across 2 to 10 relatives per family on four threads, PA was
 and build bounds, so we timed the whole path from register rows to scores.
 LTpred scored \Npopn\ two-generation probands from \Npoppeople\ register rows
 in \Npopsecs\,s (\Npoprate\ probands/s) at \Npoprss\,MiB peak process memory,
-and the \Ndemopeople\ probands of the denser three-generation example (median
+and the \Ndemopeople\ probands of the denser four-generation example (median
 \Ndemorel\ relatives) in \Ndemogwassecs\,s (\panel{fig:speed}{c}).
 
-PA is an approximation when several intervals interact, so we compared it
-with quadrature, which is exact for nuclear families. On \Nenginefam\ nuclear
+PA is approximate when several intervals interact. On \Nenginefam\ nuclear
 families with age-dependent bounds, PA had RMSE \Nengineparmse\ against
 quadrature and Gibbs at its default tolerances had \Nenginegbrmse. The largest
 PA deviation was \Nenginepasamplemax, in rare high-liability families where
 several truncations interact (\panel{fig:agreement}{a}). Across the 27 cells
 of prevalence, heritability and pedigree structure in the classic LT-FH grid,
 the mean PA--Gibbs correlation never fell below \Naccmin\
-(\panel{fig:agreement}{b}). A second Gibbs seed on the same cohort put the
-PA--Gibbs gap at $0.58$ times the gap between the two Gibbs runs, so this
-agreement is not distinguished from the sampler's own noise. We therefore
-recommend PA for single-trait analyses and Gibbs when several traits are
+(\panel{fig:agreement}{b}). At $h^2=0.5$ and $K=0.05$ the PA--Gibbs gap
+($1-\text{correlation}$) was $56$--$59\%$ of the gap between two Gibbs runs on
+the same families. For the exact posterior mean the reference ratio is
+about $0.50$ ($0.71$ for RMSE), assuming independent, centred Gibbs errors
+of equal variance uncorrelated with that mean. This comparison alone cannot
+isolate PA error. We recommend PA for one trait and Gibbs for several traits
 modelled jointly.
 
 \begin{figure}[htbp]
   \centering
   \makebox[\linewidth][c]{\includegraphics{figures/overview_agreement.pdf}}
-  \caption{\textbf{PA agreed with exact quadrature as closely as Gibbs did,
+  \caption{\textbf{PA agreed with quadrature at least as closely as Gibbs did,
   and with Gibbs across 27 designs.}
   (a)~Engine score minus quadrature score for 1{,}500 sampled families with
   age-dependent bounds (\fn{overview\_demo.json}). PA had its largest
@@ -738,7 +743,8 @@ additive ($0.30$), sibling-environment ($0.15$) and couple ($0.10$) components
 with a bias below $0.001$ at the largest sizes (\panel{fig:fitting}{a}). The
 family sandwich standard errors were \Npwsesdlo--\Npwsesdhi\ times the
 empirical SD, and 95\% intervals for interior estimates covered the truth in
-\Npwcovlo--\Npwcovhi\% of cohorts.
+\Npwcovlo--\Npwcovhi\% of cohorts. These summaries are within each cohort
+size because the simulation reused seeds across sizes.
 
 The fitters assume a population sample. In the ascertainment benchmark,
 \fn{fit\_heritability} gave a mean of \Nipwpop\ in population samples against
@@ -783,7 +789,7 @@ of the target GWAS. Fourth, the score is a liability. To use it as a risk, we
 recommend verifying that incidence curves and family records predate the
 index date, and measuring discrimination and calibration in a family-disjoint
 cohort. Finally, PA is an approximation when several intervals interact, and
-we have compared it with an exact reference only in nuclear families. Despite
+we have checked it against quadrature only in nuclear families. Despite
 these limitations, the four published encodings can be computed by one
 estimator at a cost that makes sensitivity analyses routine. The
 \repoFile{benchmarks/RESULTS.md}{benchmark ledger} gives the design of every
@@ -791,11 +797,11 @@ benchmark.
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{\textbf{Every empirical figure and quoted number traces to a saved
-artifact and generated LaTeX macro (\fn{tables/overview\_numbers.tex}).}
-CSV files live under \fn{benchmarks/}; JSON files live under
-\fn{report/evidence/}. Historical benchmark CSVs apply to the software versions
-recorded in their source ledgers.}
+\caption{\textbf{Evidence for the figures and numerical comparisons.}
+CSV files live under \fn{benchmarks/} and JSON files under
+\fn{report/evidence/}. The report uses generated values from
+\fn{tables/overview\_numbers.tex}. Historical timings apply to the versions
+recorded in the benchmark ledger.}
 \label{tab:evidence}
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.29\linewidth}@{}}
 \toprule
@@ -807,6 +813,7 @@ Figure~\ref{fig:speed}a & \fn{bench\_ltfhplus\_compare\_\allowbreak 1thread\_\al
 Figure~\ref{fig:speed}b & \fn{bench\_scaling.csv} & v0.4.0 controlled scaling (4 thr.) \\
 Figure~\ref{fig:speed}c ($\circ$) & \fn{bench\_population\_scale.csv} & v0.7.4, commit \fn{ed05a87} \\
 Figure~\ref{fig:agreement}b & \fn{bench\_accuracy.csv} & v0.4.0 27-cell grid \\
+Second Gibbs seed & \fn{bench\_accuracy\_\allowbreak gibbsspread\_\allowbreak 20261206.csv} & v0.8.4, benchmark ledger Table~1.2 \\
 Figure~\ref{fig:power}a & \fn{bench\_ltfhpp\_personalization.csv} & v0.6.2, commit \fn{69028af} \\
 Figure~\ref{fig:power}b & \fn{bench\_confounding.csv} & v0.4.0 cohort-trend simulation \\
 Figure~\ref{fig:power}c & \fn{bench\_pgs\_comparison.csv} & v0.4.1 cross-fitted PGS simulation \\

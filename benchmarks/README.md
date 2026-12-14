@@ -39,8 +39,18 @@ PLINK prefix therefore needs three declarations (`.bed`, `.bim`, and `.fam`).
 Timing runs also want an otherwise-quiet machine: record the load average
 beside the command before quoting a number.
 
-Each script writes only the `.csv` in the Output column of the
-[Scripts](#scripts) tables. Older manifest rows may hash PNGs from the removed
+By default each script writes the CSV in the [Scripts](#scripts) tables.
+For recovery and PA–Gibbs comparisons, preserve the paired rows with
+`--save-replicates`. Declare the extra file as an artifact too, for example
+
+```bash
+python benchmarks/run_benchmark.py --artifact bench_pairwise_recovery.csv \
+  --artifact bench_pairwise_recovery_replicates.csv bench_pairwise_recovery.py \
+  --save-replicates --budget 8800000 --sizes 1500 3000 6000 12000 24000 --jobs 6
+```
+
+The corresponding file for `bench_accuracy.py` is `bench_accuracy_replicates.csv`.
+Older manifest rows may hash PNGs from the removed
 plotting code; those figures are not retained or required. The two gain metrics
 (causal-SNP NCP ratio versus squared-correlation eff-N proxy) and the
 independent-SNP scope of every association result are defined once, in the

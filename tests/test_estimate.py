@@ -918,6 +918,86 @@ def test_families_from_columns_rejects_mixed_string_and_numeric_ids(fam_id):
                               lower=np.zeros(2), upper=np.ones(2))
 
 
+@pytest.mark.parametrize("fam_id", [[2**63, 2**63 + 1, 25], [2**53, 2**53 + 1, 0.5]])
+def test_families_from_columns_keeps_large_integer_ids_distinct(fam_id):
+    # NumPy converts these lists to float64, where the first two ids collide:
+    # two families merged into one and the merged proband's score changed.
+    families = families_from_columns(fam_id=fam_id, role=["o", "o", "o"],
+                                     lower=np.zeros(3), upper=np.ones(3))
+    assert [f.fam_id for f in families] == fam_id
+    assert [type(f.fam_id) for f in families] == [type(v) for v in fam_id]
+
+
+def _masked_call(name):
+    """Call public entry ``name`` with one masked input (first entry hidden)."""
+    import ltpred
+    mask = [True, False, False]
+    hidden = np.ma.array([0, 0, 1], mask=mask)
+    ages = np.ma.array([20., 50., 30.], mask=mask)
+    bound = np.ma.array([1.], mask=[True])
+    trio = dict(ids=["o", "child", "m"], father=[None, "o", None], mother=["m", None, None],
+                probands=["o"], use="gwas", cip_ages=[0., 100.], cip_values=[0., .1], h2=.5)
+    t = float(stats.norm.isf(.1))
+    parent_offspring = [Family(i, [Member("o", t, np.inf) if i % 4 == 0 else Member("o", -np.inf, t),
+                                   Member("m", t, np.inf) if i % 4 in (0, 1) else Member("m", -np.inf, t)])
+                        for i in range(400)]
+    calls = {
+        "km-event": lambda: ltpred.kaplan_meier_cip([0., 0., 0.], [20., 50., 30.], hidden),
+        "aj-event": lambda: ltpred.aalen_johansen_cip([0., 0., 0.], [20., 50., 30.], hidden),
+        "km-entry": lambda: ltpred.kaplan_meier_cip(np.ma.array([0., 0., 0.], mask=mask), [20., 50., 30.], [0, 0, 1]),
+        "status": lambda: ltpred.prevalence_thresholds(hidden, pop_prev=.1),
+        "tetrachoric": lambda: ltpred.tetrachoric(hidden, [1, 0, 1]),
+        "tetrachoric-matrix": lambda: ltpred.tetrachoric_matrix(np.ma.column_stack((hidden, [1, 0, 1]))),
+        "prevalence": lambda: ltpred.liability_threshold(np.ma.array(.1, mask=True)),
+        "age-to-cir": lambda: ltpred.convert_age_to_cir(ages, .1),
+        "age-to-threshold": lambda: ltpred.convert_age_to_thresh(ages, .1),
+        "liability-to-aoo": lambda: ltpred.convert_liability_to_aoo(bound, .1),
+        "age": lambda: ltpred.age_thresholds([0, 0, 1], ages, pop_prev=.1),
+        "cip-age": lambda: ltpred.thresholds_from_cip([0, 0, 1], ages, [0., 100.], [0., .1]),
+        "register-status": lambda: ltpred.estimate_liabilities(status=hidden, age=[20., 50., 30.], **trio),
+        "register-age": lambda: ltpred.estimate_liabilities(status=[0, 0, 1], age=ages, **trio),
+        "column-bounds": lambda: families_from_columns(
+            [1, 1, 2], ["o", "m", "o"], np.ma.array([-np.inf, 1., -np.inf], mask=mask), [1., np.inf, 1.]),
+        "array-bounds": lambda: ltpred.estimate_liability_pa_arrays(
+            ["o", "m"], np.ma.array([[-np.inf, 1.]], mask=[[True, False]]), [[1., np.inf]], h2=.5),
+        "pa-direct": lambda: ltpred.pa_algorithm([[1.]], bound, [np.inf]),
+        "gibbs-direct": lambda: ltpred.rtmvnorm_gibbs([[1.]], bound, [np.inf], n_sim=2, seed=1),
+        "gibbs-fixed": lambda: ltpred.rtmvnorm_gibbs([[1.]], fixed=hidden[:1], n_sim=2, seed=1),
+        "quadrature": lambda: ltpred.estimate_liability_quadrature_arrays(["o"], bound[None, :], [[np.inf]], .5),
+        "member": lambda: estimate_liability([Family("X", [Member("o", bound, np.inf)])], .5),
+        "member-mixture": lambda: estimate_liability(
+            [Family("X", [Member("o", -np.inf, t, K_i=np.ma.array(.02, mask=True), K_pop=.1)])],
+            .5, use_mixture=True),
+        "weights": lambda: ltpred.fit_pairwise(parent_offspring, sampling="ipw",
+                                               weights=np.ma.array(np.ones(400), mask=[True] + [False] * 399)),
+    }
+    return calls[name]()
+
+
+@pytest.mark.parametrize("name", ["km-event", "aj-event", "km-entry", "status", "age", "cip-age",
+                                  "tetrachoric", "tetrachoric-matrix", "prevalence", "age-to-cir",
+                                  "age-to-threshold", "liability-to-aoo", "pa-direct", "gibbs-direct",
+                                  "gibbs-fixed", "quadrature", "member", "member-mixture",
+                                  "register-status", "register-age", "column-bounds",
+                                  "array-bounds", "weights"])
+def test_masked_inputs_are_rejected_before_conversion(name):
+    # Array conversion keeps the value under a mask: for the same visible
+    # [--, 0, 1], the hidden bit moved Kaplan-Meier incidence from 0.50 to
+    # 0.67 and a register score from 0.39 to 1.18.
+    with pytest.raises(ValueError, match="masked"):
+        _masked_call(name)
+
+
+def test_all_false_masks_preserve_observations():
+    import ltpred
+    status = np.ma.array([0, 1], mask=False)
+    age = np.ma.array([20., 50.], mask=False)
+    np.testing.assert_array_equal(ltpred.age_thresholds(status, age, .1),
+                                  ltpred.age_thresholds(status.data, age.data, .1))
+    bound = np.ma.array([1.], mask=False)
+    assert ltpred.pa_algorithm([[1.]], bound, [np.inf]) == ltpred.pa_algorithm([[1.]], bound.data, [np.inf])
+
+
 def test_same_pid_under_two_roles_is_rejected_but_shared_relatives_are_not():
     t = float(stats.norm.isf(0.05))
     base = [Member("o", -np.inf, t, pid="p"), Member("m", -np.inf, t, pid=7),

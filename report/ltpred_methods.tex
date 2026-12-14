@@ -472,11 +472,13 @@ $\Sigma$ must be strictly positive definite.
   variance is $\Var(\E[g\mid y])+\Var(g\mid y)$.
   The low-level chain \texttt{rtmvnorm\_gibbs} is not collapsed.
 \item[G3.] Initialise each chain at a feasible point of the
-  rectangle. Hold pinned coordinates.
+  rectangle. Hold pinned coordinates, including bounds narrower
+  than $10^{-8}$.
 \item[G4.] Sweep free coordinates by inverse-CDF.
   Far-tail intervals (tail probability below $2^{-1050}$, $|z|\gtrsim 38$)
   invert the leading-order Gaussian tail ratio on the log scale
-  (a Rayleigh construction), an approximation.
+  (a Rayleigh construction) without the Mills-ratio correction; above
+  $40$ SD the mean is $40.024984$ against $40.024969$ exactly.
 \item[G5.] After burn-in, stream means, second moments, and
   batch-mean summaries. Do not store the draw array.
 \item[G6.] Rerun unconverged families in rounds, each a fresh
@@ -691,7 +693,10 @@ diagnosis/exit age $x_j$, write
   d_{ij}=d_j\,\mathbf{1}\{x_j\le c_{ij}\},
   \label{eq:calendar-censor}
 \end{equation}
-when $c_{ij}>0$; otherwise the member is uninformative.
+when $c_{ij}>0$.
+A member with $c_{ij}\le 0$ is not yet born at the landmark and is left out
+of the pedigree search, so a later birth cannot connect the proband to an
+earlier record.
 Birth, index, and attained-age values must share one numeric unit.
 An earlier exit stays an earlier exit, and a post-index diagnosis becomes
 a control at that member's cutoff age, not the proband's attained age.
@@ -858,12 +863,13 @@ than taken entirely on trust: the supplied
 $T$ implies $K=1-\Phi(T)$, under population sampling each role's
 case count among the $n_r$ families in which that role is observed
 is $\mathrm{Binomial}(n_r,K)$, and a
-cell with $n_r\ge 30$ is refused when $|z|\ge 6$ and the
-observed/expected case ratio lies outside $[1/1.15,\,1.15]$.
+cell with $n_r\ge 30$ is refused when its exact binomial tail probability
+in the observed direction is at most $\Phi(-6)\approx 9.9\times10^{-10}$
+and the observed/expected case ratio lies outside $[1/1.15,\,1.15]$.
 Passing this role-wise screen does not certify
-the joint family-pattern distribution. Under IPW, the same trigger with
-Kish effective sample size is only an uncalibrated diagnostic and produces
-a warning, not rejection. Outcome-dependent weights do not give the
+the joint family-pattern distribution. Under IPW, a normal-approximation
+trigger at $|z|\ge 6$ with Kish effective sample size is only an
+uncalibrated diagnostic and produces a warning, not rejection. Outcome-dependent weights do not give the
 binomial variance used by that heuristic.
 The same remarks apply to the multiple HE fit of $(\h,c^{2},m^{2})$,
 where saturation shows up as an exhausted residual rather than a
@@ -941,9 +947,9 @@ true genetic liability, taking case/control as the baseline.
 
 \subsection{The sequential approximation}
 
-PA is an approximation once several intervals remain, so we first asked how
-far its scores are from a reference. For nuclear families the quadrature of
-Section~\ref{sec:parent-factors} is exact. On \Nenginefam\ nuclear families
+Once several intervals remain, PA is approximate. We used the quadrature
+of Section~\ref{sec:parent-factors} as a numerical reference for additive,
+noninbred nuclear families. On \Nenginefam\ such families
 with age-dependent bounds, PA had RMSE \Nengineparmse\ against quadrature,
 and Gibbs at its default tolerances had \Nenginegbrmse\
 (Figure~\ref{fig:agreement}a). The largest PA deviation was
@@ -956,13 +962,18 @@ $K$; five cohorts of $1{,}500$ families),
 $\Corr(\mathrm{PA},\mathrm{Gibbs})$ was $0.9995$--$1.0000$
 (Figure~\ref{fig:agreement}b; Table~\ref{tab:acc} gives the $\h=0.5$,
 $K=0.05$ slice). Stress pedigrees remained $\ge 0.9991$ (worst single seed
-$0.99916$). To place that agreement we ran a second Gibbs seed on the same
-cohort: the PA--Gibbs gap was $0.58$ times the gap between the two Gibbs runs
-in each of the three structures ($1-\Corr$ of $8.1$--$9.0\times10^{-5}$ against
-$14.3$--$15.4\times10^{-5}$; \texttt{benchmarks/RESULTS.md} Table~1.2). PA
-therefore sits closer to a Gibbs run than another Gibbs run of the same cohort
-does, so the agreement is not distinguished from the sampler's own Monte Carlo
-noise. The fold order matters little: in the largest pedigree, the
+$0.99916$). At $\h=0.5$ and $K=0.05$ we repeated Gibbs on the same cohorts
+with a second seed. Across the three structures the PA--Gibbs gap was
+$56$--$59\%$ of the Gibbs--Gibbs gap ($1-\Corr$ of $8.1$--$9.0\times10^{-5}$
+against $14.3$--$15.4\times10^{-5}$, \texttt{benchmarks/RESULTS.md} Table~1.2).
+Suppose the two Gibbs errors are independent, centred, equal in variance and
+uncorrelated with the exact posterior mean. If PA returned that mean, its
+correlation with Gibbs would be $\sqrt r$, where $r$ is the population
+Gibbs--Gibbs correlation. The gap ratio would then be
+$1/(1+\sqrt r)\approx0.50$, or $1/\sqrt2\approx0.71$ for RMSE.
+The comparison alone cannot isolate PA error.
+
+Fold order mattered little. In the largest pedigree, the
 $95$th percentile of each proband's score SD across fold orders was
 $3.24\pm0.05\%$ of the between-proband score SD
 (\texttt{benchmarks/RESULTS.md} \S14). These results support PA as the
@@ -972,7 +983,7 @@ for which we have no Gibbs reference.
 \begin{figure}[ht]
 \centering
 \makebox[\linewidth][c]{\includegraphics{figures/overview_agreement.pdf}}
-\caption{PA agreed with exact quadrature as closely as Gibbs did, and with
+\caption{PA agreed with quadrature at least as closely as Gibbs did, and with
 Gibbs across 27 designs. (a)~Solver score minus quadrature score for
 1{,}500 sampled families with age-dependent bounds
 (\texttt{report/evidence/overview\_demo.json}). PA had its largest
@@ -1022,8 +1033,8 @@ between them was $8.7\times 10^{-5}$. In the rerun, LTpred's Gibbs was closer
 to each R Gibbs implementation (RMSE \Nlockgibbs\ against LTFHPlus and
 \Nlockgibbsltfgrs\ against LTFGRS) than the two R implementations were to each
 other (RMSE $0.0051$), and the PA implementations agreed to \Nlockpa. All
-three Gibbs arms run the same budget, so the gap between the R packages is
-Monte Carlo noise and LTpred sits inside it.
+three Gibbs arms used the same budget. These comparisons alone cannot
+separate Monte Carlo variation from differences between implementations.
 
 The running times differed. With one R worker and four LTpred threads,
 LTFHPlus Gibbs took $6.79\pm 0.08\times$ LTpred's Gibbs time, and LTFGRS PA
@@ -1064,7 +1075,7 @@ connector compares LTpred Gibbs with both R Gibbs arms. (b)~Four threads,
 scoring (pedigree extraction, bounds and PA), each size timed once. Blue
 circles are two-generation registers
 (\texttt{bench\_population\_scale.csv}); the orange diamond is a
-three-generation register with a median of \Ndemorel\ relatives per proband
+four-generation register with a median of \Ndemorel\ relatives per proband
 (\texttt{report/evidence/overview\_demo.json}).}
 \label{fig:speed}
 \end{figure}
@@ -1360,7 +1371,8 @@ it, and the cross-products stay positive whatever the truth.
 \subsection{Register depth and prospective evidence}
 
 Finally, we tested the register driver on five independent synthetic
-three-generation registers of 2{,}529--2{,}719 persons with remarriages
+registers of founders and three descendant generations, 2{,}529--2{,}719
+persons with remarriages
 (\texttt{benchmarks/RESULTS.md} \S\S20--21). Closure-only ancestors keep
 uninformative bounds, and the prospective arm censors each relative at
 \eqref{eq:calendar-censor}.

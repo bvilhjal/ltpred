@@ -541,7 +541,8 @@ def simulate_register_liabilities(rng: np.random.Generator, ids: Sequence,
     Onset is the supplied CIP's threshold crossing; observed status is onset
     by finite, nonnegative ``eval_age`` and age is onset for cases, ``eval_age``
     otherwise. CIP ages must be finite, nonnegative and strictly increasing;
-    probabilities must lie in [0, 1) and strictly increase to a positive value.
+    probabilities must lie in [0, 1), start at 0 and strictly increase, so
+    every onset age inverts exactly.
     ``method="dense"`` factors dense A; ``"mendelian"`` uses phensim's exact
     linear-storage recursion. They agree in distribution, not draw-for-draw.
     Returns register columns, true genetic values and residual variances.
@@ -554,6 +555,11 @@ def simulate_register_liabilities(rng: np.random.Generator, ids: Sequence,
     if cip_values.size < 2 or np.any(np.diff(cip_values) <= 0.0):
         raise ValueError("cip_values must have at least two strictly increasing "
                          "entries to be invertible by interpolation")
+    if cip_values[0] != 0.0:
+        raise ValueError(
+            "cip_values must start at 0, a zero-incidence anchor: inverting a "
+            "curve that starts at a positive value records every earlier onset "
+            "at the first age, where scoring treats it as an exact onset")
     eval_age = float(eval_age)
     if not np.isfinite(eval_age) or eval_age < 0.0:
         raise ValueError("eval_age must be finite and nonnegative")
@@ -729,7 +735,9 @@ def simulate_under_LTM_multi(n_families: int = 1000, *,
     The trait-major covariance is ``kron(G,A) + kron(S,C) + kron(T,M) +
     kron(E,I)`` from the supplied genetic, sibship, couple and residual
     parameters. Liabilities are thresholded per trait and returned with the
-    generating truth. ``roles`` must align to ``father`` and ``mother``.
+    generating truth. ``roles`` must align to ``father`` and ``mother``, and
+    the pedigree must imply the additive relationships the role grammar gives
+    the fitters, so list every parent as a member.
     ``h2`` lies in (0, 1], ``rg`` and ``residual_re`` in [-1, 1], the shared
     matrices are symmetric PSD, and ``h2 + diag(sib_shared + couple_shared)``
     may not exceed one, so every residual variance is non-negative.
@@ -754,6 +762,19 @@ def simulate_under_LTM_multi(n_families: int = 1000, *,
         if isinstance(value, (bool, np.bool_)) or not -1.0 <= float(value) <= 1.0:
             raise ValueError(f"{name} is a correlation and must lie in [-1, 1]; got {value!r}")
     _, a = kinship_from_pedigree(roles, father, mother)
+    # The fitters read additive relationships from the role names. A pedigree
+    # implying others would generate data the fitted model cannot describe:
+    # siblings of an unlisted couple are unrelated founders here.
+    grammar = _component_matrix(roles, "A")
+    disagree = np.argwhere(a != grammar)
+    if disagree.size:
+        i, j = disagree[0]
+        raise ValueError(
+            f"roles {roles[i]!r} and {roles[j]!r} have additive relationship "
+            f"{grammar[i, j]:g} in the role grammar the fitters use but "
+            f"{a[i, j]:g} in the father/mother pedigree. List every parent as "
+            "a member (an unlisted parent is an unknown founder) and drop the "
+            "parents' observations before fitting if they are unobserved.")
     c = np.asarray(_component_matrix(roles, "C"), dtype=float)
     m = np.asarray(_component_matrix(roles, "M"), dtype=float)
 

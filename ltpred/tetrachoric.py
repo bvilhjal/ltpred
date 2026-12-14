@@ -193,14 +193,12 @@ def tetrachoric(x: ArrayLike, y: ArrayLike, *,
     which sets the zero-cell handling (``continuity_correction``) and rejects a
     monomorphic array.
     """
-    x = np.asarray(x)
-    y = np.asarray(y)
-    if x.shape != y.shape or x.ndim != 1:
+    xb = validate_binary(x, name="x")
+    yb = validate_binary(y, name="y")
+    if xb.shape != yb.shape or xb.ndim != 1:
         raise ValueError("x and y must be 1-D arrays of equal length")
-    if x.size == 0:
+    if xb.size == 0:
         raise ValueError("need at least one pair")
-    xb = validate_binary(x, name="x", ndim=1)
-    yb = validate_binary(y, name="y", ndim=1)
     a = float(np.sum(xb & yb))
     b = float(np.sum(xb & ~yb))
     c = float(np.sum(~xb & yb))
@@ -218,10 +216,9 @@ def tetrachoric_matrix(X: ArrayLike, *, continuity_correction: bool = True,
     """
     if not isinstance(check_psd, (bool, np.bool_)):
         raise TypeError("check_psd must be bool")
-    X = np.asarray(X)
-    if X.ndim != 2:
+    Xb = validate_binary(X, name="X")
+    if Xb.ndim != 2:
         raise ValueError("X must be a 2-D (pairs, variables) array")
-    Xb = validate_binary(X, name="X", ndim=2)
     m = Xb.shape[1]
     R = np.eye(m)
     Xi = Xb.astype(np.float64)

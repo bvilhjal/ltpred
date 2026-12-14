@@ -55,7 +55,8 @@ family history**, not a pure causal genetic value.
 
 PA can operate on a symmetric positive-semidefinite covariance when its
 non-deterministic interval coordinates are linearly independent after pin
-conditioning. Dependent intervals on singular support are rejected, including
+conditioning. The semidefinite check uses the correlation matrix, so it does
+not depend on the covariance's units. Dependent intervals on singular support are rejected, including
 compatible ones: sequential moment projection cannot enforce that support.
 Singular target or unobserved rows alone are permitted. In contrast,
 `gibbs_params` and `rtmvnorm_gibbs` require a **strictly positive-definite**
@@ -140,8 +141,10 @@ Then, before running a production analysis:
    the pin's ranking gain (§3) but over-disperses calibration (slope ≈ 0.83, §16).
 10. Choose **Gibbs vs Pearson–Aitken**; for unusual no-mixture pedigrees cross-check
     PA against Gibbs. The PA-FGRS censoring mixture has no Gibbs implementation.
-11. **Residualize** the phenotype for covariates (sex, cohort, PCs, batch). Prefer
-     non-overlapping target families; if related targets remain, use and validate an
+11. **Adjust for covariates** (sex, cohort, PCs, batch) in the association
+     model or residualize both phenotype and genotypes on the same design
+     with an intercept. Prefer non-overlapping target families. If related
+     targets remain, use and validate an
      association method that handles their relatedness, shared family-history
      phenotype, case-control imbalance, and tail behaviour
      ([Zhuang et al. 2022](https://doi.org/10.1093/bioinformatics/btac459)).

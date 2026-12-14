@@ -43,6 +43,7 @@ K_LIFE, MID, SLOPE = 0.10, 60.0, 1.0 / 8.0
 EVAL_AGE, INDEX_AGE = 70.0, 40.0
 AGE_GRID = np.arange(0, 121, 1.0)
 TRUE_CIP = K_LIFE / (1.0 + np.exp((MID - AGE_GRID) * SLOPE))
+TRUE_CIP[0] = 0.0                      # zero-incidence anchor: onsets invert exactly
 N_FOUNDER_PAIRS = 3000
 N_REFERENCE = 50_000
 REFERENCE_END = 1919.0
@@ -92,13 +93,15 @@ def main():
     res = {"stages": {}}
 
     # 0. a register: parent pointers, diagnoses, ages, birth years
-    (ids, father, mother), t_ped = timed(lambda: simulate_pedigree(rng, n_founder_pairs=N_FOUNDER_PAIRS, gens=3))
+    descendants = 3
+    (ids, father, mother), t_ped = timed(lambda: simulate_pedigree(
+        rng, n_founder_pairs=N_FOUNDER_PAIRS, gens=descendants))
     cohort, t_liab = timed(lambda: simulate_register_liabilities(
         rng, ids, father, mother, h2=H2, cip_ages=AGE_GRID, cip_values=TRUE_CIP,
         eval_age=EVAL_AGE, method="mendelian"))
     n = len(ids)
     res["register"] = {"people": n, "cases": int(cohort.status.sum()),
-                       "generations": 3, "founder_pairs": N_FOUNDER_PAIRS,
+                       "generations": 1 + descendants, "founder_pairs": N_FOUNDER_PAIRS,
                        "h2": H2, "lifetime_incidence_limit": K_LIFE, "followup_age": EVAL_AGE,
                        "simulation_seconds": t_ped + t_liab}
 

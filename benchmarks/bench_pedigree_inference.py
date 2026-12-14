@@ -1,6 +1,7 @@
 """Check pedigree extraction fidelity, relative-set payoff and scale.
 
-Synthetic three-generation registers verify that extracted kinship equals
+Registers with founders and three descendant generations test whether
+extracted kinship equals
 full-population kinship restricted to the same members. Replicates compare
 degree-3 observations (including cousins) with the named-role subset while
 closure ancestors remain uninformative, reporting paired correlation

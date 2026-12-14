@@ -405,6 +405,49 @@ def check_integrated_panel():
     return 4 * len(labels)
 
 
+def check_paired_analysis():
+    """Recompute Tables 1.2 and 32.2 from the historical paired summaries."""
+    import numpy as np
+    from scipy.stats import chi2
+
+    data = json.loads(read(ROOT / "benchmarks/paired_analysis_20261214.json"))
+    for name, digest in data["sha256"].items():
+        assert hashlib.sha256((ROOT / "benchmarks" / name).read_bytes()).hexdigest() == digest
+
+    spread = csv_rows("bench_accuracy_gibbsspread_20261206.csv")
+    for name, pairs in data["accuracy"]["pairs"].items():
+        row = one(spread, structure=name)
+        n = len(pairs)
+        assert n == int(row["reps"])
+        for key, values in zip(data["accuracy"]["columns"], np.array(pairs).T):
+            np.testing.assert_allclose([values.mean(), values.std(ddof=1)/math.sqrt(n)],
+                                       [float(row[key]), float(row["se_"+key])], atol=1e-13, rtol=0)
+        x, y = 1 - np.array(pairs).T
+        ratio = x.mean()/y.mean()
+        se = (x - ratio*y).std(ddof=1)/(math.sqrt(n)*y.mean())
+        require(RESULTS, f"| {ratio:.4f} ± {se:.4f} |")
+
+    recovery = data["recovery"]
+    sizes = recovery["n_fam"]
+    counts = ", ".join(f"{n:,}" for n in recovery["n_finite_se"][:-1])
+    assert f"{counts} and {recovery['n_finite_se'][-1]:,}" in " ".join(read(RESULTS).split())
+    rows = csv_rows("bench_pairwise_recovery.csv")
+    X = np.column_stack((np.ones(len(sizes)), 1/np.array(sizes)))
+    for comp, cov in recovery["covariance_of_mean_bias"].items():
+        ordered = [one(rows, comp=comp, n_fam=n) for n in sizes]
+        bias = np.array([float(r["bias"]) for r in ordered])
+        np.testing.assert_allclose(np.sqrt(np.diag(cov)), [float(r["se_bias"]) for r in ordered])
+        # Whiten the size-specific biases and design by the same factor.
+        L = np.linalg.cholesky(cov)
+        design, y = np.linalg.solve(L, X), np.linalg.solve(L, bias)
+        b = np.linalg.lstsq(design, y, rcond=None)[0]
+        half = 1.96*np.sqrt(np.diag(np.linalg.inv(design.T @ design)))
+        p = chi2.sf(np.sum((y - design@b)**2), len(sizes)-2)
+        cells = [f"{v:+.{d}f} [{v-h:+.{d}f}, {v+h:+.{d}f}]"
+                 for v, h, d in zip(b, half, (5, 2))]
+        require(RESULTS, f"| {comp} | {cells[0]} | {cells[1]} | {p:.3f} |")
+
+
 def check_pairwise_recovery():
     rows = csv_rows("bench_pairwise_recovery.csv")
     for a in (row for row in rows if row["comp"] == "A"):
@@ -591,6 +634,8 @@ def check_time_memory_rerun():
 
 
 def main():
+    for name in ("bench_gwas_power_10reps_20261206.csv", "bench_personalised_compare_ltfgrs120_20261206.csv"):
+        require(RESULTS, name, hashlib.sha256((ROOT / "benchmarks" / name).read_bytes()).hexdigest())
     version, release_date = version_and_date()
     scaling = check_scaling()
     scaling_prose = check_scaling_prose()
@@ -600,6 +645,7 @@ def main():
     r_lock = check_r_lock()
     pgs = check_pgs()
     table_cells = check_paper_tables() + check_integrated_panel()
+    check_paired_analysis()
     check_pairwise_recovery()
     check_personalised_resources()
     time_memory = check_time_memory_rerun()

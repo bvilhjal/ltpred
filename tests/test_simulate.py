@@ -366,6 +366,7 @@ from ltpred.covariance import kinship_from_pedigree  # noqa: E402
 _CIP_AGES = np.arange(0, 121, 1.0)
 _CIP_K, _CIP_MID, _CIP_SLOPE = 0.10, 60.0, 1.0 / 8.0
 _CIP_VALUES = _CIP_K / (1.0 + np.exp((_CIP_MID - _CIP_AGES) * _CIP_SLOPE))
+_CIP_VALUES[0] = 0.0                  # zero-incidence anchor at birth
 
 
 @requires_phensim
@@ -623,7 +624,7 @@ def test_register_liabilities_rejects_a_non_invertible_cip():
     with pytest.raises(ValueError, match=r"\(0, 1\]"):
         simulate_register_liabilities(np.random.default_rng(0), ids, father,
                                       mother, h2=1.5, cip_ages=[0.0, 1.0],
-                                      cip_values=[0.01, 0.1], eval_age=70.0)
+                                      cip_values=[0.0, 0.1], eval_age=70.0)
     with pytest.raises(ValueError, match="strictly increasing"):
         simulate_register_liabilities(np.random.default_rng(0), ids, father,
                                       mother, h2=0.5, cip_ages=[0.0, 1.0],
@@ -650,7 +651,7 @@ def test_register_liabilities_rejects_a_non_invertible_cip():
 def test_register_simulation_rejects_invalid_curve_and_horizon_before_drawing(
         override, match, method):
     kwargs = dict(ids=["a", "b"], father=[None, "a"], mother=[None, None],
-                  h2=0.5, cip_ages=[0.0, 100.0], cip_values=[0.01, 0.2],
+                  h2=0.5, cip_ages=[0.0, 100.0], cip_values=[0.0, 0.2],
                   eval_age=70.0, method=method)
     kwargs.update(override)
     rng = np.random.default_rng(7)
@@ -658,6 +659,34 @@ def test_register_simulation_rejects_invalid_curve_and_horizon_before_drawing(
     with pytest.raises(ValueError, match=match):
         simulate_register_liabilities(rng, **kwargs)
     np.testing.assert_array_equal(rng.random(4), untouched.random(4))
+
+
+@pytest.mark.parametrize("cip_ages", [[20.0, 80.0], [0.0, 80.0]])
+def test_register_simulation_requires_a_zero_incidence_anchor(cip_ages):
+    # Inverting a curve that starts at 0.1 recorded every earlier onset at
+    # the first age, where scoring pins it although only L >= t is known.
+    rng, untouched = np.random.default_rng(7), np.random.default_rng(7)
+    with pytest.raises(ValueError, match="zero-incidence anchor"):
+        simulate_register_liabilities(
+            rng, ["a", "b"], [None, "a"], [None, None], h2=0.5,
+            cip_ages=cip_ages, cip_values=[0.1, 0.2], eval_age=20.0)
+    np.testing.assert_array_equal(rng.random(4), untouched.random(4))
+
+
+@requires_phensim
+def test_anchored_register_onsets_recover_the_affected_genetic_mean():
+    # Independent founders: cases by age 20 are L >= t0 with K(20) = 0.1, so
+    # mean pinned E[g | L] = h2 * mean(t(onset)) estimates h2 * phi(t0) / 0.1
+    # (0.877492). The clamped first knot gave h2 * t0 = 0.641 instead.
+    from scipy.stats import norm
+    n, h2, k0 = 6000, 0.5, 0.1
+    sim = simulate_register_liabilities(
+        np.random.default_rng(42), list(range(n)), [None] * n, [None] * n,
+        h2=h2, cip_ages=[0.0, 20.0, 80.0], cip_values=[0.0, k0, 0.2],
+        eval_age=20.0, method="mendelian")
+    pinned = h2 * norm.isf(np.interp(sim.age[sim.status], [0.0, 20.0, 80.0], [0.0, k0, 0.2]))
+    target = h2 * norm.pdf(norm.isf(k0)) / k0
+    assert abs(pinned.mean() - target) < 4 * pinned.std(ddof=1) / np.sqrt(pinned.size)
 
 
 def test_register_simulation_accepts_rare_cip_and_birth_evaluation():
@@ -705,7 +734,7 @@ def test_mendelian_covariance_is_exact_with_inbreeding_missing_parents_and_shuff
     np.testing.assert_array_equal(diagonal, np.diag(relationship))
     assert diagonal[0] == 1.25
     kwargs = dict(ids=ids, father=father, mother=mother, h2=.5,
-                  cip_ages=[0., 100.], cip_values=[.001, .1], eval_age=70.)
+                  cip_ages=[0., 100.], cip_values=[0., .1], eval_age=70.)
     result = simulate_register_liabilities(np.random.default_rng(12), method='mendelian', **kwargs)
     replay = simulate_register_liabilities(np.random.default_rng(12), method='mendelian', **kwargs)
     np.testing.assert_array_equal(result.genetic, replay.genetic)
@@ -725,6 +754,31 @@ def test_multi_trait_simulator_refuses_impossible_variance_parameters(kwargs):
     from ltpred.simulate import simulate_under_LTM_multi
     with pytest.raises(ValueError):
         simulate_under_LTM_multi(20, seed=1, **kwargs)
+
+
+@pytest.mark.parametrize("roles,father,mother", [
+    (("o", "s1"), ("f", "f"), ("m", "m")),                   # parents not listed
+    (("o", "m", "f", "s1"), ("f", None, None, "x"), ("m", None, None, "m")),
+    (("o", "m", "f"), (None, None, None), (None, None, None)),  # no parent links
+])
+def test_multi_trait_simulator_rejects_a_pedigree_the_role_grammar_contradicts(
+        roles, father, mother):
+    # The fitters read relationships from role names. A pedigree implying
+    # others generated siblings without genetic covariance and biased h2.
+    from ltpred.simulate import simulate_under_LTM_multi
+    with pytest.raises(ValueError, match="role grammar"):
+        simulate_under_LTM_multi(20, seed=1, roles=roles, father=father, mother=mother)
+
+
+def test_multi_trait_simulator_gives_listed_siblings_half_the_genetic_variance():
+    from ltpred.simulate import simulate_under_LTM_multi
+    zero = np.zeros((2, 2))
+    sim = simulate_under_LTM_multi(
+        20, seed=1, roles=("o", "s1", "f", "m"), father=("f", "f", None, None),
+        mother=("m", "m", None, None), sib_shared=zero, couple_shared=zero)
+    d = len(sim.roles)
+    assert sim.covmat[0, 1] == pytest.approx(0.35 / 2, abs=1e-15)
+    assert sim.covmat[d, d + 1] == pytest.approx(0.40 / 2, abs=1e-15)
 
 
 def test_interval_case_bounds_cover_the_recorded_bin_for_liability_dependent_onset():

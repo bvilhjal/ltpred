@@ -7,19 +7,19 @@ def add_results(d):
     n = numbers()
 
     s = d.content(
-        "The fast solver agrees with the exact one",
+        "PA agrees closely with quadrature",
         sub=f"Report Figure 5a: {n['Nenginefam']} simulated nuclear families with age-dependent bounds",
         beat="result", evidence="simulation",
-        link="So does the approximation in the default solver cost anything? For nuclear families we can check, "
-             "because quadrature gives the exact answer.",
+        link="How much does the approximation in the default solver cost? For these nuclear families we can "
+             "check the scores against quadrature.",
         source="Report Figure 5a · report/evidence/overview_demo.json · run " + n["Ndemorun"],
         key_points=["Each point is one family: solver minus quadrature.",
-                    "Pearson–Aitken is as close to the reference as Gibbs at its default settings."],
+                    "Pearson–Aitken had lower RMSE than Gibbs at its default settings in this simulation."],
         notes="The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in "
               "thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on "
               "the line. Its deviations are in the upper tail, where a family has several affected or bounded members "
               "and the two-moment approximation is applied more than once. Across a separate grid of 27 designs, the "
-              f"correlation between PA and Gibbs never fell below {n['Naccmin']}.\n\nElapsed time 11:10.",
+              f"mean correlation between PA and Gibbs never fell below {n['Naccmin']}.\n\nElapsed time 11:10.",
     )
     figure_and_numbers(d, s, "agreement", "a", [
         (n["Nengineparmse"], "RMSE of Pearson–Aitken against quadrature"),
@@ -28,24 +28,21 @@ def add_results(d):
        alt="Residuals of Pearson–Aitken and Gibbs scores against nuclear-family quadrature.")
 
     s = d.content(
-        "PA is as close to Gibbs as Gibbs is to itself",
-        sub="A second Gibbs seed on the same cohort: gaps are 1 − correlation × 100,000",
+        "PA–Gibbs gaps were smaller in all three designs",
+        sub="Same families, two Gibbs seeds · Gaps shown as (1 − correlation) × 100,000",
         beat="result", evidence="simulation",
-        link="That agreement looks perfect, but Gibbs is a sampler: two runs of the same families with different "
-             "seeds do not agree perfectly either, so we measured that gap.",
-        band="“PA equals Gibbs” is not distinguished from the sampler’s own noise.",
+        link="How much do the scores change when we run Gibbs again on the same families with a different seed?",
+        band="The PA–Gibbs gap was 56–59% of the gap between Gibbs runs.",
         source="benchmarks/bench_accuracy_gibbsspread_20261206.csv · benchmarks/RESULTS.md Table 1.2 · LTpred v0.8.4",
-        key_points=["The middle column is two Gibbs runs of the same families, different seeds.",
-                    "Pearson–Aitken is closer to a Gibbs run than that, in every structure."],
-        notes="Gibbs is a Monte Carlo sampler, so two runs of the same families with different seeds differ. The "
-              "middle column is that seed-to-seed gap and the left column is the gap between Pearson–Aitken and one "
-              "of those runs, both as one minus the correlation. In all three family structures PA sits closer to a "
-              "Gibbs run than another Gibbs run does, by a ratio of about 0.58. So we cannot distinguish “PA equals "
-              "Gibbs” from the sampler’s own noise; what the evidence supports is that PA is at least as close to "
-              "Gibbs as Gibbs is to itself. Against the truth nothing changes: the correlation with true genetic "
-              "liability is 0.4092 for PA and 0.4093 for Gibbs in the parents cell. If PA were the exact posterior "
-              "mean the ratio would be one half, and 0.58 is a little above that, which is what a small approximation "
-              "error would do; this design does not test that, so we do not lean on it.\n\nElapsed time 12:00.",
+        key_points=["The ratio divides the PA–Gibbs gap by the gap between Gibbs runs.",
+                    "This comparison alone cannot isolate the approximation error in PA."],
+        notes="For each family structure we ran Gibbs twice on the same families at h² = 0.5 and K = 0.05. "
+              "Each gap is one minus the correlation, averaged across five cohorts. The ratio uses the unrounded "
+              "gaps. The PA–Gibbs gap was 56–59% of the gap between Gibbs runs.\n\n"
+              "Suppose the two Gibbs errors are independent, centred, equal in variance and uncorrelated with the "
+              "exact posterior mean. If PA returned that mean, the reference ratio would be about 0.50 on this "
+              "scale, or 0.71 for RMSE. The comparison alone cannot isolate PA error. In the parents example, "
+              "the correlations with true genetic liability were 0.4092 for PA and 0.4093 for Gibbs.\n\nElapsed time 12:00.",
     )
     top, _ = d.body_box(sub=True, band=True)
     d.table(s, d.mx, top + 0.55, d.cw, [
@@ -56,11 +53,10 @@ def add_results(d):
     ], col_w=[3.3, 3.5, 3.7, d.cw - 10.5], size=19, row_h=0.66, align={1: "r", 2: "r", 3: "r"})
 
     s = d.content(
-        f"The same scores arrive {n['Nfoldpa']} times sooner",
+        f"LTpred ran PA {n['Nfoldpa']} times faster than LTFGRS",
         sub=f"Report Figure 4a: identical bounds, one thread, {n['Nlockfamilies']} nuclear families, {n['Nlockreps']} replicates",
         beat="result", evidence="timing",
-        link="So the default solver is accurate. Because it is also deterministic, it can be compiled, and that is "
-             "where the time goes.",
+        link="How long do the Python and R implementations take to score the same families?",
         source="Report Figure 4a · benchmarks/bench_ltfhplus_compare_1thread_20261206.csv · LTpred v0.8.4, "
                "LTFGRS 1.2.0, LTFHPlus 2.2.0 · Apple M2 Pro",
         key_points=["The axis is logarithmic: milliseconds per family.",
@@ -80,11 +76,11 @@ def add_results(d):
 
     s = d.content(
         "A rerun found a fault in how we timed",
-        sub="The same 200 families on one thread: the archived run, then today’s tree twice",
+        sub="The same 200 families on one thread · Two warm-up sizes for LTpred v0.8.4",
         beat="result", evidence="timing",
         link=f"That {n['Nfoldpa']}× is new. It comes from rerunning the comparison against the current R release, and the "
              "rerun also showed that the script behind the old number no longer reproduces it.",
-        band="Under the old contract, today’s code gives 117×.",
+        band="Warming up on just eight families gave 117× for LTpred v0.8.4.",
         source="benchmarks/bench_ltfhplus_compare_1thread_20261206{,_oldcontract}.csv · LTpred v0.8.4, "
                "LTFGRS 1.2.0 · Apple M2 Pro",
         key_points=["The warm-up has to reach the kernel the timed call uses.",
@@ -93,11 +89,11 @@ def add_results(d):
               "warmed up on eight families, so it compiled the serial kernel, and the first call on 200 families paid "
               f"for loading the parallel one: about {n['Nlockwarmltpredpa']} milliseconds, against 0.95 for the call that follows. On the tree "
               "that produced the archived number there was no such switch, so its eight-family warm-up was enough "
-              "and 1,425× stands. On today’s tree the same script gives 117×, a sixteen-fold artefact of the contract "
+              "and 1,425× stands. On v0.8.4 the same script gives 117×, a sixteen-fold artefact of the contract "
               f"that would have been quoted as a result. With the corrected contract the fold is {n['Nfoldpa']}×, 30% above the "
               "archived one because both sides moved: LTpred’s warm PA is 35% faster per family than at v0.4.1, and "
-              "LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added a Gibbs implementation, which is the "
-              "fifth row on the previous slide. Another benchmark was using one core of this machine for the last "
+              "LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added the Gibbs implementation shown "
+              "on the previous slide. Another benchmark was using one core of this machine for the last "
               "three minutes of the rerun, so read the timings as descriptive.\n\nElapsed time 14:00.",
     )
     top, _ = d.body_box(sub=True, band=True)
@@ -121,13 +117,13 @@ def add_results(d):
         notes=f"The blue line is a two-generation register of up to {n['Npoppeople']} people, scoring every child from "
               f"parent links and ages: {n['Npopsecs']} seconds and {n['Npoprss']} MiB at the largest size, or about {n['Npoprate']} probands "
               "per second. Each size was timed once after warm-up, so there is no interval on these points. The orange "
-              "diamond is the three-generation example from the report, where each proband has a median of "
+              "diamond is the four-generation example from the report, where each proband has a median of "
               f"{n['Ndemorel']} relatives within three degrees.\n\nElapsed time 15:00.",
     )
     figure_and_numbers(d, s, "speed", "c", [
         (n["Npopsecs"] + " s", f"for {n['Npopn']} probands from {n['Npoppeople']} register rows"),
         (n["Npoprss"] + " MiB", "peak process memory"),
-    ], f"A denser three-generation register, {n['Ndemorel']} relatives per proband, took {n['Ndemogwassecs']} s for {n['Ndemopeople']} probands.",
+    ], f"A denser four-generation register, {n['Ndemorel']} relatives per proband, took {n['Ndemogwassecs']} s for {n['Ndemopeople']} probands.",
        alt="Wall time against number of probands scored in simulated registers.")
 
     s = d.content(
@@ -176,7 +172,7 @@ def add_results(d):
 
     s = d.content(
         "At 40, the score ranks who is diagnosed by 70",
-        sub=f"Report Figure 3c: {n['Ndemopredn']} simulated probands; own status withheld, relatives censored at 40",
+        sub=f"Figure 3c · {n['Ndemopredn']} simulated probands · Family records through each proband’s 40th birthday",
         beat="result", evidence="simulation",
         link="So the score helps find associations. Because it needs no genotypes, it can also rank people who "
              "have none.",

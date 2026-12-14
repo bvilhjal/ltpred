@@ -1,6 +1,7 @@
 """End-to-end register scoring, calibration, leakage and throughput.
 
-Synthetic three-generation registers compare degree-1 versus degree-3 scoring,
+Synthetic registers (founders and three descendant generations) compare
+degree-1 versus degree-3 scoring,
 estimated versus oracle CIPs, and properly landmark-censored prediction versus
 relative-only and cumulative leakage arms. Replicates report paired contrasts
 with SEs/CIs; prospective arms add AUC and calibration-in-the-large. A final
@@ -42,6 +43,7 @@ GENERATION_YEARS = 30.0
 
 AGE_GRID = np.arange(0, 121, 1.0)
 TRUE_CIP = K_POP / (1.0 + np.exp((MID - AGE_GRID) * SLOPE))
+TRUE_CIP[0] = 0.0                      # zero-incidence anchor: onsets invert exactly
 CSV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "bench_register_pipeline.csv")
 

@@ -154,8 +154,11 @@ family pattern; the family bootstrap does not correct ascertainment. See
 
 ## Choosing Gibbs vs Pearson–Aitken
 
-Both engines target the same posterior mean. Gibbs is exact in the limit of
-infinite draws. No-mixture PA conditions pins jointly and marginalises
+Both engines target the same posterior mean. Gibbs converges to it as draws
+increase, up to two numerical conventions: bounds narrower than `1e-8` are
+held as pins, and intervals beyond about 38 SD use a tail inverse without the
+Mills-ratio correction (relative error about `4e-7` in the mean above 40 SD).
+No-mixture PA conditions pins jointly and marginalises
 uninformative rows first; it is exact with zero or one remaining interval and
 a sequential two-moment approximation otherwise. When returned, PA `se` is zero
 because there is no Monte Carlo sampling. PA gives no error bound for the
@@ -168,7 +171,7 @@ approximation.
 | method | truncated-MVN Monte Carlo, with collapsed unbounded coordinates | deterministic sequential moments |
 | error | batch-means MC SE | no MC error; approximation error outside exact cases |
 | posterior variance | retained-draw estimate | sequential-moment approximation |
-| exactness | exact in the limit | exact after pins with at most one interval |
+| exactness | exact in the limit, up to the two conventions above | exact after pins with at most one interval |
 | censoring mixture | not implemented | `use_mixture=True` |
 | typical use | multi-trait and sampling cross-checks | single-trait production scoring |
 
@@ -342,8 +345,10 @@ see [joint inference](inference.md#joint-heritability-and-cross-trait-correlatio
 ## Using the estimate in a GWAS
 
 Use the genetic estimate as a continuous phenotype. Join genotypes explicitly
-to `res.pids`, residualize the phenotype and adjust for sex, cohort, ancestry
-PCs, batch and design covariates, or use an appropriate linear mixed model.
+to `res.pids`. Then residualize both the phenotype and the genotypes on the
+same design (an intercept plus sex, cohort, ancestry PCs, batch and design
+covariates), or use an appropriate linear mixed model. Adjusting only one side
+leaves covariate effects in the statistic or misstates its scale.
 Prefer non-overlapping target families. If related targets remain, validate
 calibration under the actual relatedness, case-control imbalance and variant
 frequency spectrum; an ordinary LMM is not a blanket guarantee
@@ -351,9 +356,21 @@ frequency spectrum; an ordinary LMM is not a blanket guarantee
 [Zhuang et al. 2022](https://doi.org/10.1093/bioinformatics/btac459)).
 
 ```python
-# Simple sketch after covariate residualization and checked pid alignment:
-y = res.est["genetic"]
-y = (y - y.mean()) / y.std()
+# Illustrative score test, not a calibrated GWAS. Row i of the genotype
+# matrix X and the covariate matrix C (intercept, sex, cohort, PCs, batch,
+# design) must belong to res.pids[i].
+def residualize(a):
+    return a - C @ np.linalg.lstsq(C, a, rcond=None)[0]
+
+score = res.est["genetic"]
+y = residualize(score)
+if y.std() <= 1e-8 * score.std():
+    raise ValueError("No residual phenotype variation")
+y = y / y.std()
+Xr, raw_sd = residualize(X), X.std(axis=0)
+sd = Xr.std(axis=0)
+keep = (raw_sd > 0) & (sd > 1e-8 * raw_sd)   # drop variants the covariates explain
+Xs = Xr[:, keep] / sd[keep]
 chi2 = len(y) * ((Xs.T @ y) / len(y)) ** 2
 ```
 

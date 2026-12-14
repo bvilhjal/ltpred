@@ -225,3 +225,69 @@ def test_trait_without_affected_members_is_rejected_before_fitting():
     sim = simulate_under_LTM_multi(3, seed=7, pop_prev=(0.3, 0.4))
     with pytest.raises(ValueError, match="not identified: it has 0 affected"):
         fit_pairwise_multi(sim.families, sampling="population")
+
+
+_STATUS_CELLS = ((1, 1), (1, 0), (0, 1), (0, 0))
+
+
+def _parent_offspring_cells(prevalence, h2):
+    """Expected (11, 10, 01, 00) cells of one parent-offspring pair.
+
+    Conditions on the parent's liability instead of integrating the Plackett
+    derivative the fitter uses, so it is an independent oracle."""
+    t, r = norm.isf(prevalence), h2 / 2
+    both = quad(lambda x: norm.pdf(x) * norm.cdf((r*x - t) / math.sqrt(1 - r*r)),
+                t, np.inf, epsabs=1e-18, epsrel=1e-12)[0]
+    return np.array([both, prevalence - both, prevalence - both, 1 - 2*prevalence + both])
+
+
+def _parent_offspring_family(index, first, second, thresholds):
+    """Proband and mother with ``first``/``second`` trait statuses (o, m)."""
+    def member(role, bits):
+        bits = np.asarray(bits, dtype=bool)
+        return Member(role, np.where(bits, thresholds, -np.inf), np.where(bits, np.inf, thresholds))
+    return Family(index, [member("o", [first[0], second[0]]),
+                          member("m", [first[1], second[1]])])
+
+
+def test_sparse_trait_fit_moves_from_the_start_to_the_interior_optimum():
+    # Expected tables of two independent traits, one very sparse: the
+    # per-family score of h2_1 at the start value 0.5 fell below the solver
+    # tolerance, and the default fit stopped there after one iteration with an
+    # interior SE (review 2026-12-14, C1).
+    prevalence, truth = np.array([.00025, .05]), (.2, .5)
+    thresholds = norm.isf(prevalence)
+    families = [_parent_offspring_family(i, a, b, thresholds)
+                for i, (a, b) in enumerate((a, b) for a in _STATUS_CELLS for b in _STATUS_CELLS)]
+    weights = np.kron(_parent_offspring_cells(prevalence[0], truth[0]),
+                      _parent_offspring_cells(prevalence[1], truth[1]))
+    result = fit_pairwise_multi(families, sampling="ipw", weights=weights / weights.min())
+    assert result.h2 == pytest.approx(truth, abs=1e-3)
+    assert result.rg[0, 1] == pytest.approx(0., abs=1e-3)
+    assert result.inference_status == "interior_cluster_sandwich"
+
+
+@pytest.mark.parametrize("size_factor", [1, 100])
+def test_rare_trait_without_concordant_pairs_reaches_its_boundary(size_factor):
+    # In 100,000 or 10 million families the rare trait has 20 affected
+    # probands and 20 affected mothers but no concordant pair, so its composite
+    # likelihood decreases in h2 and is maximised at zero. Patterns are
+    # weighted by their counts (same per-family objective as the full data).
+    # At the larger size a tiny projected step in solver coordinates can
+    # still move the rare variance component materially in its own units.
+    prevalence = np.array([.0002 / size_factor, .5])
+    thresholds = norm.isf(prevalence)
+    common = np.array([29022, 20978, 20978, 29022]) * size_factor
+    families, weights = [], []
+    for second, count in zip(_STATUS_CELLS, common):
+        for first, share in (((1, 0), 5), ((0, 1), 5), ((0, 0), count - 10)):
+            families.append(_parent_offspring_family(len(families), first, second, thresholds))
+            weights.append(share)
+    with pytest.warns(RuntimeWarning, match="unavailable_boundary"):
+        result = fit_pairwise_multi(families, sampling="ipw", weights=weights)
+    assert result.at_boundary
+    assert result.h2[0] == pytest.approx(0., abs=result.boundary_tolerance)
+    # Arcsine law of the common trait's table at threshold zero.
+    expected = 2 * math.sin(2 * math.pi * (common[0] / sum(common) - .25))
+    assert result.h2[1] == pytest.approx(expected, abs=1e-4)
+    assert np.isnan(result.se["h2"]).all()

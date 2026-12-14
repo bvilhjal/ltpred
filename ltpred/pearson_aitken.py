@@ -23,7 +23,7 @@ from scipy.linalg import qr
 
 from ._numba import _jit, _jit_parallel, prange
 from ._mathfun import _norm_cdf, _norm_ppf, norm_ppf
-from .covariance import _PSD_CERTIFIED
+from .covariance import _PD_CERTIFIED
 from .gibbs import _as_bounds
 from ._validation import reject_non_real, validate_bounds, validate_mixture_inputs
 
@@ -476,11 +476,15 @@ def _check_pin_support(cov, lowers, uppers, K_is, K_pops):
     effective_upper[lifetime_control] = -norm_ppf(K_pops[lifetime_control])
     keys = pins.view(np.dtype((np.void, pins.shape[1]))).ravel()
     _, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
+    # Sorted grouping as in `_pa_reduced_nomix`: one pass instead of a scan of
+    # the cohort per mask.
+    order = np.argsort(inverse, kind="stable")
+    boundaries = np.r_[0, np.cumsum(np.bincount(inverse))]
     for k, row in enumerate(first):
         pinned = np.flatnonzero(pins[row])
         if not len(pinned):
             continue
-        rows = np.flatnonzero(inverse == k)
+        rows = order[boundaries[k]:boundaries[k + 1]]
         retained = np.flatnonzero(~pins[row])
         means, conditional = _condition_pins(
             cov, retained, pinned, lowers[np.ix_(rows, pinned)])
@@ -672,11 +676,11 @@ def _pa_reduced_nomix(cov, lowers, uppers):
     return est, var
 
 
-def _validate_pa_covmat(covmat, _psd_certified=None):
+def _validate_pa_covmat(covmat, _pd_certified=None):
     """Validate a finite, symmetric PSD covariance with positive variances.
 
     Singular support is checked during conditioning; strict PD is not required.
-    The private certificate only skips a redundant eigenvalue check.
+    The private strict-PD certificate skips the redundant eigenvalue check.
     """
     cov = np.asarray(covmat, dtype=np.float64)
     if cov.ndim != 2 or cov.shape[0] != cov.shape[1]:
@@ -685,24 +689,29 @@ def _validate_pa_covmat(covmat, _psd_certified=None):
         raise ValueError("covmat must contain at least one coordinate")
     if not np.all(np.isfinite(cov)):
         raise ValueError("covmat must contain only finite values")
-    matrix_scale = float(np.max(np.abs(cov))) if cov.size else 1.0
-    symmetry_tolerance = 1e-10 * matrix_scale
-    asymmetry = float(np.max(np.abs(cov - cov.T))) if cov.size else 0.0
-    if asymmetry > symmetry_tolerance:
-        raise ValueError(
-            "covmat must be symmetric (maximum asymmetry "
-            f"{asymmetry:.3g}, relative tolerance {symmetry_tolerance:.3g})")
     diag = np.diag(cov)
     if np.any(diag <= 0.0):
         raise ValueError("covmat diagonal variances must be strictly positive")
-    if _psd_certified is _PSD_CERTIFIED:
+    if _pd_certified is _PD_CERTIFIED:
         return cov
-    min_eigenvalue = float(np.linalg.eigvalsh(cov)[0])
-    psd_tolerance = 1e-10 * max(matrix_scale, 1.0)
-    if min_eigenvalue < -psd_tolerance:
+    # Check both symmetry and the spectrum in correlation units. Dividing
+    # twice avoids overflow in the product of two inverse standard deviations.
+    sd = np.sqrt(diag)
+    with np.errstate(over="ignore"):
+        corr = cov / sd[:, None]
+        corr /= sd[None, :]
+    if np.max(np.abs(corr)) > 1.0 + 1e-10:
+        raise ValueError("covmat must be positive-semidefinite (absolute correlation exceeds one)")
+    asymmetry = float(np.max(np.abs(corr - corr.T)))
+    if asymmetry > 1e-10:
         raise ValueError(
-            "covmat must be positive-semidefinite (minimum eigenvalue "
-            f"{min_eigenvalue:.3g}, tolerance {-psd_tolerance:.3g})")
+            "covmat must be symmetric (maximum asymmetry in correlation units "
+            f"{asymmetry:.3g}, tolerance 1e-10)")
+    min_eigenvalue = float(np.linalg.eigvalsh(corr)[0])
+    if min_eigenvalue < -1e-10:
+        raise ValueError(
+            "covmat must be positive-semidefinite (minimum eigenvalue of its "
+            f"correlation matrix {min_eigenvalue:.3g}, tolerance -1e-10)")
     return cov
 
 
@@ -802,7 +811,7 @@ def pa_algorithm(covmat: ArrayLike, lower: ArrayLike, upper: ArrayLike,
 def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
                         target: int = 0, K_is: ArrayLike | None = None,
                         K_pops: ArrayLike | None = None, *,
-                        _psd_certified: object = None
+                        _pd_certified: object = None
                         ) -> tuple[np.ndarray, np.ndarray]:
     """Vectorised `pa_algorithm` over families sharing one covariance.
 
@@ -813,7 +822,11 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
     active pairs use Algorithm M; all-NaN families still use Algorithm P.
     Returns the PA sequential-moment approximations ``(est, var)`` of length
     ``F``."""
-    cov = _validate_pa_covmat(covmat, _psd_certified=_psd_certified)
+    # A strictly positive-definite covariance has full support: no pin can
+    # contradict another or determine a remaining row, so callers that
+    # construct one skip the spectrum, rank and pin-support scans.
+    certified = _pd_certified is _PD_CERTIFIED
+    cov = _validate_pa_covmat(covmat, _pd_certified=_pd_certified)
     d = cov.shape[0]
     lowers = _as_bounds(lowers)             # keeps float32 to halve memory
     uppers = _as_bounds(uppers)
@@ -837,7 +850,7 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
     lo = lowers if target == 0 else np.ascontiguousarray(lowers[:, order])
     hi = uppers if target == 0 else np.ascontiguousarray(uppers[:, order])
     validate_bounds(lo, hi, context="pa_estimate_batched bounds")
-    if _psd_certified is not _PSD_CERTIFIED:
+    if not certified:
         _check_interval_rank(cov, lo, hi)
     if K_is is None and K_pops is None:        # no-mixture fast path (no K arrays)
         return _pa_reduced_nomix(cov, lo, hi)
@@ -853,7 +866,8 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
     kp = K_pops if target == 0 else np.ascontiguousarray(K_pops[:, order])
     if np.all(active):
         est, var = np.empty(F), np.empty(F)
-        _check_pin_support(cov, lo, hi, ki, kp)
+        if not certified:
+            _check_pin_support(cov, lo, hi, ki, kp)
         _pa_kernel_mixture(cov, lo, hi, ki, kp, est, var)
         return est, var
     # Mixture participation belongs to each family, not the enclosing cohort.
@@ -862,7 +876,8 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
     est[~active], var[~active] = _pa_reduced_nomix(cov, lo[~active], hi[~active])
     mix_lo, mix_hi, mix_ki = lo[active], hi[active], ki[active]
     mix_est, mix_var = np.empty(np.count_nonzero(active)), np.empty(np.count_nonzero(active))
-    _check_pin_support(cov, mix_lo, mix_hi, mix_ki, kp[active])
+    if not certified:
+        _check_pin_support(cov, mix_lo, mix_hi, mix_ki, kp[active])
     _pa_kernel_mixture(cov, mix_lo, mix_hi, mix_ki, kp[active], mix_est, mix_var)
     est[active], var[active] = mix_est, mix_var
     return est, var

@@ -24,12 +24,12 @@ from numpy.typing import ArrayLike
 
 from .covariance import (construct_covmat_single, construct_covmat_multi,
                          construct_covmat_from_kinship, correct_positive_definite,
-                         _PSD_CERTIFIED, _PD_CERTIFIED)
+                         _PD_CERTIFIED)
 from .gibbs import (gibbs_params, _gibbs_round, _as_bounds, _as_index, _MAX_SEED,
                     _validate_seed, _validate_burn_in)
 from .pearson_aitken import pa_estimate_batched, _tnorm_moments_loc
 from ._numba import _jit
-from ._validation import reject_non_real, validate_bounds, validate_mixture_inputs
+from ._validation import reject_masked, reject_non_real, validate_bounds, validate_mixture_inputs
 from .family import _member_pid_key, _proband_pid
 from ._results import _TableExport
 
@@ -789,7 +789,7 @@ def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
     for coord in out_coords:
         e, v = pa_estimate_batched(
             cov, lo, hi, target=_target_index(cov_obj.roles, coord),
-            K_is=ki, K_pops=kp, _psd_certified=_PSD_CERTIFIED)
+            K_is=ki, K_pops=kp, _pd_certified=_PD_CERTIFIED)
         est[coord] = e
         var[coord] = v
     return est, var
@@ -862,6 +862,8 @@ def _stack_object_members(families, idx, roles, dtype, use_mixture=False):
             else:
                 lo_row[j], hi_row[j] = _scalar_member_bounds(member, fam.fam_id)
             if use_mixture:
+                if isinstance(member.K_i, np.ndarray) or isinstance(member.K_pop, np.ndarray):
+                    reject_masked(member.K_i, member.K_pop, context="member mixture inputs")
                 if member.K_i is not None:
                     ki_row[j] = float(member.K_i)
                 if member.K_pop is not None:
@@ -1030,13 +1032,13 @@ def estimate_liability_from_kinship(A: ArrayLike, lower: ArrayLike, upper: Array
     hi = np.ascontiguousarray(np.concatenate([pos, upper], axis=1))
     tgt = 0 if out_coord == 0 else 1 + int(target)     # g row, or the target's o row
     # The repair above (or the caller's _PD_CERTIFIED bound) puts this exact
-    # array's min eigenvalue past 1e-8, certifying the PA gate's PSD tolerance.
-    pa_gate = _PSD_CERTIFIED
+    # array's min eigenvalue past 1e-8: strictly positive definite.
+    pa_gate = _PD_CERTIFIED
 
     if method_name == "pearson-aitken":
         if not use_mixture:
             est, var = pa_estimate_batched(cov, lo, hi, target=tgt,
-                                           _psd_certified=pa_gate)
+                                           _pd_certified=pa_gate)
         else:
             if F == 1:
                 # One family's 1-D bounds were promoted to (1, n) above;
@@ -1054,7 +1056,7 @@ def estimate_liability_from_kinship(A: ArrayLike, lower: ArrayLike, upper: Array
                  _as_bounds(K_pop)], axis=1))
             est, var = pa_estimate_batched(cov, lo, hi, target=tgt,
                                            K_is=ki, K_pops=kp,
-                                           _psd_certified=pa_gate)
+                                           _pd_certified=pa_gate)
         # PA is deterministic: no Monte-Carlo error, so se is exactly zero.
         return est, np.zeros_like(est), var
 

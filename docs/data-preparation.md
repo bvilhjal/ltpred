@@ -16,6 +16,10 @@ Use one row per observed person, grouped by target proband:
 | `K_i`, `K_pop` | *(optional)* current and lifetime incidence for the PA mixture |
 
 Do not supply genetic role `g`; the estimator adds and returns that coordinate.
+LTpred rejects masked entries in these columns, diagnoses, follow-up ages and
+incidence curves. Conversion would otherwise use their hidden values. A mask
+of all `False` is fine. For a missing diagnosis, choose an explicit encoding
+such as uninformative `(-inf, inf)` bounds.
 
 ### Role grammar
 
@@ -29,7 +33,8 @@ Do not supply genetic role `g`; the estimator adds and returns that coordinate.
 | `mau1`…, `pau1`… | maternal/paternal aunts/uncles |
 | `c1.1`, `c1.2`, … | children (partner-group `.` child index) |
 
-Any subset is allowed. Duplicate roles raise. With no personal ids, missing `o`
+Any subset is allowed. Roles are lowercase; `S1` or `G` raises rather than
+being read as `s1` or `g`. Duplicate roles raise. With no personal ids, missing `o`
 is inserted as uninformative. With pids, retain `o` and its pid even when its
 bounds are `(-inf, inf)`. Include own diagnosis for a GWAS; leave it
 uninformative for prediction and censor relatives at the landmark.
@@ -61,7 +66,10 @@ prediction_scores = estimate_liabilities(
 
 `birth_time` and `strata` align to `ids`; `index_time` aligns to `probands`.
 Their calendar unit must match `age`. At landmark `t`, a relative born at `b`
-is censored at age `t - b`; people not yet born are uninformative. Only
+is censored at age `t - b`. People born at or after `t` are left out of the
+pedigree search, so they neither count as relatives nor connect them.
+If a required ancestor is born at or after the landmark, the register is
+inconsistent and scoring raises. Check birth dates and parent links. Only
 `proband_state == "disease_free_and_followed"` belongs in a prospective
 incident-risk evaluation.
 
@@ -153,9 +161,18 @@ and `(-inf, inf)` is uninformative.
 > and competing-risk incidence is an [estimand decision](cip-estimation.md#the-estimand-choice-the-most-important-decision-on-this-page).
 >
 > `thresholds_from_cip` interpolates within its age grid and holds endpoint
-> values constant outside it. Cover all analysed ages. Its default
-> `k_pop = max(cip_values)` is appropriate only when the curve reaches the
-> intended lifetime horizon; otherwise supply `k_pop` explicitly.
+> values constant outside it. Cover all analysed ages, and start the curve at
+> zero incidence: with a positive first value, every earlier onset is pinned
+> at the first age, although such a case shows only that liability lies above
+> that threshold. `simulate_register_liabilities` requires the anchor. The
+> default `k_pop = max(cip_values)` is appropriate only when the curve reaches
+> the intended lifetime horizon; otherwise supply `k_pop` explicitly.
+
+**Updating older simulations.** A logistic curve can start above zero even
+when the simulated population is disease-free at birth. In that case, copy
+the curve and set `cip_values[0] = 0.0` if the grid starts at birth. For a
+grid starting later, prepend `(age=0, incidence=0)` instead. Keep any genuine
+birth prevalence in observed data.
 
 #### Estimating the CIP from follow-up records
 
