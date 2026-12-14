@@ -5169,9 +5169,10 @@ to <code>ids</code> and can be tuples such as <code>(sex, birth_cohort)</code>.<
 <p><code>use="gwas"</code> includes the proband's diagnosis. <code>use="prediction"</code>
 leaves it uninformative and requires aligned <code>birth_time</code> plus one
 <code>index_time</code> per proband. Every relative is censored at their own age
-<code>index_time - birth_time</code>; future records become controls and people not
-yet born are uninformative. Ancestral closure is also uninformative unless
-<code>condition_closure=True</code>.</p>
+<code>index_time - birth_time</code>; future records become controls. The pedigree
+search visits only people born before the index time, so later births
+neither count as relatives nor connect relatives. Ancestral closure is
+uninformative unless <code>condition_closure=True</code>.</p>
 <p><code>kinship_cache_size</code> bounds selected-pair reuse. Zero disables caching,
 warns and is usually much slower without meaningful memory savings.
 Unresolved-parent and prevalent-proband diagnostics are returned/warned;
@@ -5946,7 +5947,8 @@ scales it, so a cross-trait genetic covariance (possibly negative) gives
 the cross-trait entry. Opposite-side
 relatives and mates are unrelated; children in one partner group are full
 sibs. Same-side half-sib sets use the role grammar's shared-other-parent
-convention; more complex pedigrees need <code>construct_covmat_from_kinship</code>.</p>
+convention; more complex pedigrees need <code>construct_covmat_from_kinship</code>.
+Roles are lowercase; any other spelling raises.</p>
 
 
     </div>
@@ -7004,7 +7006,7 @@ interval observations is rejected.</p>
 
 
 <a href="#ltpred.pearson_aitken.pa_estimate_batched" class="headerlink" title="Permanent link">&para;</a></h4>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">pa_estimate_batched</span><span class="p">(</span><span class="n">covmat</span><span class="p">,</span> <span class="n">lowers</span><span class="p">,</span> <span class="n">uppers</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">K_is</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">K_pops</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">_psd_certified</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">pa_estimate_batched</span><span class="p">(</span><span class="n">covmat</span><span class="p">,</span> <span class="n">lowers</span><span class="p">,</span> <span class="n">uppers</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">K_is</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">K_pops</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">_pd_certified</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -7464,7 +7466,8 @@ genetic value across all probands.</p>
 <p>Onset is the supplied CIP's threshold crossing; observed status is onset
 by finite, nonnegative <code>eval_age</code> and age is onset for cases, <code>eval_age</code>
 otherwise. CIP ages must be finite, nonnegative and strictly increasing;
-probabilities must lie in [0, 1) and strictly increase to a positive value.
+probabilities must lie in [0, 1), start at 0 and strictly increase, so
+every onset age inverts exactly.
 <code>method="dense"</code> factors dense A; <code>"mendelian"</code> uses phensim's exact
 linear-storage recursion. They agree in distribution, not draw-for-draw.
 Returns register columns, true genetic values and residual variances.</p>
@@ -7518,7 +7521,9 @@ follow-up are dropped and counted in <code>n_dropped</code>.</p>
 <p>The trait-major covariance is <code>kron(G,A) + kron(S,C) + kron(T,M) +
 kron(E,I)</code> from the supplied genetic, sibship, couple and residual
 parameters. Liabilities are thresholded per trait and returned with the
-generating truth. <code>roles</code> must align to <code>father</code> and <code>mother</code>.
+generating truth. <code>roles</code> must align to <code>father</code> and <code>mother</code>, and
+the pedigree must imply the additive relationships the role grammar gives
+the fitters, so list every parent as a member.
 <code>h2</code> lies in (0, 1], <code>rg</code> and <code>residual_re</code> in [-1, 1], the shared
 matrices are symmetric PSD, and <code>h2 + diag(sib_shared + couple_shared)</code>
 may not exceed one, so every residual variance is non-negative.</p>

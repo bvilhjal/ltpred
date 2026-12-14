@@ -918,7 +918,8 @@ familial aggregation, read the output as the <strong>additive-model projection o
 family history</strong>, not a pure causal genetic value.</p>
 <p>PA can operate on a symmetric positive-semidefinite covariance when its
 non-deterministic interval coordinates are linearly independent after pin
-conditioning. Dependent intervals on singular support are rejected, including
+conditioning. The semidefinite check uses the correlation matrix, so it does
+not depend on the covariance's units. Dependent intervals on singular support are rejected, including
 compatible ones: sequential moment projection cannot enforce that support.
 Singular target or unobserved rows alone are permitted. In contrast,
 <code>gibbs_params</code> and <code>rtmvnorm_gibbs</code> require a <strong>strictly positive-definite</strong>
@@ -997,8 +998,10 @@ pedigree scoring; where uses I and II part company is item 8 below.</p>
    the pin's ranking gain (§3) but over-disperses calibration (slope ≈ 0.83, §16).</li>
 <li>Choose <strong>Gibbs vs Pearson–Aitken</strong>; for unusual no-mixture pedigrees cross-check
     PA against Gibbs. The PA-FGRS censoring mixture has no Gibbs implementation.</li>
-<li><strong>Residualize</strong> the phenotype for covariates (sex, cohort, PCs, batch). Prefer
-     non-overlapping target families; if related targets remain, use and validate an
+<li><strong>Adjust for covariates</strong> (sex, cohort, PCs, batch) in the association
+     model or residualize both phenotype and genotypes on the same design
+     with an intercept. Prefer non-overlapping target families. If related
+     targets remain, use and validate an
      association method that handles their relatedness, shared family-history
      phenotype, case-control imbalance, and tail behaviour
      (<a href="https://doi.org/10.1093/bioinformatics/btac459">Zhuang et al. 2022</a>).</li>

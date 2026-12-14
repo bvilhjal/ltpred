@@ -1209,7 +1209,11 @@ but must be common across people within each trait. Missing phenotypes use
 \]</div>
 <p><code>components=("A",)</code> omits S and T. Every component is PSD and residual E has
 eigenvalues at least <code>eps</code>. C means full-sibship environment; M describes
-spousal resemblance, not the inheritance consequences of assortative mating.</p>
+spousal resemblance, not the inheritance consequences of assortative mating.
+As in <code>fit_pairwise</code>, the objective and parameter steps are scaled by local
+likelihood sensitivity. The final check measures the feasible score step
+in covariance units. If a sparse fit fails that check, the fitter raises
+<code>RuntimeError</code>. A component on the boundary has no ordinary normal SE.</p>
 <p><code>h2 = diag(G)</code>, <code>rg</code> standardises G and <strong><code>re</code> standardises residual E</strong>.
 Shared-environment correlations are separate in <code>correlations["C"]</code> and
 <code>correlations["M"]</code>. <code>rp</code> sums all components, so <code>rp - genetic_cov</code> is total

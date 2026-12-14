@@ -1017,9 +1017,11 @@ genetic value.</p>
 <span class="n">EVAL_AGE</span> <span class="o">=</span> <span class="mf">70.0</span>                               <span class="c1"># everyone is followed to here</span>
 <span class="n">INDEX_AGE</span> <span class="o">=</span> <span class="mf">40.0</span>                              <span class="c1"># the prospective cut in step 4</span>
 
-<span class="c1"># the generating cumulative-incidence curve, on a 1-year age grid</span>
+<span class="c1"># the generating cumulative-incidence curve, on a 1-year age grid; it starts</span>
+<span class="c1"># at zero incidence so that every onset age inverts to one liability</span>
 <span class="n">AGE_GRID</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">121</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
 <span class="n">TRUE_CIP</span> <span class="o">=</span> <span class="n">CIP_K</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">((</span><span class="n">CIP_MID</span> <span class="o">-</span> <span class="n">AGE_GRID</span><span class="p">)</span> <span class="o">*</span> <span class="n">CIP_SLOPE</span><span class="p">))</span>
+<span class="n">TRUE_CIP</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mf">0.0</span>
 
 <span class="n">ids</span><span class="p">,</span> <span class="n">father</span><span class="p">,</span> <span class="n">mother</span> <span class="o">=</span> <span class="n">simulate_pedigree</span><span class="p">(</span>
     <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">20260921</span><span class="p">),</span> <span class="n">n_founder_pairs</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">gens</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
@@ -1203,7 +1205,7 @@ residuals. Read <code>inference_status</code> before reading a standard error.</
 <div class="highlight"><pre><span></span><code>simulated liability correlation 0.1551 (target 0.1511)
   h2 trait 1  fitted +0.4314 ± 0.0500   truth +0.35   (1.63 SE)
   h2 trait 2  fitted +0.4137 ± 0.0355   truth +0.40   (0.39 SE)
-  rg          fitted +0.5435 ± 0.0760   truth +0.50   (0.57 SE)
+  rg          fitted +0.5434 ± 0.0760   truth +0.50   (0.57 SE)
   residual re fitted -0.4432 ± 0.1651   truth -0.35   (0.56 SE)
 inference status: interior_cluster_sandwich
 </code></pre></div>
@@ -1233,7 +1235,8 @@ below is a real decision, with the page that carries it.</p>
 <li><strong>The sample is unascertained.</strong> Biobanks selected on case status are not.
   <a href="../inference/#ascertained-samples">Ascertainment</a>.</li>
 <li><strong>The score is not a risk.</strong> It is a posterior mean genetic liability. A GWAS
-  joins it on the returned proband ids and residualises the design covariates.
+  joins it on the returned proband ids and adjusts phenotype and genotypes
+  for the same covariates.
   <a href="../estimation/#using-the-estimate-in-a-gwas">GWAS use</a>.</li>
 </ul>
 <h2 id="continue-with-your-data">Continue with your data<a class="headerlink" href="#continue-with-your-data" title="Permanent link">&para;</a></h2>

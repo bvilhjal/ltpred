@@ -1206,6 +1206,8 @@ ancestors required for exact kinship. Those extra ancestors are structural:
 their diagnoses remain uninformative unless explicitly requested. In prediction
 mode, each relative's follow-up is censored at their own attained age at the
 proband's calendar landmark. This is not the proband's age applied to everyone.
+The search then visits only people born before the landmark, so a later birth
+cannot connect the proband to an earlier record.
 See <a href="../data-preparation/#beyond-the-role-grammar-arbitrary-pedigrees">data preparation</a>
 for calendar alignment, unresolved parents and diagnostic counts.</p>
 <h2 id="connection-to-selection-index-and-blup">Connection to selection index and BLUP<a class="headerlink" href="#connection-to-selection-index-and-blup" title="Permanent link">&para;</a></h2>
@@ -1396,7 +1398,8 @@ binary fractions, so both routes agree bit for bit at realistic pedigree depths.
 <p><strong>Algorithm R (register driver; <code>ltpred.pipeline</code>).</strong> <strong>R1.</strong> Validate the
 inputs and each CIP once. <strong>R2.</strong> Build the parent graph and check it for cycles;
 report unresolved parents. <strong>R3.</strong> For each proband, extract relatives within
-<code>max_degree</code> plus the ancestors needed for exact kinship (closure-only).
+<code>max_degree</code> plus the ancestors needed for exact kinship (closure-only); under
+<code>use="prediction"</code> the search visits only people born before <code>index_time</code>.
 <strong>R4.</strong> Form the observation set: closure-only rows are uninformative unless
 <code>condition_closure</code>; under <code>use="prediction"</code> so is the proband's row, and each
 relative is censored at their own age at the proband's <code>index_time</code>. <strong>R5.</strong>

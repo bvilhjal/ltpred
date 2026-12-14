@@ -1038,7 +1038,11 @@ first run see <a href="../quickstart/">Getting started</a> or the <a href="../tu
 </tr>
 </tbody>
 </table>
-<p>Do not supply genetic role <code>g</code>; the estimator adds and returns that coordinate.</p>
+<p>Do not supply genetic role <code>g</code>; the estimator adds and returns that coordinate.
+LTpred rejects masked entries in these columns, diagnoses, follow-up ages and
+incidence curves. Conversion would otherwise use their hidden values. A mask
+of all <code>False</code> is fine. For a missing diagnosis, choose an explicit encoding
+such as uninformative <code>(-inf, inf)</code> bounds.</p>
 <h3 id="role-grammar">Role grammar<a class="headerlink" href="#role-grammar" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1078,7 +1082,8 @@ first run see <a href="../quickstart/">Getting started</a> or the <a href="../tu
 </tr>
 </tbody>
 </table>
-<p>Any subset is allowed. Duplicate roles raise. With no personal ids, missing <code>o</code>
+<p>Any subset is allowed. Roles are lowercase; <code>S1</code> or <code>G</code> raises rather than
+being read as <code>s1</code> or <code>g</code>. Duplicate roles raise. With no personal ids, missing <code>o</code>
 is inserted as uninformative. With pids, retain <code>o</code> and its pid even when its
 bounds are <code>(-inf, inf)</code>. Include own diagnosis for a GWAS; leave it
 uninformative for prediction and censor relatives at the landmark.</p>
@@ -1104,7 +1109,10 @@ each proband's pedigree, applies CIP bounds and scores in one call:</p>
 </code></pre></div>
 <p><code>birth_time</code> and <code>strata</code> align to <code>ids</code>; <code>index_time</code> aligns to <code>probands</code>.
 Their calendar unit must match <code>age</code>. At landmark <code>t</code>, a relative born at <code>b</code>
-is censored at age <code>t - b</code>; people not yet born are uninformative. Only
+is censored at age <code>t - b</code>. People born at or after <code>t</code> are left out of the
+pedigree search, so they neither count as relatives nor connect them.
+If a required ancestor is born at or after the landmark, the register is
+inconsistent and scoring raises. Check birth dates and parent links. Only
 <code>proband_state == "disease_free_and_followed"</code> belongs in a prospective
 incident-risk evaluation.</p>
 <p>Pedigree extraction includes every recorded ancestor needed for exact kinship.
@@ -1205,10 +1213,18 @@ cohort enter personalised thresholds, or base PA-FGRS mixture weights through
 not CIPs estimated from an ascertained biobank sample. The choice between net
 and competing-risk incidence is an <a href="../cip-estimation/#the-estimand-choice-the-most-important-decision-on-this-page">estimand decision</a>.</p>
 <p><code>thresholds_from_cip</code> interpolates within its age grid and holds endpoint
-values constant outside it. Cover all analysed ages. Its default
-<code>k_pop = max(cip_values)</code> is appropriate only when the curve reaches the
-intended lifetime horizon; otherwise supply <code>k_pop</code> explicitly.</p>
+values constant outside it. Cover all analysed ages, and start the curve at
+zero incidence: with a positive first value, every earlier onset is pinned
+at the first age, although such a case shows only that liability lies above
+that threshold. <code>simulate_register_liabilities</code> requires the anchor. The
+default <code>k_pop = max(cip_values)</code> is appropriate only when the curve reaches
+the intended lifetime horizon; otherwise supply <code>k_pop</code> explicitly.</p>
 </blockquote>
+<p><strong>Updating older simulations.</strong> A logistic curve can start above zero even
+when the simulated population is disease-free at birth. In that case, copy
+the curve and set <code>cip_values[0] = 0.0</code> if the grid starts at birth. For a
+grid starting later, prepend <code>(age=0, incidence=0)</code> instead. Keep any genuine
+birth prevalence in observed data.</p>
 <h4 id="estimating-the-cip-from-follow-up-records">Estimating the CIP from follow-up records<a class="headerlink" href="#estimating-the-cip-from-follow-up-records" title="Permanent link">&para;</a></h4>
 <p><code>ltpred.cip</code> implements Kaplan–Meier and Aalen–Johansen estimation with delayed
 entry and right censoring:</p>

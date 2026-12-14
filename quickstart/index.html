@@ -1118,9 +1118,10 @@ input row order:</p>
 <div class="highlight"><pre><span></span><code>P1 1.357
 P2 0.462
 </code></pre></div>
-<p>For a GWAS, explicitly join <code>res.pids</code> to the genotyped proband IDs, residualize
-the phenotype for sex, cohort, ancestry PCs, batch and other design covariates,
-and validate calibration under the actual sampling design; see
+<p>For a GWAS, join <code>res.pids</code> to the genotyped proband IDs. Include sex, cohort,
+ancestry PCs, batch and other design covariates in the association model, or
+residualize both phenotype and genotypes on that same design with an intercept.
+Validate calibration under the actual sampling design. See
 <a href="../estimation/#using-the-estimate-in-a-gwas">Using the estimate in a GWAS</a>.</p>
 <h2 id="population-register-input">Population register input<a class="headerlink" href="#population-register-input" title="Permanent link">&para;</a></h2>
 <p>For an <code>ids</code>/<code>father</code>/<code>mother</code> table, use the supported <code>estimate_liabilities</code>

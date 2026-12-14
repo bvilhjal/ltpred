@@ -1325,8 +1325,11 @@ known, strictly positive inclusion probabilities for every complete observed
 family pattern; the family bootstrap does not correct ascertainment. See
 <a href="../inference/#ascertained-samples">fitting and ascertainment</a>.</p>
 <h2 id="choosing-gibbs-vs-pearsonaitken">Choosing Gibbs vs Pearson–Aitken<a class="headerlink" href="#choosing-gibbs-vs-pearsonaitken" title="Permanent link">&para;</a></h2>
-<p>Both engines target the same posterior mean. Gibbs is exact in the limit of
-infinite draws. No-mixture PA conditions pins jointly and marginalises
+<p>Both engines target the same posterior mean. Gibbs converges to it as draws
+increase, up to two numerical conventions: bounds narrower than <code>1e-8</code> are
+held as pins, and intervals beyond about 38 SD use a tail inverse without the
+Mills-ratio correction (relative error about <code>4e-7</code> in the mean above 40 SD).
+No-mixture PA conditions pins jointly and marginalises
 uninformative rows first; it is exact with zero or one remaining interval and
 a sequential two-moment approximation otherwise. When returned, PA <code>se</code> is zero
 because there is no Monte Carlo sampling. PA gives no error bound for the
@@ -1358,7 +1361,7 @@ approximation.</p>
 </tr>
 <tr>
 <td>exactness</td>
-<td>exact in the limit</td>
+<td>exact in the limit, up to the two conventions above</td>
 <td>exact after pins with at most one interval</td>
 </tr>
 <tr>
@@ -1512,16 +1515,30 @@ inputs above. A fit including C/M cannot be transferred to this A+E scorer;
 see <a href="../inference/#joint-heritability-and-cross-trait-correlations">joint inference</a>.</p>
 <h2 id="using-the-estimate-in-a-gwas">Using the estimate in a GWAS<a class="headerlink" href="#using-the-estimate-in-a-gwas" title="Permanent link">&para;</a></h2>
 <p>Use the genetic estimate as a continuous phenotype. Join genotypes explicitly
-to <code>res.pids</code>, residualize the phenotype and adjust for sex, cohort, ancestry
-PCs, batch and design covariates, or use an appropriate linear mixed model.
+to <code>res.pids</code>. Then residualize both the phenotype and the genotypes on the
+same design (an intercept plus sex, cohort, ancestry PCs, batch and design
+covariates), or use an appropriate linear mixed model. Adjusting only one side
+leaves covariate effects in the statistic or misstates its scale.
 Prefer non-overlapping target families. If related targets remain, validate
 calibration under the actual relatedness, case-control imbalance and variant
 frequency spectrum; an ordinary LMM is not a blanket guarantee
 (<a href="https://doi.org/10.1038/s41588-020-0613-6">Hujoel et al. 2020</a>;
 <a href="https://doi.org/10.1093/bioinformatics/btac459">Zhuang et al. 2022</a>).</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Simple sketch after covariate residualization and checked pid alignment:</span>
-<span class="n">y</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">est</span><span class="p">[</span><span class="s2">"genetic"</span><span class="p">]</span>
-<span class="n">y</span> <span class="o">=</span> <span class="p">(</span><span class="n">y</span> <span class="o">-</span> <span class="n">y</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">/</span> <span class="n">y</span><span class="o">.</span><span class="n">std</span><span class="p">()</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Illustrative score test, not a calibrated GWAS. Row i of the genotype</span>
+<span class="c1"># matrix X and the covariate matrix C (intercept, sex, cohort, PCs, batch,</span>
+<span class="c1"># design) must belong to res.pids[i].</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">residualize</span><span class="p">(</span><span class="n">a</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">a</span> <span class="o">-</span> <span class="n">C</span> <span class="o">@</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">lstsq</span><span class="p">(</span><span class="n">C</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">rcond</span><span class="o">=</span><span class="kc">None</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+
+<span class="n">score</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">est</span><span class="p">[</span><span class="s2">"genetic"</span><span class="p">]</span>
+<span class="n">y</span> <span class="o">=</span> <span class="n">residualize</span><span class="p">(</span><span class="n">score</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">y</span><span class="o">.</span><span class="n">std</span><span class="p">()</span> <span class="o">&lt;=</span> <span class="mf">1e-8</span> <span class="o">*</span> <span class="n">score</span><span class="o">.</span><span class="n">std</span><span class="p">():</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"No residual phenotype variation"</span><span class="p">)</span>
+<span class="n">y</span> <span class="o">=</span> <span class="n">y</span> <span class="o">/</span> <span class="n">y</span><span class="o">.</span><span class="n">std</span><span class="p">()</span>
+<span class="n">Xr</span><span class="p">,</span> <span class="n">raw_sd</span> <span class="o">=</span> <span class="n">residualize</span><span class="p">(</span><span class="n">X</span><span class="p">),</span> <span class="n">X</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">sd</span> <span class="o">=</span> <span class="n">Xr</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">keep</span> <span class="o">=</span> <span class="p">(</span><span class="n">raw_sd</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">sd</span> <span class="o">&gt;</span> <span class="mf">1e-8</span> <span class="o">*</span> <span class="n">raw_sd</span><span class="p">)</span>   <span class="c1"># drop variants the covariates explain</span>
+<span class="n">Xs</span> <span class="o">=</span> <span class="n">Xr</span><span class="p">[:,</span> <span class="n">keep</span><span class="p">]</span> <span class="o">/</span> <span class="n">sd</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
 <span class="n">chi2</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="o">*</span> <span class="p">((</span><span class="n">Xs</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">y</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">))</span> <span class="o">**</span> <span class="mi">2</span>
 </code></pre></div>
 <p>In the replicated independent-SNP, non-overlapping-family benchmark, PA and
