@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1204,8 +1204,8 @@ owns the kernel conventions and runnable examples.</p>
 <p>The register driver extracts relatives within <code>max_degree</code> and retains the
 ancestors required for exact kinship. Those extra ancestors are structural:
 their diagnoses remain uninformative unless explicitly requested. In prediction
-mode, each relative's follow-up is censored at their own attained age at the
-proband's calendar landmark. This is not the proband's age applied to everyone.
+mode, censor follow-up at each relative's own age at the proband's calendar
+landmark. A relative whose follow-up begins later contributes no phenotype.
 The search then visits only people born before the landmark, so a later birth
 cannot connect the proband to an earlier record.
 See <a href="../data-preparation/#beyond-the-role-grammar-arbitrary-pedigrees">data preparation</a>
@@ -1274,8 +1274,11 @@ is neither base PA-FGRS nor the published PA-FGRS_ADT specification.
 The mixture is available only with PA. It is also distinct from a
 register-standardised family genetic risk score.</p>
 <h2 id="inference-engine-1-gibbs-sampler">Inference engine 1: Gibbs sampler<a class="headerlink" href="#inference-engine-1-gibbs-sampler" title="Permanent link">&para;</a></h2>
-<p>Gibbs cycles through conditional univariate normal distributions truncated to
-each person's bounds. After burn-in, it averages retained draws and estimates
+<p>Gibbs samples one liability at a time from its conditional normal distribution
+within the person's bounds. See <a href="https://rob-mcculloch.org/2019_cs/webpage/Geweke.pdf">Geweke (1991)</a>
+and <a href="https://doi.org/10.1109/ICASSP.1999.756335">Kotecha and Djuric (1999)</a>
+for the multivariate sampler and <a href="https://doi.org/10.1007/BF00143942">Robert (1995)</a>
+for truncated normal sampling. After burn-in, it averages retained draws and estimates
 Monte Carlo error by batch means. The sampler covers single- and multi-trait
 scoring, but not the PA-FGRS mixture. Seeds and retained-draw controls determine
 reproducibility and precision; family streams remain independent when scoring
@@ -1307,7 +1310,8 @@ heuristic. Passing either screen does not certify the sampling design.</p>
 point, not posterior sampling of the parameters. <code>fit_pairwise</code> and
 <code>fit_pairwise_multi</code> maximise a composite likelihood from observed binary pair
 patterns. Their family-cluster sandwich SEs are conditional on thresholds and
-weights and are withheld at covariance boundaries. The <a href="../inference/">fitting reference</a>
+weights. The fit withholds SEs at a covariance boundary, with too few
+independent families or with insufficient information (L5). The <a href="../inference/">fitting reference</a>
 owns model choice, uncertainty, ascertainment and replicated evidence links.</p>
 <h2 id="multiple-traits">Multiple traits<a class="headerlink" href="#multiple-traits" title="Permanent link">&para;</a></h2>
 <p>Multi-trait scoring uses Gibbs with vector <code>h2</code>, <code>genetic_corrmat</code> and
@@ -1329,8 +1333,12 @@ to its bounds, where <span class="arithmatex">\(P_{ij}=-Q_{ij}/Q_{jj}\)</span> a
 unbounded coordinates; the chain runs on the rest, <span class="arithmatex">\(y\)</span>,
 and the target contributes <span class="arithmatex">\(\mathbb E[g\mid y]\)</span> with posterior variance
 <span class="arithmatex">\(\operatorname{Var}(\mathbb E[g\mid y])+\operatorname{Var}(g\mid y)\)</span>. <strong>G3.</strong>
-Start each coordinate at its marginal truncated median; hold pins. <strong>G4.</strong> Sweep
-by inverse CDF (a log-scale tail construction beyond <span class="arithmatex">\(|z|\approx38.5\)</span>).
+Hold pins and intervals narrower than <span class="arithmatex">\(10^{-8}\)</span> fixed. When only pins and
+unobserved coordinates remain, compute the conditional moments directly.
+Otherwise start free coordinates at their marginal truncated medians.
+<strong>G4.</strong> Sweep by inverse CDF. Use the log-scale tail calculation for survival
+probability below <span class="arithmatex">\(2^{-1050}\)</span> (about 38.03 standard deviations, reflecting the left
+tail) or a nonfinite inverse.
 When any free-coordinate variance conditional on pins is more than 16 times
 its variance conditional on all other coordinates, also sweep along whitened
 eigenvectors of the free precision block. Each joint move draws its scalar
@@ -1354,26 +1362,28 @@ by name; kinship and direct <code>pa_algorithm</code>/<code>pa_estimate_batched<
 <strong>P2.</strong> Drop absent non-target rows and condition
 on all pins jointly, <span class="arithmatex">\(m_X=\Sigma_{XP}\Sigma_{PP}^{-1}p\)</span>,
 <span class="arithmatex">\(V_X=\Sigma_{XX}-\Sigma_{XP}\Sigma_{PP}^{-1}\Sigma_{PX}\)</span>, sharing <span class="arithmatex">\(V_X\)</span> between
-families with the same observation mask; incompatible exact observations raise.
+families with the same pins on a shared covariance. Incompatible pins raise.
 <strong>P3.</strong> Fold the remaining intervals last to first with their truncated-normal
 moments. <strong>P4.</strong> Apply the target's own interval. <strong>P5.</strong> Return its mean and
 variance. The result is exact for pins plus at most one interval (the target's own
 included) and otherwise a sequential two-moment approximation that can depend on
-fold order.</p>
+fold order. PA uses the serial kernel below 128 families in a kernel call
+and can parallelise larger batches.</p>
 <p><strong>Algorithm M (censored-control mixture; PA only).</strong> A control observed below
 its current-age threshold is a lifetime control or a not-yet-onset case. In P3
 its moments are those of the two-component mixture split at the lifetime
-threshold <span class="arithmatex">\(T=\Phi^{-1}(1-K_{pop})\)</span>, with weight
-<span class="arithmatex">\(\pi=\Phi_{\rm below}/\{\Phi_{\rm below}+(1-\Phi_{\rm below})(K_{pop}-K_i)/K_{pop}\}\)</span>,
-where <span class="arithmatex">\(\Phi_{\rm below}\)</span> is the current conditional mass below <span class="arithmatex">\(T\)</span>.
-The factor <span class="arithmatex">\((K_{pop}-K_i)/K_{pop}\)</span> assumes onset timing independent of liability
-among eventual cases. For finite lower bounds, the control mass is restricted
-to the interval from that bound to <span class="arithmatex">\(T\)</span>; tail-safe probabilities determine the
-weights. A family containing an active mixture row skips P2's reduction: pins,
-absent rows and intervals are folded sequentially, but P2's compatibility checks
-still apply. Families without active mixture rows retain Algorithm P even in
-a mixed batch. Small positive conditional variances remain positive: they do
-not justify skipping an observation or returning a point mass.</p>
+threshold <span class="arithmatex">\(T=\Phi^{-1}(1-K_{pop})\)</span>. Let <span class="arithmatex">\(F\)</span> be the current conditional normal
+CDF and <span class="arithmatex">\(L&lt;T\)</span> the lower bound. The weight on the lifetime-control component is</p>
+<div class="arithmatex">\[
+\pi=\frac{C}{C+[1-F(T)](K_{pop}-K_i)/K_{pop}},
+\qquad C=F(T)-F(L). \tag{8}
+\]</div>
+<p>The lower bound reduces only the lifetime-control mass. The finite upper
+bound identifies a censored control. Applying it again would count censoring
+twice. The factor <span class="arithmatex">\((K_{pop}-K_i)/K_{pop}\)</span> assumes that onset timing among
+eventual cases is independent of liability. Condition compatible exact pins
+before projecting any intervals. If <span class="arithmatex">\(L=-\infty\)</span> and <span class="arithmatex">\(K_i=0\)</span>, the observation
+adds no information. At <span class="arithmatex">\(K_i=K_{pop}\)</span> only the lifetime-control interval remains.</p>
 <p><strong>Algorithm Q (nuclear-family quadrature; <code>ltpred.quadrature</code>).</strong> For an
 additive, non-inbred nuclear family with unrelated parents and <span class="arithmatex">\(h^2&lt;1\)</span>, the
 parental genetic values <span class="arithmatex">\(z=(a_m,a_f)\sim N(0,h^2I)\)</span> make all observed liabilities
@@ -1393,8 +1403,9 @@ a parents-first order, <span class="arithmatex">\(A_{ii}=1+\tfrac12A_{s_id_i}\)<
 <span class="arithmatex">\(A_{ij}=\tfrac12(A_{s_ij}+A_{d_ij})\)</span> for <span class="arithmatex">\(i\)</span> later than <span class="arithmatex">\(j\)</span>; an unknown parent
 contributes zero. The dense route fills one row per person. The selected route
 evaluates only requested pairs and their dependencies with an explicit stack and a
-bounded cache; eviction changes the work, never the value. The entries are exact
-binary fractions, so both routes agree bit for bit at realistic pedigree depths.</p>
+bounded cache. Both routes use the same recurrence. Its values are dyadic
+fractions, but a deep pedigree can require more than the 53 significant bits
+of a float64. The routes then agree on a rounded value.</p>
 <p><strong>Algorithm R (register driver; <code>ltpred.pipeline</code>).</strong> <strong>R1.</strong> Validate the
 inputs and each CIP once. <strong>R2.</strong> Build the parent graph and check it for cycles;
 report unresolved parents. <strong>R3.</strong> For each proband, extract relatives within
@@ -1402,11 +1413,13 @@ report unresolved parents. <strong>R3.</strong> For each proband, extract relati
 <code>use="prediction"</code> the search visits only people born before <code>index_time</code>.
 <strong>R4.</strong> Form the observation set: closure-only rows are uninformative unless
 <code>condition_closure</code>; under <code>use="prediction"</code> so is the proband's row, and each
-relative is censored at their own age at the proband's <code>index_time</code>. <strong>R5.</strong>
+relative is censored at their own age at the proband's <code>index_time</code>.
+When <code>age_entry</code> indicates that follow-up starts later, keep that relative
+in the pedigree with uninformative bounds. <strong>R5.</strong>
 Convert records to pinned-onset bounds.
 <strong>R6.</strong> When the positive-definiteness bound allows (smallest eigenvalue at
-least <span class="arithmatex">\((1/h^2+3n(1+h^2)/(1-h^2))^{-1}&gt;10^{-6}\)</span> for <span class="arithmatex">\(n\)</span> relatives, proved in the
-methods report), keep only the target and informative rows (exact
+least <span class="arithmatex">\((1/h^2+3n(1+h^2)/(1-h^2))^{-1}&gt;10^{-6}\)</span> for <span class="arithmatex">\(n\)</span> members of the
+extracted pedigree, including closure ancestors, as derived in the methods report), keep only the target and informative rows (exact
 marginalisation) and compute their kinship by the dense or selected route of
 Algorithm K; no repair is needed. Otherwise use and repair the full matrix. <strong>R7.</strong> Score
 by PA (a family-free, non-inbred, unpinned proband uses the exact scalar ADuLT
@@ -1418,16 +1431,21 @@ common thresholds and the case-rate screen. <strong>H2.</strong> Form the within
 design and check its rank. <strong>H3.</strong> Initialise <span class="arithmatex">\(\theta\)</span> and the chains. <strong>H4.</strong>
 Advance each family's latent-liability chain by <code>inner_sweeps</code> Gibbs sweeps.
 <strong>H5.</strong> Update <span class="arithmatex">\(\theta\)</span> by the (weighted) Haseman–Elston regression of
-<span class="arithmatex">\(\ell_i\ell_j\)</span> on the kernel entries. <strong>H6.</strong> Clip to <span class="arithmatex">\([\epsilon,1-\epsilon]\)</span> and
-damp. <strong>H7.</strong> After <code>n_iter</code> iterations, report the mean of the post-burn-in
-trace; <code>h2_se</code> is its batch-means Monte Carlo SE, not a sampling SE.</p>
+<span class="arithmatex">\(\ell_i\ell_j\)</span> on the kernel entries. <strong>H6.</strong> Clip each component to <span class="arithmatex">\([\epsilon,1-\epsilon]\)</span>.
+If their sum exceeds <span class="arithmatex">\(1-\epsilon\)</span>, rescale them proportionally to that sum
+limit before damping. <strong>H7.</strong> Report the mean after burn-in. The batch-means
+<code>h2_se</code> describes Monte Carlo precision within this fit. Drift or long serial
+dependence can make it too small even if the diagnostic gives no warning.
+See <a href="../inference/#fitting-heritability-from-the-family-data">rare traits and sampling uncertainty</a>.</p>
 <p><strong>Algorithm L (pairwise likelihood; <code>ltpred.pairwise</code>, <code>ltpred.pairwise_multi</code>).</strong>
 <strong>L1.</strong> Screen as in H1. <strong>L2.</strong> Tabulate jointly observed within-family pairs
 into weighted <span class="arithmatex">\(2\times2\)</span> tables keyed by their kernel row. <strong>L3.</strong> Evaluate the
 composite likelihood from bivariate-normal cell probabilities. <strong>L4.</strong> Maximise
 under the non-negativity and residual constraints and certify stationarity.
-<strong>L5.</strong> Report the family-cluster sandwich <span class="arithmatex">\(H^{-1}JH^{-1}\)</span>, withheld at a
-boundary. The multi-trait fit parametrises <span class="arithmatex">\(\Sigma=G\otimes A+S\otimes C+T\otimes M+E\otimes I\)</span>
+<strong>L5.</strong> Report the family-cluster sandwich <span class="arithmatex">\(H^{-1}JH^{-1}\)</span>, only for interior
+fits with more families than parameters, a positive-definite Hessian and
+full-rank centred score covariance. Withhold SEs if these checks fail or the
+resulting covariance is invalid. The multi-trait fit parametrises <span class="arithmatex">\(\Sigma=G\otimes A+S\otimes C+T\otimes M+E\otimes I\)</span>
 with PSD components and unit total variance per trait, and derives <span class="arithmatex">\(h^2\)</span>, <span class="arithmatex">\(r_g\)</span>,
 <span class="arithmatex">\(r_e\)</span> and their SEs by the delta method.</p>
 <h2 id="methods-report">Methods report<a class="headerlink" href="#methods-report" title="Permanent link">&para;</a></h2>

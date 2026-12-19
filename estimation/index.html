@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -623,6 +623,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Scaling to large cohorts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#scoring-a-register-in-parallel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scoring a register in parallel
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1047,6 +1064,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Scaling to large cohorts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#scoring-a-register-in-parallel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scoring a register in parallel
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1243,7 +1277,7 @@ halves bound storage while accumulators remain float64. The
 </tr>
 <tr>
 <td><code>res.se["genetic"]</code></td>
-<td>Gibbs batch-means <strong>Monte-Carlo</strong> SE; zero for deterministic PA and quadrature</td>
+<td><strong>Monte Carlo</strong> SE from Gibbs batch means, zero for analytic rows, PA and quadrature</td>
 </tr>
 <tr>
 <td><code>res.var["genetic"]</code></td>
@@ -1285,8 +1319,10 @@ covariance; it does not estimate them as a side effect.</p>
   contains that diagnosis and is not a leakage-free predictor.</li>
 <li><strong>Family-history prediction:</strong> leave own status uninformative and censor every
   relative at the prediction landmark. A relative born at <code>b</code> is observed only
-  to age <code>t - b</code>. Only <code>estimate_liabilities(use="prediction")</code> applies this
-  calendar censoring for you.</li>
+  to age <code>t - b</code>. Use <code>estimate_liabilities(use="prediction")</code> for calendar
+  censoring. Give <code>age_entry</code> per person for delayed follow-up. A relative
+  who enters after the landmark contributes kinship alone. Restrict prospective
+  evaluation to probands labelled <code>disease_free_and_followed</code>.</li>
 <li><strong>Combining with a PGS:</strong> fit a separate downstream model in the target
   population; do not add uncalibrated scores. Existing studies report
   complementarity between family-history and SNP predictors
@@ -1325,13 +1361,16 @@ known, strictly positive inclusion probabilities for every complete observed
 family pattern; the family bootstrap does not correct ascertainment. See
 <a href="../inference/#ascertained-samples">fitting and ascertainment</a>.</p>
 <h2 id="choosing-gibbs-vs-pearsonaitken">Choosing Gibbs vs Pearson–Aitken<a class="headerlink" href="#choosing-gibbs-vs-pearsonaitken" title="Permanent link">&para;</a></h2>
-<p>Both engines target the same posterior mean. Gibbs converges to it as draws
-increase, up to two numerical conventions: bounds narrower than <code>1e-8</code> are
-held as pins, and intervals beyond about 38 SD use a tail inverse without the
+<p>Without a censoring mixture, both engines target the same posterior mean.
+If all informative observations are exact pins, Gibbs returns analytic
+conditional moments without drawing samples. Otherwise, Gibbs converges
+as draws increase, subject to two numerical conventions. It holds intervals
+narrower than <code>1e-8</code> fixed, and beyond about 38 SD uses a tail inverse without the
 Mills-ratio correction (relative error about <code>4e-7</code> in the mean above 40 SD).
-No-mixture PA conditions pins jointly and marginalises
-uninformative rows first; it is exact with zero or one remaining interval and
-a sequential two-moment approximation otherwise. When returned, PA <code>se</code> is zero
+PA conditions on exact pins before folding intervals, including for families
+with censored-control mixtures. Without a mixture the result is exact with
+zero or one remaining interval. With several, PA keeps only the first two
+moments after each fold. When returned, PA <code>se</code> is zero
 because there is no Monte Carlo sampling. PA gives no error bound for the
 approximation.</p>
 <p><strong>Table 3. Inference engines.</strong></p>
@@ -1376,9 +1415,11 @@ approximation.</p>
 </tr>
 </tbody>
 </table>
-<p>On benchmarked no-mixture structures, PA and Gibbs genetic estimates had
-correlation ≥ 0.997. To assess individual score differences, compare genetic
-means on the same bounds and covariance. Use the
+<p>Without mixtures, the lowest mean PA–Gibbs correlation across the 27 cells
+in §1 was 0.99951. The lowest single-seed correlation in §14 was 0.99916.
+These correlations can hide individual differences. Compare both means and
+posterior variances on the same bounds and covariance, including all-control
+families when heritability and prevalence are high. Use the
 <a href="#nuclear-family-quadrature">quadrature cross-check below</a> within its scope.
 For other no-mixture pedigrees, use Gibbs with several seeds and Monte Carlo
 SEs small relative to the differences that matter for your analysis. Include
@@ -1390,11 +1431,13 @@ al.'s less favourable aggregate-sibling comparison used a union event rather
 than separately observed sibling intervals, so it is not the input model here
 (<a href="https://doi.org/10.1038/s41588-020-0613-6">2020</a>).</p>
 <p>Use <code>rtmvnorm_gibbs</code> directly only when retained TMVN draws are required; the
-high-level estimator returns summaries. Batch means estimate MC precision, not
-a proof of stationarity: difficult bounds still warrant independent seeds and
-longer chains.</p>
+high-level estimator returns summaries. With <code>n_sim=100</code>, each round supplies
+only ten batches and can underestimate Monte Carlo error. For precision checks
+start with at least 1,000 draws (about 30 batches), compare independent seeds
+and lengthen the chains. Small SEs alone cannot establish stationarity.</p>
 <h3 id="fold-order">Fold order<a class="headerlink" href="#fold-order" title="Permanent link">&para;</a></h3>
-<p>PA processes non-target intervals from the last row to the first, then the
+<p>After conditioning on pins, PA processes non-target intervals from the last
+row to the first, then the
 target interval. The object and role-array APIs sort the supplied roles by name.
 <code>estimate_liabilities</code> orders pedigree members by distance from the proband
 and then by the string form of their IDs. Distinct string forms give the same
@@ -1443,7 +1486,11 @@ relatives-only prediction.</p>
 dimension. Nonconvergence raises with the failing row (under the object API,
 its index within its role-set group). <code>q.error</code> is the larger of those changes,
 not a certified error bound. Analytic answers use zero nodes. The object API
-exposes the same diagnostics as <code>quadrature_error</code> and <code>quadrature_nodes</code>.</p>
+exposes the same diagnostics as <code>quadrature_error</code> and <code>quadrature_nodes</code>.
+At high heritability (e.g. <code>h2=0.9</code>) the 128-node default can stop a call
+before all families converge. Retry with <code>max_nodes=256</code> or <code>512</code> on arrays
+or <code>quadrature_max_nodes</code> on objects. With two active factors, doubling the
+resolution quadruples the grid size.</p>
 <h2 id="scaling-to-large-cohorts">Scaling to large cohorts<a class="headerlink" href="#scaling-to-large-cohorts" title="Permanent link">&para;</a></h2>
 <p>Array APIs avoid <code>Family</code>/<code>Member</code> objects and construct one covariance per
 role set:</p>
@@ -1457,13 +1504,16 @@ role set:</p>
 <p>The warmed grid that shipped with v0.4.0 (four threads;
 <code>benchmarks/bench_scaling.csv</code>, commit <code>1684fc5</code>) measured <strong>13–29× faster than the object path at 2.02–6.29 million</strong>
 already-aligned families/s. With a shared covariance, PA can reuse the
-conditional covariance for families with the same pattern of pinned, absent
-and interval observations. Batches with many distinct patterns perform many
-separate reductions, which can dominate runtime even with multiple Numba
-threads.</p>
-<p><code>estimate_liability_gibbs_arrays</code>
-provides the corresponding Gibbs interface. Call <code>ltpred.set_num_threads(n)</code>
-to control Numba workers and warm the JIT before timing.</p>
+conditional covariance across families with the same pinned roles, even
+when different relatives are missing. Distinct pin sets still require separate
+reductions.</p>
+<p><code>estimate_liability_gibbs_arrays</code> provides the corresponding Gibbs interface.
+Call <code>ltpred.set_num_threads(n)</code> to control parallel Numba kernels and warm
+the JIT on the full workload before timing. On a read-only installation,
+set <code>NUMBA_CACHE_DIR</code> to a writable job directory before import, for example
+<code>export NUMBA_CACHE_DIR="$TMPDIR/numba"</code> when the scheduler sets <code>TMPDIR</code>.
+If Numba cannot locate a writable disk cache, kernels compile in memory
+for each process.</p>
 <p>The chunked and batch drivers bound kernel working memory:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">estimate_liability_pa_chunked</span><span class="p">,</span>
                     <span class="n">estimate_liability_pa_batches</span><span class="p">,</span>
@@ -1496,6 +1546,18 @@ output checks are in <a href="https://github.com/bvilhjal/ltpred/blob/main/bench
 For large simulated registers, <code>simulate_register_liabilities(method="mendelian")</code>
 avoids the dense relationship matrix and factorisation; it preserves the model,
 including inbreeding, but not dense-method seeded draws.</p>
+<h3 id="scoring-a-register-in-parallel">Scoring a register in parallel<a class="headerlink" href="#scoring-a-register-in-parallel" title="Permanent link">&para;</a></h3>
+<p><code>estimate_liabilities</code> visits probands serially. For a job array with <code>n</code>
+tasks, give task <code>j</code> (numbered from zero) the slice <code>probands[j::n]</code>
+and, for prediction, <code>index_time[j::n]</code>. Give <strong>every</strong> task the full
+pedigree and person-level columns, including <code>age_entry</code>. Otherwise the task
+can lose relatives. Write one output per task, join by proband ID and
+restore the requested order. Check that the join has exactly one row per ID.</p>
+<p>Each process builds its own graph. In a synthetic register test at <code>3bccf85</code>,
+process memory including the caller's ID lists grew by about 1.16 kB per
+person up to one million people. Extrapolating to eight million gives roughly
+9 GiB per process before allowing for additional columns, outputs or large
+sibships. Measure a representative shard before choosing concurrency.</p>
 <h2 id="multiple-correlated-traits">Multiple correlated traits<a class="headerlink" href="#multiple-correlated-traits" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="n">res</span> <span class="o">=</span> <span class="n">estimate_liability</span><span class="p">(</span>
@@ -1653,7 +1715,7 @@ deterministic reference where available.</p>
 </tr>
 <tr>
 <td><code>future::plan(multisession, workers = n)</code></td>
-<td><code>ltpred.set_num_threads(n)</code></td>
+<td><code>ltpred.set_num_threads(n)</code> for parallel batch kernels. <a href="#scoring-a-register-in-parallel">Split probands</a> for the register driver.</td>
 </tr>
 </tbody>
 </table>

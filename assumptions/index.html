@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -902,9 +902,10 @@ weight <code>(K_pop − K_i)/K_pop</code> reads a future case's not-yet-onset pr
 the stratum's population CIP, which assumes censoring is non-informative given
 the stratum and onset timing among future cases independent of liability (see
 <a href="../algorithm/#base-pa-fgrs-lifetime-cases-and-censored-controls">algorithm.md</a>).
-When that independence fails (liability-dependent onset, ρ = 0.6), the mixture
-still leaves ranking intact and shifts calibration the way it is supposed to;
-it is the pinned case encoding that then over-conditions (RESULTS.md §16).</p>
+When onset partly tracked liability (ρ = 0.6), the mid-life calibration
+slope was 0.926 with pins, 1.132 with lifetime intervals and 1.109 with
+lifetime intervals plus the mixture (RESULTS.md, Table 16.3). The two case
+encodings missed unity in opposite directions.</p>
 <p>Gibbs targets the truncated-Gaussian conditional moments by Monte Carlo. PA is a
 deterministic sequential-moment approximation when several interval observations
 are folded in (exact for one truncation or point conditioning), so unusual family
@@ -987,15 +988,15 @@ pedigree scoring; where uses I and II part company is item 8 below.</p>
    use II (a diagnosis-derived GWAS phenotype); for use I (prospective
    prediction/classification of that diagnosis) keep <code>o</code> and its <code>pid</code> with
    uninformative <code>(-inf, inf)</code> bounds (omitting <code>o</code> is allowed only when no member
-   carries a <code>pid</code>).</li>
+   carries a <code>pid</code>). For prospective scoring, give the register driver each
+   person's follow-up start age if coverage began after birth. Exclude probands
+   outside follow-up or already diagnosed at the landmark.</li>
 <li>Decide <strong>case encoding</strong> — onset-pinned (<code>thresholds_from_cip</code>,
    <code>case_mode="pin"</code>), lifetime-interval (base PA-FGRS), or age-specific
    interval (<code>case_mode="interval"</code>; with the mixture, an age-dependent
    PA-FGRS-style variant) — and record it. Pin only when you believe onset is
-   the CIP inverse of liability; under partial or noisy onset dependence the
-   pin over-conditions and the lifetime interval is the safer encoding
-   (RESULTS.md §16). The age-specific interval <code>[T(onset), ∞)</code> keeps most of
-   the pin's ranking gain (§3) but over-disperses calibration (slope ≈ 0.83, §16).</li>
+   the CIP inverse of liability. If the link is uncertain, compare encodings
+   under plausible onset models and validate calibration in the target sample.</li>
 <li>Choose <strong>Gibbs vs Pearson–Aitken</strong>; for unusual no-mixture pedigrees cross-check
     PA against Gibbs. The PA-FGRS censoring mixture has no Gibbs implementation.</li>
 <li><strong>Adjust for covariates</strong> (sex, cohort, PCs, batch) in the association
@@ -1018,9 +1019,11 @@ pedigree scoring; where uses I and II part company is item 8 below.</p>
     informative families for that role (1.76×). Under IPW, outcome-dependent
     weights make the descriptive warning uncalibrated. Matching marginal
     rates does not establish joint-pattern positivity. A mismatch can arise
-    from a wrong prevalence or a selected sample. Neither contract covers
-    proband-ascertained families; those need
-    an estimator that models the selection.</li>
+    from a wrong prevalence or a selected sample. If sampling depends on the
+    proband's status, <a href="../inference/#ascertained-samples">IPW can correct it</a>
+    when both cases and controls have known positive inclusion probabilities.
+    Requiring an affected proband gives controls zero probability and needs
+    a selection model.</li>
 <li>For <strong>joint covariance fitting</strong>, supply one common case/control threshold
     per trait, model defensible shared-environment components, and inspect
     <code>inference_status</code>. Family-cluster SEs condition on the thresholds and

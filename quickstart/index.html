@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1037,6 +1037,11 @@ six-row example; the <a href="../tutorial/">tutorial</a> runs a simulated popula
 prevalence or cumulative incidence. With relatives, common lifetime bounds give
 LT-FH and personalised CIP bounds give LT-FH++; personalised proband-only bounds
 give ADuLT (a GWAS phenotype only). <a href="../estimation/#choose-a-scoring-model">Scoring</a> covers engines and PA-FGRS.</p>
+<p>For prediction, supply <a href="../data-preparation/#beyond-the-role-grammar-arbitrary-pedigrees">entry ages</a>
+if follow-up starts after birth. A relative who enters later can connect two
+people in the pedigree but supplies no phenotype at the prediction date.
+For incident outcomes, restrict evaluation to probands whose <code>proband_state</code>
+is <code>disease_free_and_followed</code> at that date.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
 <p>PyPI publication is pending. Until then, installation from a source checkout is
 the supported path:</p>

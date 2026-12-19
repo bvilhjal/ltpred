@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -988,7 +988,7 @@ diagnosed by a given age:</p>
 suitable published curve exists, skip to <a href="../data-preparation/">data preparation</a>.
 This page estimates one from follow-up records.</p>
 <h2 id="input-follow-up-records">Input: follow-up records<a class="headerlink" href="#input-follow-up-records" title="Permanent link">&para;</a></h2>
-<p>Every estimator takes aligned 1-D arrays:</p>
+<p><strong>Table 1.</strong> Each estimator takes three aligned one-dimensional arrays.</p>
 <table>
 <thead>
 <tr>
@@ -1100,6 +1100,12 @@ year):</p>
     <span class="n">lower</span><span class="p">[</span><span class="n">m</span><span class="p">],</span> <span class="n">upper</span><span class="p">[</span><span class="n">m</span><span class="p">],</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">thresholds_from_cip</span><span class="p">(</span>
         <span class="n">status</span><span class="p">[</span><span class="n">m</span><span class="p">],</span> <span class="n">age</span><span class="p">[</span><span class="n">m</span><span class="p">],</span> <span class="n">ages</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
 </code></pre></div>
+<p>The example joins successive estimates by straight lines. This assigns some
+of the next jump to ages before the event. For the right-continuous step
+estimate at ages <code>t</code>, use <code>values[np.searchsorted(ages, t, side="right") - 1]</code>
+with the zero anchor above and nonnegative ages. To score that estimate
+with <code>thresholds_from_cip</code>, include every distinct scoring age in the grid
+and supply its step value. The incidence floor still applies.</p>
 <p>Sparse strata produce noisy step curves; pooling adjacent birth years trades
 resolution for stability. <code>curve.n_events</code> and <code>curve.se</code> expose sparsity. A
 stratum with no events raises. <code>thresholds_from_cip</code> defaults <code>k_pop</code> to the
@@ -1116,6 +1122,7 @@ horizon; otherwise supply it from an older stratum or literature.</p>
 <span class="n">diag</span> <span class="o">=</span> <span class="n">aalen_johansen_cip</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="n">exit_</span><span class="p">,</span> <span class="n">event</span><span class="p">)</span>
 <span class="n">death</span> <span class="o">=</span> <span class="n">aalen_johansen_cip</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="n">exit_</span><span class="p">,</span> <span class="n">event</span><span class="p">,</span> <span class="n">cause</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 </code></pre></div>
+<p><strong>Table 2.</strong> Risk sets and cumulative incidence just after each event.</p>
 <table>
 <thead>
 <tr>
@@ -1184,9 +1191,15 @@ the diagnosis and a censoring have left, so
 <li><strong>Beyond the event grid:</strong> incidence is not extrapolated. <code>thresholds_from_cip</code>
   holds the last value constant. Prepend <code>(0, 0)</code> as above or younger rows use
   the first event age's incidence.</li>
-<li><strong>Zero incidence:</strong> values are clipped to <code>[min_cip, k_pop]</code> (default
-  <code>min_cip=1e-5</code>), which can put an onset in a zero-CIP region at an arbitrary
-  high threshold.</li>
+<li><strong>Very early onsets.</strong> Both <code>thresholds_from_cip</code> and <code>estimate_liabilities</code>
+  clip incidence to <code>[min_cip, k_pop]</code>. All values below the default <code>1e-5</code>
+  give the same threshold. If the curve supports finer resolution, supply
+  a smaller positive <code>min_cip</code> no greater than any stratum's lifetime
+  prevalence. Check cases in regions where the estimated incidence is zero.</li>
+<li><strong>Rounded endpoints.</strong> A float32 curve ending at 0.1 can slightly exceed
+  the same decimal <code>k_pop</code> in float64. If the two agree at the curve's
+  original precision, LTpred caps those values at <code>k_pop</code> before
+  interpolation. A larger discrepancy raises an error.</li>
 <li><strong>CIP exactly one:</strong> valid when the last target event exhausts the risk set,
   but no finite probit threshold exists. Choose a justified earlier/lifetime
   horizon.</li>
@@ -1206,10 +1219,13 @@ competing-risk bias and end-to-end scoring.</p>
   (<a href="https://doi.org/10.1016/j.ajhg.2022.01.009">10.1016/j.ajhg.2022.01.009</a>).</li>
 <li>Andersen, Borgan, Gill &amp; Keiding (1993), <em>Statistical Models Based on
   Counting Processes</em> — risk sets and AJ variance (sec. IV.4).</li>
-<li>Aalen (1978), <em>Ann Statist</em> 6:534-545 — CIF variance.</li>
+<li>Aalen and Johansen (1978), <em>Scand J Statist</em> 5, 141–150, for the transition
+  estimator. See <a href="https://doi.org/10.1214/aos/1176344198">Aalen (1978)</a>
+  for cumulative incidence and its variance.</li>
 <li>Beck et al. (2024), <em>Acta Psychiatr Scand</em> — delayed entry and competing
   risks (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11065580/">PMC11065580</a>).</li>
-<li>Greenwood (1926), Kaplan &amp; Meier (1958) — variance and product-limit estimator.</li>
+<li><a href="https://doi.org/10.1080/01621459.1958.10501452">Kaplan and Meier (1958)</a>
+  for the product-limit estimator and Greenwood (1926) for the variance.</li>
 </ul>
 
 

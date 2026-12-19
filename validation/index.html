@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -965,7 +965,10 @@ The cohort behind them is</p>
 <p><code>use_age=False</code> makes it classic LT-FH under the liability-threshold
 model: one <span class="arithmatex">\(K\)</span>, not a CIP.</p>
 <h2 id="heritability-checks">Heritability checks<a class="headerlink" href="#heritability-checks" title="Permanent link">&para;</a></h2>
-<p>Prefer an external estimate. A first-degree check is Falconer's
+<p>Prefer an external estimate. The tetrachoric fit treats the two binary
+statuses as thresholded normal variables and maximises the likelihood of
+their two-by-two table (<a href="https://doi.org/10.1007/BF02296207">Olsson 1979</a>).
+A first-degree check is Falconer's
 <span class="arithmatex">\(h^2 \approx 2\rho_{\mathrm{tet}}\)</span> from the <strong>parent–offspring</strong>
 tetrachoric correlation
 (<a href="https://doi.org/10.1111/j.1469-1809.1965.tb00500.x">Falconer 1965</a>).
@@ -1006,11 +1009,12 @@ close only because this simulator has no sibship kernel to inflate it.</p>
 <p>Family-data fitting has the <a href="../inference/">sampling and common-threshold contract</a>.
 Even when the contract holds, a few hundred families is not
 much data. On the 800 simulated families above, <code>fit_heritability</code>
-with a short schedule (<code>n_iter=250, burn_in=80</code>) returns
-<span class="arithmatex">\(\hat h^2=0.469\)</span> against a truth of <span class="arithmatex">\(0.5\)</span>, with a within-dataset
-Monte-Carlo standard error of <span class="arithmatex">\(0.011\)</span> — that number is a fixed-point
-diagnostic, not a sampling interval. Use
-<code>bootstrap_fit</code> for a family-cluster interval.</p>
+with its default schedule (<code>n_iter=1500, burn_in=500</code>) returns
+<span class="arithmatex">\(\hat h^2=0.443\)</span> against a truth of <span class="arithmatex">\(0.5\)</span>, with a within-dataset
+Monte-Carlo standard error of <span class="arithmatex">\(0.007\)</span>. A shorter run (250 iterations,
+80 discarded) triggers a warning about dependent batches on these data.
+Compare starts and seeds before interpreting the diagnostic. Use
+<code>bootstrap_fit</code> for a family-cluster interval once the fit is stable.</p>
 <h2 id="score-and-variance-checks">Score and variance checks<a class="headerlink" href="#score-and-variance-checks" title="Permanent link">&para;</a></h2>
 <p>The model implies checks you can run on the returned object. The law of
 total variance is the useful one: conditioning splits the genetic

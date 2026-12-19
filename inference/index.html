@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1115,12 +1115,11 @@ uncertainty when its design assumptions hold.</p>
 </tr>
 </tbody>
 </table>
-<p>Personalised CIP/onset bounds are for scoring, not these fits. Identification
-requires jointly observed relationship contrasts. The stochastic fitters are
-one to two orders of magnitude slower at their defaults; shortening their Gibbs
-schedules requires separate Monte Carlo checks. See the
-<a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md">benchmark ledger</a>
-for measured recovery and cost.</p>
+<p>Identification requires jointly observed relationship contrasts. Reserve
+personalised CIP or onset bounds for scoring. Each HE iteration revisits
+the families. Pairwise fits tabulate observed pairs once before optimising.
+The <a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md">benchmark ledger</a>
+gives the designs used to assess recovery and cost.</p>
 <h2 id="fitting-heritability-from-the-family-data">Fitting heritability from the family data<a class="headerlink" href="#fitting-heritability-from-the-family-data" title="Permanent link">&para;</a></h2>
 <p><code>fit_heritability</code> alternates Gibbs augmentation of latent liabilities with a
 damped Haseman–Elston update. We regress liability cross-products on the
@@ -1132,13 +1131,28 @@ pair's relationship coefficients.
 <span class="n">fit</span> <span class="o">=</span> <span class="n">fit_heritability</span><span class="p">(</span><span class="n">fitting_families</span><span class="p">,</span> <span class="n">sampling</span><span class="o">=</span><span class="s2">"population"</span><span class="p">)</span>
 <span class="n">fit</span><span class="o">.</span><span class="n">h2</span><span class="p">,</span> <span class="n">fit</span><span class="o">.</span><span class="n">h2_se</span>       <span class="c1"># estimate and within-fit MC diagnostic</span>
 </code></pre></div>
-<p>Relatives are required. <code>fit.h2_se</code> is not an inferential SE and understated
-across-dataset variability in benchmarks; use <code>bootstrap_fit</code> for that. The
-fitter requires one common threshold per trait and rejects personalised bounds,
-onset pins and two-sided intervals. That is the validated implementation scope,
-not evidence that heterogeneous thresholds invalidate the moment identity.
-<code>estimate_liability</code> still accepts personalised bounds because it conditions on
-<code>h2</code> rather than fitting it.</p>
+<p><strong>For rare traits, prefer <code>fit_pairwise</code>.</strong> At prevalence 0.01 the default
+HE run can still depend on its starting value after 1,500 updates
+or settle near a boundary far from the generating value. Both HE
+fitters warn at an assumed case or control frequency of 1% or less.
+This precaution does not establish a safe prevalence cutoff.</p>
+<p>In <a href="https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md#5-heritability-fitting-bench_fit_heritabilitypy">one simulated cohort</a>
+of 3,000 families at 1% prevalence, the generating h² was 0.20. Changing
+only the fit seed gave a mean of 0.963 over 25 HE fits. Their SD was
+0.026, three times the root mean square of <code>fit.h2_se</code>. The pairwise
+estimate on the same families was 0.233 (family-clustered SE 0.163).
+This last SE describes sampling uncertainty. Varying the seed measures
+only computational variability and cannot establish average bias across cohorts.</p>
+<p>Repeat this check with <code>python benchmarks/bench_fit_heritability.py --fixed-cohort</code>.
+For sampling uncertainty, resample independent families after checking
+that the estimator is stable.</p>
+<p>Both HE fitters estimate Monte Carlo error from successive batch means.
+With at least ten complete batches, they warn if the lag-one sample
+autocorrelation of those means exceeds 0.6 or the first and last quarters
+differ by more than four nominal SEs of the difference. We compute those
+SEs assuming independent batches. These checks are descriptive and apply
+to the full-data fit only. Compare longer runs, increase <code>burn_in</code>, change
+<code>seed</code> and, for <code>fit_heritability</code>, vary <code>h2_init</code> before using the fit.</p>
 <h3 id="family-cluster-uncertainty-bootstrap_fit">Family-cluster uncertainty: <code>bootstrap_fit</code><a class="headerlink" href="#family-cluster-uncertainty-bootstrap_fit" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">bootstrap_fit</span>
 <span class="n">bs</span> <span class="o">=</span> <span class="n">bootstrap_fit</span><span class="p">(</span>
@@ -1227,14 +1241,23 @@ by the delta method, conditional on thresholds and weights.
 <p><code>parameter_order</code> indexes free covariance entries and
 <code>parameter_covariance</code> their joint uncertainty. A
 boundary in any component withholds all normal SEs; the tolerance is
-<code>max(1e-7, 10*sqrt(tol))</code>. Correlations at or below that variance are <code>NaN</code>.</p>
+<code>max(1e-7, 10*sqrt(tol))</code>. A correlation is <code>NaN</code> if either component
+variance is at or below this tolerance.</p>
+<p>Even at an interior fit, normal intervals for <code>rg</code> can miss the asymmetry
+of the ratio when either heritability is small relative to its SE. In 180
+simulations of 3,000 families (parents and two children, both prevalences
+0.10, h² = 0.01 and 0.60, genetic correlation −0.999, residual correlation
+0.10), 100 fits withheld SEs. Only 50 of the 80 nominal 95% intervals
+covered the genetic correlation. Check coverage in simulations matching
+the intended design.</p>
 <p><code>benchmarks/bench_pairwise_multi.py</code> covers both correlation signs and nulls,
 A+C+M, MCAR, IPW and omitted shared environment. Its evidence is limited to
 the tested designs. Multi-trait scoring is A+E, so do not pass a C/M fit's <code>rp</code>
 as <code>full_corrmat</code>: that would incorrectly treat shared covariance as residual E.</p>
 <h2 id="ascertained-samples">Ascertained samples<a class="headerlink" href="#ascertained-samples" title="Permanent link">&para;</a></h2>
-<p>The HE dose-response (<code>bench_ascertainment.py</code>, nuclear families, true h² =
-0.5, K = 0.05, N = 2,000, two replicates) shows why selection matters:</p>
+<p><strong>Table 2. HE estimates under proband ascertainment.</strong> The simulation
+(<code>bench_ascertainment.py</code>) used 2,000 nuclear families, true h² = 0.5,
+K = 0.05 and two replicates.</p>
 <table>
 <thead>
 <tr>
@@ -1301,12 +1324,12 @@ observed-scale estimate from another method.</p>
 <span class="n">scores</span> <span class="o">=</span> <span class="p">[</span><span class="n">estimate_liability</span><span class="p">(</span><span class="n">families</span><span class="p">,</span> <span class="n">h2</span><span class="o">=</span><span class="n">h</span><span class="p">)</span><span class="o">.</span><span class="n">est</span><span class="p">[</span><span class="s2">"genetic"</span><span class="p">]</span> <span class="k">for</span> <span class="n">h</span> <span class="ow">in</span> <span class="n">grid</span><span class="p">]</span>
 <span class="n">min_corr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">corrcoef</span><span class="p">(</span><span class="n">scores</span><span class="p">)[</span><span class="n">np</span><span class="o">.</span><span class="n">triu_indices</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">grid</span><span class="p">),</span> <span class="mi">1</span><span class="p">)]</span><span class="o">.</span><span class="n">min</span><span class="p">()</span>
 </code></pre></div>
-<p>In the calibration benchmark, assumed <code>h²</code> 0.2–0.8 barely changed ranking
-(corr with true g 0.429–0.431) while the calibration slope moved from 2.24 to
-0.68: it acted mostly as a near-linear rescaling in that design, not as proof
-of rank invariance. Probe prevalence/CIP sensitivity by rebuilding the bounds
-and comparing scores. Low cross-setting correlation is a reason to seek a
-better external estimate or, only under the sampling contract, fit one.</p>
+<p>In the calibration benchmark, varying assumed h² from 0.2 to 0.8 barely
+changed the correlation with true genetic liability (0.429–0.431), while
+the calibration slope fell from 2.24 to 0.68. Some pairs of people can
+still change rank. If ranking determines selection, compare who crosses
+the intended cutoff. To assess sensitivity to the prevalence or incidence
+curve, rebuild the bounds and repeat the comparison.</p>
 <h2 id="variance-components-a-c-m">Variance components (A / C / M)<a class="headerlink" href="#variance-components-a-c-m" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ltpred</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_variance_components</span>
 <span class="n">vc</span> <span class="o">=</span> <span class="n">fit_variance_components</span><span class="p">(</span><span class="n">families</span><span class="p">,</span> <span class="p">(</span><span class="s2">"A"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">),</span> <span class="n">sampling</span><span class="o">=</span><span class="s2">"population"</span><span class="p">)</span>

@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1138,7 +1138,10 @@ parents are 0 because every parent id was in the table.</p>
 <p><code>use="prediction"</code> scores at an index time: it hides the proband's own
 diagnosis and every relative's diagnosis made after that date. It needs a
 calendar: <code>birth_time</code> for every person, <code>index_time</code> for every proband.
-Those two arrays have different lengths.</p>
+Those two arrays have different lengths. This simulation follows everyone
+from birth. For a register with delayed entry, pass <code>age_entry</code> in the same
+order as <code>ids</code> and restrict the analysis to probands who are disease-free
+and under observation at the landmark.</p>
 <div class="highlight"><pre><span></span><code><span class="n">at_risk</span> <span class="o">=</span> <span class="n">cohort</span><span class="o">.</span><span class="n">onset</span> <span class="o">&gt;</span> <span class="n">INDEX_AGE</span>          <span class="c1"># still undiagnosed at the cut</span>
 <span class="n">index_time</span> <span class="o">=</span> <span class="n">cohort</span><span class="o">.</span><span class="n">birth_time</span> <span class="o">+</span> <span class="n">INDEX_AGE</span>
 

@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -59,7 +59,7 @@
     
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -4218,9 +4218,10 @@ refinement change and nodes per active dimension, not an error bound.</p>
         <p>PA inference for same-structure bound arrays.</p>
 <p><code>lower</code> and <code>upper</code> have shape <code>(n_families, len(roles))</code>; <code>g</code> is
 added internally. Returns <code>(est, posterior_var)</code>. <code>out</code> selects
-<code>"genetic"</code> or <code>"full"</code>. C/M components and the PA-only <code>K_i</code>/
-<code>K_pop</code> mixture are optional. Float32 bounds halve input storage while
-accumulators remain float64.</p>
+<code>"genetic"</code> or <code>"full"</code>. Supply liability-scale heritability <code>h2</code>
+and optional sibling and couple components <code>c2</code> and <code>m2</code>. Set
+<code>use_mixture=True</code> for the <code>K_i</code>/<code>K_pop</code> censoring mixture.
+Float32 bounds halve input storage while accumulators remain float64.</p>
 
 
     </div>
@@ -4241,12 +4242,15 @@ accumulators remain float64.</p>
     <div class="doc doc-contents ">
 
         <p>Gibbs inference for same-structure bound arrays.</p>
-<p>Inputs match <code>estimate_liability_pa_arrays</code>. Returns <code>(est, se)</code>, plus
+<p><code>roles</code> labels the columns of <code>lower</code> and <code>upper</code>. Supply liability-scale
+heritability <code>h2</code> and optional sibling and couple components <code>c2</code> and
+<code>m2</code>. For genetic or full <code>out</code>, returns <code>(est, se)</code>, plus
 posterior variance when <code>return_var=True</code>. Fresh chains of <code>n_sim</code>
 retained draws (after <code>burn_in</code>) are pooled until the batch-means SE is
-at most <code>tol</code> or <code>max_rounds</code> is reached; exhaustion warns. Seeds are
-uint32 integers or <code>None</code> and depend on global row index, making chunking
-and thread scheduling irrelevant.</p>
+at most <code>tol</code> or <code>max_rounds</code> is reached. Exhaustion warns. Short runs
+can understate Monte Carlo error. For inference start with at least
+1,000 draws and check longer runs. An integer <code>seed</code> in the uint32
+range fixes streams by global row index across chunks and threads.</p>
 
 
     </div>
@@ -4272,9 +4276,12 @@ and thread scheduling irrelevant.</p>
 1-D input). <code>target</code> selects the proband; their genetic coordinate is
 added internally. Inbred liabilities are standardised to unit marginal
 variance. Returns <code>(est, se, posterior_var)</code>.</p>
-<p>PA is the default; Gibbs is optional. <code>out</code> selects genetic or full
-liability. The PA-only censoring mixture uses aligned <code>K_i</code>/<code>K_pop</code>.
-C/M proportions require aligned PSD, unit-diagonal <code>c_kernel</code>/
+<p>Supply liability-scale heritability <code>h2</code>. <code>method</code> defaults to PA.
+With Gibbs, <code>seed</code> sets the random stream and each round retains
+<code>n_sim</code> draws after <code>burn_in</code>, until the Monte Carlo SE meets <code>tol</code>
+or <code>max_rounds</code> is reached. <code>out</code> selects genetic or full liability.
+The PA-only <code>use_mixture=True</code> requires aligned <code>K_i</code>/<code>K_pop</code>.
+Proportions <code>c2</code> and <code>m2</code> require aligned PSD, unit-diagonal <code>c_kernel</code>/
 <code>m_kernel</code> matrices because relatedness alone cannot identify those
 environmental relationships.</p>
 <p><code>_certified_psd</code> is internal: pipeline callers use its private sentinels
@@ -4307,14 +4314,17 @@ single-trait model and deterministic PA by default; a vector with
 <code>"quadrature"</code>. The PA-only censoring mixture needs <code>use_mixture=True</code>
 and member <code>K_i</code>/<code>K_pop</code> values.</p>
 <p><code>out</code> accepts <code>"genetic"</code>, <code>"full"</code> or both; multi-trait columns are
-suffixed by <code>phen_names</code>. Single-trait C/M components use <code>c2</code>/<code>m2</code>
-with <code>h2 + c2 + m2 &lt;= 1</code>. Float32 bounds halve storage without reducing
-accumulator precision.</p>
+suffixed by distinct strings in <code>phen_names</code>. Single-trait C/M components
+use <code>c2</code>/<code>m2</code> with <code>h2 + c2 + m2 &lt;= 1</code>. Setting <code>dtype=np.float32</code>
+halves bound storage without reducing accumulator precision.</p>
 <p>Gibbs controls are <code>tol</code>, <code>n_sim</code>, <code>burn_in</code>, <code>seed</code> and
-<code>max_rounds</code>. Deterministic engines warn if those controls are changed.
+<code>max_rounds</code>. With very few batches, the estimated Monte Carlo SE can
+be too small. Start with <code>n_sim &gt;= 1000</code> and check longer runs.
+Deterministic engines warn if those controls are changed.
 Quadrature supports only additive, noninbred nuclear families with
-<code>0 &lt;= h2 &lt; 1</code> and no C/M or mixture; its two controls limit refinement
-change and nodes per dimension. Results contain summaries, not draws; use
+<code>0 &lt;= h2 &lt; 1</code> and no C/M or mixture. <code>quadrature_atol</code> sets the
+refinement tolerance and <code>quadrature_max_nodes</code> caps nodes per dimension.
+For draws instead of summaries, use
 <code>ltpred.gibbs.rtmvnorm_gibbs</code> for draws. See <code>docs/estimation.md</code> for
 observation models, examples and uncertainty semantics.</p>
 
@@ -4497,11 +4507,13 @@ dimension (zero for analytic answers), not the total tensor-grid size.</p>
 
         <p>Compute posterior moments for aligned nuclear-family bound arrays.</p>
 <p><code>roles</code> contains unique <code>o</code>, <code>m</code>, <code>f</code> and/or numbered full sibs;
-bounds have shape <code>(n_families, len(roles))</code>. The target is the proband's
+<code>lower</code> and <code>upper</code> have shape <code>(n_families, len(roles))</code>.
+The target is the proband's
 genetic or full liability selected by <code>out</code>. Parents are unrelated and
 noninbred, with <code>0 &lt;= h2 &lt; 1</code>; C/M and mixtures are unsupported.</p>
 <p><code>atol</code> applies to the last two refinement changes, not a certified error
-bound. <code>max_nodes</code> is 64–512 per active dimension. Nonconvergence raises
+bound. <code>max_nodes</code> is 64–512 per active dimension and defaults to 128.
+Some high-heritability families need 256–512. Nonconvergence raises
 <code>RuntimeError</code> with the family index. Identical rows share one solve.</p>
 
 
@@ -4571,9 +4583,10 @@ are bit-identical to the unchunked call for any partition.</p>
     <div class="doc doc-contents ">
 
         <p>PA over slices of one role set; returns <code>(est, var)</code>.</p>
-<p>Inputs match <code>estimate_liability_pa_arrays</code>. Role columns and input bounds
-are checked once before slicing into chunks of <code>chunk_size</code>. Use the
-batch API to avoid holding all bounds in memory.</p>
+<p><code>roles</code> labels the columns of <code>lower</code> and <code>upper</code>. Supply <code>h2</code>, optional
+<code>c2</code> and <code>m2</code>, and genetic or full <code>out</code> as in <code>estimate_liability_pa_arrays</code>.
+With <code>use_mixture=True</code>, the <code>K_i</code>/<code>K_pop</code> pair requirement applies
+across all slices of <code>chunk_size</code> families.</p>
 
 
     </div>
@@ -4593,7 +4606,10 @@ batch API to avoid holding all bounds in memory.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Gibbs over slices with global-row seeds and unchunked bit identity.</p>
+        <p>Gibbs over slices of <code>chunk_size</code> families with global-row seeds.</p>
+<p>The <code>roles</code>, <code>lower</code> and <code>upper</code> arrays, model parameters <code>h2</code>, <code>c2</code>
+and <code>m2</code>, outputs <code>out</code> and <code>return_var</code>, and sampler controls <code>tol</code>,
+<code>n_sim</code>, <code>burn_in</code>, <code>seed</code> and <code>max_rounds</code> match <code>estimate_liability_gibbs_arrays</code>.</p>
 
 
     </div>
@@ -4614,8 +4630,10 @@ batch API to avoid holding all bounds in memory.</p>
     <div class="doc doc-contents ">
 
         <p>PA over an iterator of bound batches, concatenated in input order.</p>
-<p>Items are 2-/4-tuples or mappings with the same keys. Unlike the chunked
-API, mixture validation requires an active K pair in every batch.</p>
+<p>Each item in <code>batches</code> gives <code>(lower, upper)</code>, optionally followed by
+<code>K_i, K_pop</code>, or a mapping with those keys. Keep <code>roles</code>, <code>h2</code>,
+<code>c2</code>, <code>m2</code> and <code>out</code> fixed as in <code>estimate_liability_pa_arrays</code>.
+With <code>use_mixture=True</code>, every batch must contain an active K pair.</p>
 
 
     </div>
@@ -4636,9 +4654,11 @@ API, mixture validation requires an active K pair in every batch.</p>
     <div class="doc doc-contents ">
 
         <p>Gibbs over consecutive bound batches with global-row seeds.</p>
-<p>Items are 2-tuples or mappings; K columns are rejected because Gibbs has
-no censoring mixture. Any partition is bit-identical to one array call at
-the same seed.</p>
+<p>Each item in <code>batches</code> gives <code>(lower, upper)</code> or a mapping with those
+keys, in the same <code>roles</code> order. Model parameters <code>h2</code>, <code>c2</code> and <code>m2</code>,
+outputs <code>out</code> and <code>return_var</code>, and sampler controls <code>tol</code>, <code>n_sim</code>,
+<code>burn_in</code>, <code>seed</code> and <code>max_rounds</code> match <code>estimate_liability_gibbs_arrays</code>.
+Gibbs has no censoring mixture.</p>
 
 
     </div>
@@ -4709,9 +4729,10 @@ null noise by default.</p>
     <div class="doc doc-contents ">
 
         <p>Observed-scale h² -&gt; liability scale (Lee et al. 2011).</p>
-<p>Multiplies <code>obs_h2</code> by <code>K(1-K)/z²</code> with <code>z = phi(Phi^-1(1-K))</code>, plus
-the ascertainment factor <code>K(1-K)/(P(1-P))</code> when the study over-samples
-cases. <code>pop_prev</code> is the population prevalence <code>K</code> and <code>prop_cases</code>
+<p>Multiplies <code>obs_h2</code> by <code>K(1-K)/z²</code> with <code>z = phi(Phi^-1(1-K))</code>.
+When the sample case fraction is supplied, also multiply by the
+ascertainment factor <code>K(1-K)/(P(1-P))</code>.
+<code>pop_prev</code> is the population prevalence <code>K</code> and <code>prop_cases</code>
 the sample case fraction <code>P</code> (<code>None</code> for an unascertained sample, which
 drops the ascertainment factor); both must be finite and lie in (0, 1), or
 <code>ValueError</code> is raised. Vectorised over the inputs.</p>
@@ -4757,8 +4778,10 @@ under the same rules.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return probit residual-scale variance <code>2 f (1-f) beta²</code>.</p>
-<p>With <code>fraction=True</code>, return the single-predictor fraction <code>q/(1+q)</code>.
+        <p>Return probit residual-scale variance <code>2 f (1-f) beta²</code> for a SNP.</p>
+<p><code>beta</code> is the per-allele probit coefficient and <code>maf</code> is the allele
+frequency <code>f</code> in [0, 1].
+With <code>fraction=True</code>, return the single-predictor fraction <code>q/(1+q)</code>.
 Sum residual-scale variances across independent SNPs before applying that
 nonlinear transformation, not the fractions themselves.</p>
 
@@ -4783,7 +4806,9 @@ nonlinear transformation, not the fractions themselves.</p>
         <p>Estimate small-effect liability variance from GWAS z statistics.</p>
 <p>Returns <code>((z² - 1) / n) * c</code> by default, where <code>c</code> is the same Lee
 factor used by <code>observed_to_liability_h2</code>; <code>subtract_null=False</code> omits
-the unit null term. Estimates can be negative per SNP and assume a
+the unit null term. Supply population prevalence <code>pop_prev</code> and, for an
+ascertained sample, the sample case fraction <code>prop_cases</code>.
+Estimates can be negative per SNP and assume a
 calibrated null. Sum only independent or LD-pruned signals, or use an
 LD-aware aggregate. <code>n</code> must be finite and positive; a NaN <code>z</code> returns
 NaN for that SNP.</p>
@@ -4800,7 +4825,8 @@ NaN for that SNP.</p>
     </div>
 
 </div><h2 id="tetrachoric-correlation-ltpredtetrachoric">Tetrachoric correlation — <code>ltpred.tetrachoric</code><a class="headerlink" href="#tetrachoric-correlation-ltpredtetrachoric" title="Permanent link">&para;</a></h2>
-<p><code>ltpred.tetrachoric</code> is the function; import these names from <code>ltpred</code> or with <code>from ltpred.tetrachoric import ...</code>.</p>
+<p><a href="https://doi.org/10.1007/BF02296207">Olsson (1979)</a> describes the latent correlation likelihood.
+<code>ltpred.tetrachoric</code> is the function; import these names from <code>ltpred</code> or with <code>from ltpred.tetrachoric import ...</code>.</p>
 
 
 <div class="doc doc-object doc-module">
@@ -4818,7 +4844,7 @@ NaN for that SNP.</p>
         <p>Tetrachoric maximum-likelihood correlation for binary pairs.</p>
 <p>Marginal case proportions set the thresholds. With those margins fixed, the
 saturated 2x2 model gives a unique root <code>p_both(rho) = a/n</code>, solved by
-Brent's method using the pairwise fitters' Plackett probabilities. The
+Brent's method on the angle scale of the Plackett integral. The
 reported Wald SE comes from observed information conditional on the
 thresholds. Pairwise estimates need not form a PSD matrix.</p>
 
@@ -4916,12 +4942,11 @@ zero cell.</p>
 <p>The table reads <code>a</code> = both cases, <code>b</code> = first case only, <code>c</code> =
 second case only, <code>d</code> = neither. Cell counts must be finite,
 nonnegative integers; fractional or non-finite counts are rejected. A
-zero cell gets a 0.5 continuity correction added to all four cells when
-<code>continuity_correction</code> (the standard handling; the estimate is then
-boundary-avoiding rather than exactly +/-1); with
-<code>continuity_correction=False</code> a zero cell raises. Monomorphic margins (one
-variable all-one-level) are rejected: there is no correlation information.
-<code>se</code> is NaN when the numeric curvature at the optimum is not positive.</p>
+zero cell adds 0.5 to all four counts by default. With
+<code>continuity_correction=False</code> a zero cell raises. Monomorphic margins
+(one variable all-one-level) are rejected before correction.
+<code>se</code> conditions on the fitted thresholds. If the estimate rounds to
+exactly ±1, the function warns and withholds the Wald SE (NaN).</p>
 
 
     </div>
@@ -4967,7 +4992,8 @@ monomorphic array.</p>
     <div class="doc doc-contents ">
 
         <p>Return pairwise tetrachoric correlations among columns of binary <code>X</code>.</p>
-<p>Each pair uses <code>tetrachoric_table</code>. Independent estimates need not be PSD;
+<p>Each pair uses <code>tetrachoric_table</code> with the supplied <code>continuity_correction</code>.
+Independent estimates need not be PSD.
 <code>check_psd=True</code> warns on a materially negative eigenvalue.</p>
 
 
@@ -4985,7 +5011,10 @@ monomorphic array.</p>
 <p>Prediction requires per-person <code>birth_time</code> and per-proband <code>index_time</code> on a
 common numeric calendar scale whose unit matches <code>age</code>; this is what gives
 relatives from different birth years their correct attained-age censoring
-landmarks. Structural ancestors in the pedigree's exact-kinship closure are not
+landmarks. Use <code>age_entry</code> aligned to <code>ids</code> if follow-up starts after birth.
+Relatives who enter after the landmark supply no phenotype information.
+<code>min_cip</code> sets the positive incidence floor in both scoring modes.
+Structural ancestors in the pedigree's exact-kinship closure are not
 diagnosis observations unless <code>condition_closure=True</code> is explicitly requested.
 Under <code>use="prediction"</code> the estimand is
 <code>E[g | relatives' records at the landmark]</code> — it is <em>not</em> additionally
@@ -4998,8 +5027,9 @@ liability. Accuracy and throughput evidence:
 silently absorbed: <code>frac_records_with_unresolved_parents</code> (the fraction of records with a
 non-null parent reference matching no id — a zero resolved share raises, a
 share above half warns) and, under <code>use="prediction"</code>, <code>proband_state</code>
-(<code>disease_free_and_followed</code> / <code>prevalent_case</code> / <code>exited_before_index</code> at the
-landmark, with a warning on prevalent cases).</p>
+(<code>disease_free_and_followed</code>, <code>not_yet_entered</code>, <code>prevalent_case</code> or
+<code>exited_before_index</code>). Only the first state is eligible for prospective
+evaluation at the landmark. Prevalent cases trigger a warning.</p>
 
 
 <div class="doc doc-object doc-module">
@@ -5069,7 +5099,7 @@ See Algorithm R in <code>docs/algorithm.md</code>.</p>
         <p>Aligned register scores, posterior variances and cohort diagnostics.</p>
 <p>Counts distinguish structural relatives, conditioned observations and
 closure-only ancestors. <code>proband_state</code> is prediction-only and identifies
-prevalent cases and follow-up exits at the landmark.
+prevalent cases, exits and people who have yet to enter follow-up.
 <code>frac_records_with_unresolved_parents</code> helps distinguish a register
 boundary from a broken parent-id join.</p>
 
@@ -5155,21 +5185,29 @@ boundary from a broken parent-id join.</p>
 
 
 <a href="#ltpred.pipeline.estimate_liabilities" class="headerlink" title="Permanent link">&para;</a></h4>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">estimate_liabilities</span><span class="p">(</span><span class="n">ids</span><span class="p">,</span> <span class="n">father</span><span class="p">,</span> <span class="n">mother</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">probands</span><span class="p">,</span> <span class="n">status</span><span class="p">,</span> <span class="n">age</span><span class="p">,</span> <span class="n">use</span><span class="p">,</span> <span class="n">cip_ages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cip_values</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">k_pop</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">h2</span><span class="p">,</span> <span class="n">max_degree</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">birth_time</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_time</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">condition_closure</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">strata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cip_by_stratum</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kinship_cache_size</span><span class="o">=</span><span class="mi">100000</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">estimate_liabilities</span><span class="p">(</span><span class="n">ids</span><span class="p">,</span> <span class="n">father</span><span class="p">,</span> <span class="n">mother</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">probands</span><span class="p">,</span> <span class="n">status</span><span class="p">,</span> <span class="n">age</span><span class="p">,</span> <span class="n">use</span><span class="p">,</span> <span class="n">cip_ages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cip_values</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">k_pop</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">min_cip</span><span class="o">=</span><span class="mf">1e-05</span><span class="p">,</span> <span class="n">h2</span><span class="p">,</span> <span class="n">max_degree</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">birth_time</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_time</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">age_entry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">condition_closure</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">strata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cip_by_stratum</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kinship_cache_size</span><span class="o">=</span><span class="mi">100000</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Score probands from population parent pointers and diagnosis records.</p>
-<p><code>status</code> and <code>age</code> align to <code>ids</code>; age is onset for cases and last
-follow-up for controls. Supply liability-scale <code>h2</code>, unique <code>probands</code>,
+<p><code>father</code>, <code>mother</code>, <code>status</code> and <code>age</code> align to <code>ids</code>.
+Age is onset for cases and last follow-up for controls.
+Supply liability-scale <code>h2</code>, unique <code>probands</code>,
 <code>max_degree</code> and either one <code>(cip_ages, cip_values, k_pop)</code> curve or
 <code>strata</code> with <code>cip_by_stratum</code>. Stratum labels are hashable keys aligned
-to <code>ids</code> and can be tuples such as <code>(sex, birth_cohort)</code>.</p>
+to <code>ids</code> and can be tuples such as <code>(sex, birth_cohort)</code>.
+Incidences below <code>min_cip</code>, even positive ones, share a threshold.
+The floor must be positive and no larger than any lifetime prevalence.</p>
 <p><code>use="gwas"</code> includes the proband's diagnosis. <code>use="prediction"</code>
 leaves it uninformative and requires aligned <code>birth_time</code> plus one
-<code>index_time</code> per proband. Every relative is censored at their own age
-<code>index_time - birth_time</code>; future records become controls. The pedigree
+<code>index_time</code> per proband. By default histories are known from birth.
+To specify delayed entry, pass the start age <code>age_entry</code> aligned to
+<code>ids</code>, with <code>0 &lt;= age_entry &lt;= age</code>. Before entry, a relative stays in
+the pedigree but supplies no phenotype, and a proband's state is
+<code>not_yet_entered</code>. Entry on the landmark counts as observed. Followed
+relatives with later records are controls at <code>index_time - birth_time</code>.
+Earlier records retain their diagnosis or last follow-up age. The pedigree
 search visits only people born before the index time, so later births
 neither count as relatives nor connect relatives. Ancestral closure is
 uninformative unless <code>condition_closure=True</code>.</p>
@@ -5326,8 +5364,9 @@ event rather than censoring: use <code>aalen_johansen_cip</code> instead.</p>
     <div class="doc doc-contents ">
 
         <p>Estimate cause-specific cumulative incidence by Aalen--Johansen.</p>
-<p><code>event_type</code> uses 0 for censoring, <code>cause</code> for the event of interest
-and other positive codes for competing events. Follow-up arrays match
+<p><code>event_type</code> uses 0 for censoring, the positive integer <code>cause</code> for
+the event of interest and other positive codes for competing events.
+<code>age_entry</code> and <code>age_exit</code> are aligned follow-up ages, as in
 <code>kaplan_meier_cip</code>. Returns every event age with
 <code>sum S(t-) * d_cause / Y</code> and finite-risk-set, tie-correct Aalen SEs.
 The variance recurrence remains defined when the final risk set is
@@ -5416,6 +5455,7 @@ parents) — the sib edges that make traversal distance equal the standard
 relationship degree (Pedersen et al. 2025). <code>n_unresolved_parents</code>
 counts non-null father/mother values that matched no id; declared-unknown
 parents (<code>None</code>, NaN, pandas NA/NaT or empty/NA strings) are not counted.
+<code>n_unresolved_records</code> counts each affected child once.
 Zero/<code>"0"</code> is unknown only when it is not an explicitly listed person id.</p>
 
 
@@ -5537,9 +5577,9 @@ boundary from an id-format mismatch or a failed join. Raises
 <code>ids</code> contains a missing value (<code>None</code>, NaN, pandas NA/NaT or a
 missing-marker string such as <code>""</code>/<code>"NA"</code>), on duplicate ids, on a
 person recorded as their own parent and on one person recorded as both
-parents. Longer cycles (a person being their
-own ancestor) are not checked here;
-<code>ltpred.covariance.kinship_from_pedigree</code> raises on them.</p>
+parents. A parent listed in both columns across children or with more
+than 50 children triggers a warning. Extraction and kinship construction
+check longer cycles.</p>
 
 
     </div>
@@ -5560,10 +5600,12 @@ own ancestor) are not checked here;
     <div class="doc doc-contents ">
 
         <p>Extract one proband's relatives and complete ancestral closure.</p>
-<p>BFS visits relatives through <code>max_degree</code>; closure then adds every
-recorded ancestor, making extracted kinship exact even with inbreeding.
+<p>A breadth-first search of <code>graph</code> visits relatives through <code>max_degree</code>.
+Closure adds every recorded ancestor so the kinship calculation
+accounts for inbreeding through more distant relatives.
 <code>closure_only</code> identifies added ancestors. <code>max_degree</code> must be a
-positive integer and <code>proband</code> must be present.</p>
+positive integer and <code>proband</code> must be present. An ancestral cycle in
+the extracted pedigree raises <code>ValueError</code>.</p>
 
 
     </div>
@@ -5635,7 +5677,7 @@ constants.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Single-prevalence liability threshold <code>T = Phi^-1(1 - K)</code>.</p>
+        <p>Return <code>T = Phi^-1(1 - K)</code> for each prevalence <code>pop_prev</code> in (0, 1).</p>
 
 
     </div>
@@ -5656,9 +5698,11 @@ constants.</p>
     <div class="doc doc-contents ">
 
         <p>Cumulative incidence rate at a given age (logistic curve).</p>
-<p><code>cir(age) = pop_prev / (1 + exp((mid_point - age) * slope))</code> -- incidence
-climbs from ~0 at young ages toward <code>pop_prev</code> at old ages, passing half-way
-at <code>mid_point</code>. Vectorised over <code>age</code>.</p>
+<p><code>pop_prev * expit((age - mid_point) * slope)</code> rises from zero toward
+<code>pop_prev</code> and reaches half its lifetime value at the finite <code>mid_point</code>.
+The <code>slope</code> must be finite and positive.
+The standalone curve is vectorised over <code>age</code> and also evaluates before
+age zero.</p>
 
 
     </div>
@@ -5682,6 +5726,8 @@ at <code>mid_point</code>. Vectorised over <code>age</code>.</p>
 <p>The threshold is <code>Phi^-1(1 - cir(age))</code> where <code>cir</code> is
 <code>convert_age_to_cir</code>, so a younger onset (lower incidence) gives a
 higher threshold, i.e. a more extreme liability. Vectorised over <code>age</code>.
+<code>pop_prev</code>, <code>mid_point</code> and <code>slope</code> define the curve in
+<code>convert_age_to_cir</code>, which also evaluates before age zero.
 Port of LTFHPlus::convert_age_to_thresh (the logistic branch; the
 truncated-normal <code>dist="normal"</code> alternative is not ported).</p>
 
@@ -5706,6 +5752,8 @@ truncated-normal <code>dist="normal"</code> alternative is not ported).</p>
         <p>Age of onset implied by a case's true liability.</p>
 <p>Higher liability -&gt; earlier onset: the logistic curve of
 <code>convert_age_to_cir</code> inverted at the incidence <code>1 - Phi(liability)</code>.
+Supply <code>pop_prev</code>, a finite <code>mid_point</code> and a positive finite <code>slope</code>
+for that curve.
 Returns <code>nan</code> where <code>1 - Phi(liability) &gt;= pop_prev</code> (the liability
 never reaches the lifetime threshold, a non-case) and 0 where the implied
 age would be negative. Vectorised. Port of
@@ -5756,9 +5804,12 @@ information, the special case <code>LT-FH</code> before <code>++</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Return onset-pinned case bounds and age-censored control bounds.</p>
-<p><code>age</code> is onset for cases and last follow-up for controls. This logistic
-demonstration is mainly for simulation; production register analyses use
-<code>thresholds_from_cip</code> with appropriate stratum-specific curves.</p>
+<p>Supply one-dimensional binary <code>status</code> and finite, nonnegative <code>age</code>
+at onset for cases and at last follow-up for controls. A scalar age applies
+to everyone. <code>pop_prev</code> is lifetime prevalence, either scalar or one value
+per person. <code>mid_point</code> and <code>slope</code> set the logistic curve as in
+<code>convert_age_to_cir</code>. For stratum-specific empirical curves, use
+<code>thresholds_from_cip</code>.</p>
 
 
     </div>
@@ -5787,7 +5838,8 @@ twice. Without the mixture, all supplied bounds apply directly.</p>
 <p>This is an age-dependent PA-FGRS-style variant, not base PA-FGRS. For the
 latter, use lifetime bounds from <code>prevalence_thresholds</code> and add control
 <code>K_i</code>/<code>K_pop</code> values. <code>pop_prev</code> may be a scalar or a per-person
-array, broadcasting with <code>age</code> and <code>status</code>.</p>
+array, broadcasting with finite, nonnegative <code>age</code> and binary <code>status</code>.
+<code>mid_point</code> and <code>slope</code> define the curve as in <code>convert_age_to_cir</code>.</p>
 
 
     </div>
@@ -5808,10 +5860,14 @@ array, broadcasting with <code>age</code> and <code>status</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Build liability bounds and mixture inputs from an empirical CIP.</p>
-<p>CIP is linearly interpolated at each age, clipped to <code>[min_cip, k_pop]</code>
-and converted tail-safely to a threshold. Endpoint values are held constant
-outside the age grid. <code>k_pop</code> defaults to the curve maximum and should
-represent the intended lifetime horizon.</p>
+<p>Supply aligned 1-D binary <code>status</code> and finite, nonnegative <code>age</code>.
+The strictly increasing <code>cip_ages</code> are finite and nonnegative.
+<code>cip_values</code> align with those ages, are nondecreasing and lie in [0, 1).
+CIP is linearly interpolated, with constant values beyond the grid, then
+clipped to <code>[min_cip, k_pop]</code> before conversion to a threshold.
+<code>k_pop</code> is the intended lifetime prevalence and defaults to the curve
+maximum. If an endpoint rounds above <code>k_pop</code> at the supplied curve's
+precision and both values agree at that precision, we use <code>k_pop</code> there.</p>
 <p><code>case_mode="pin"</code> fixes cases at their onset threshold;
 <code>"interval"</code> bounds them below by it. Controls always use an upper bound
 at their follow-up age and receive <code>K_i</code>/<code>K_pop</code> (NaN for cases).
@@ -5939,7 +5995,7 @@ list repeats the per-trait roles once per phenotype.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return shared-DNA fraction times <code>h2</code> for two role labels.</p>
+        <p>Return shared-DNA fraction times <code>h2</code> for role labels <code>s1</code> and <code>s2</code>.</p>
 <p>Roles cover the proband (<code>o</code>), genetic target (<code>g</code>), parents,
 siblings, grandparents, half-sibs, avuncular relatives and children
 (<code>c&lt;group&gt;.&lt;idx&gt;</code>). Use <code>h2=1</code> for the bare fraction; <code>h2</code> only
@@ -5969,7 +6025,7 @@ Roles are lowercase; any other spelling raises.</p>
     <div class="doc doc-contents ">
 
         <p>Construct a single-trait role covariance.</p>
-<p>Rows are <code>g</code>, <code>o</code> and the supplied relative roles when <code>add_ind</code>.
+<p>Rows are <code>g</code>, <code>o</code> and the roles in <code>fam_vec</code> when <code>add_ind</code>.
 <code>h2</code> must exceed <code>1e-8</code> and be at most one. Optional C/M components
 alter full-liability off-diagonals only and require
 <code>h2 + c2 + m2 &lt;= 1</code>. Returns a <code>Covmat</code> containing its row labels.</p>
@@ -5993,8 +6049,9 @@ alter full-liability off-diagonals only and require
     <div class="doc doc-contents ">
 
         <p>Construct a phenotype-major multi-trait role covariance.</p>
-<p>Supply one heritability per trait and symmetric, unit-diagonal genetic and
-full-liability correlation matrices. With <code>D = diag(sqrt(h2_vec))</code>, both
+<p>Use <code>fam_vec</code> for the relative roles and <code>add_ind</code> to prepend <code>g</code> and <code>o</code>.
+Supply one heritability per trait, optional trait labels <code>phen_names</code> and
+symmetric, unit-diagonal genetic and full-liability correlation matrices. With <code>D = diag(sqrt(h2_vec))</code>, both
 <code>G = D @ genetic_corrmat @ D</code> and <code>full_corrmat - G</code> must be PSD.
 Same-person cross-trait entries use genetic covariance for <code>g</code> and full
 correlation otherwise.</p>
@@ -6022,7 +6079,8 @@ correlation otherwise.</p>
 parents are founders; a zero id is a parent only when explicitly listed.
 The tabular recursion handles inbreeding and arbitrary depth, returning
 <code>A[i,i] = 1 + F_i</code>. Missing/duplicate ids, self-parenting and cycles
-raise. Feed <code>A</code> to <code>construct_covmat_from_kinship</code>.</p>
+raise. Listing a person as both father and mother across children warns.
+Feed <code>A</code> to <code>construct_covmat_from_kinship</code>.</p>
 
 
     </div>
@@ -6045,9 +6103,11 @@ raise. Feed <code>A</code> to <code>construct_covmat_from_kinship</code>.</p>
         <p>Construct a standardised liability covariance from additive kinship <code>A</code>.</p>
 <p>Forms <code>V = h2 A + c2 C + m2 M + e2 I</code> and scales full liabilities to
 unit variance. With <code>add_ind</code>, prepends the target genetic coordinate on
-the same scale; rows are <code>g, o_0, ..., o_{n-1}</code>. Environmental kernels
-must be supplied explicitly, symmetric PSD with unit diagonal, because
-they cannot be inferred from <code>A</code>. Requires <code>h2 + c2 + m2 &lt;= 1</code>.</p>
+the same scale, indexed by <code>target</code>. Rows are <code>g, o_0, ..., o_{n-1}</code>.
+Nonzero environmental components require explicit symmetric PSD matrices
+<code>c_kernel</code> and <code>m_kernel</code>, respectively, with unit diagonals.
+The register driver reserves <code>_certified_psd</code> for matrices it builds.
+Requires <code>h2 + c2 + m2 &lt;= 1</code>.</p>
 <p><code>A</code> is validated as finite, symmetric and PSD unless an internal
 certificate is supplied. The role grammar's same-side half-sib convention
 is the only standard-pedigree case where role and pedigree covariances can
@@ -6075,8 +6135,10 @@ legitimately differ.</p>
 <p>Each iteration multiplies off-diagonals by <code>correction_val</code> and preserves
 the diagonal. Returns <code>(corrected_copy, n_iterations)</code>; already-PD input
 needs zero iterations. Raises after <code>correction_limit</code> unsuccessful
-steps, and for non-finite, non-square or asymmetric input. This changes
-the model and callers warn when it was necessary.</p>
+steps, and for non-finite, empty, non-square or asymmetric input.
+The smallest eigenvalue must exceed <code>eps</code>. The default factor changes
+every off-diagonal by 1% even when <code>covmat</code> is exactly singular. This
+preserves the variances and can exceed the minimum perturbation needed.</p>
 
 
     </div>
@@ -6154,9 +6216,12 @@ thresholds. Population sampling or known positive family-level IPW is required.
 
 
         <p>Heritability estimate and its fixed-point traces.</p>
-<p><code>h2_se</code> is batch-means Monte-Carlo error in this fit, not a sampling SE
-or a confidence interval. <code>samples</code> is post-burn-in and <code>trace</code> full;
-neither is a posterior chain. Use <code>bootstrap_fit</code> for sampling uncertainty.</p>
+<p><code>h2</code> is the mean of the retained updates. Its batch-means diagnostic
+<code>h2_se</code> can understate Monte Carlo error if the fit still drifts or
+successive batches are dependent.
+<code>trace</code> holds all <code>n_iter</code> updates. <code>samples</code> omits the first
+<code>burn_in</code> updates. Neither is a posterior chain. Use <code>bootstrap_fit</code>
+for sampling uncertainty.</p>
 
 
 
@@ -6318,18 +6383,22 @@ array of per-resample estimates. Shapes follow whatever the estimator returns
         <p>Fit liability-scale heritability from common-threshold family data.</p>
 <p>The stochastic fixed point alternates truncated-MVN augmentation with a
 damped Haseman--Elston update. <code>n_iter</code> and <code>burn_in</code> count outer
-iterations, <code>inner_sweeps</code> sets Gibbs work per iteration, and <code>damp</code>
-controls the update. <code>h2_init</code> lies in [0, 1]; at least four retained
-iterates are required. Related pairs are necessary for identification.</p>
-<p>Families must be independent and non-overlapping. Use
+iterations and <code>inner_sweeps</code> sets Gibbs work per iteration. We clip
+the proposed heritability to [<code>eps</code>, 1 − <code>eps</code>], then give it
+weight <code>damp</code> in the update.
+<code>seed</code> controls the Gibbs stream. <code>h2_init</code> lies in [0, 1]. At least
+four retained iterates and observed related pairs are required.</p>
+<p>Supply independent, non-overlapping <code>families</code>. Use
 <code>sampling="population"</code> for an unascertained sample, or
-<code>sampling="ipw"</code> with one reciprocal inclusion probability per family
+<code>sampling="ipw"</code> with reciprocal inclusion probabilities in <code>weights</code>
 for a known, strictly positive selection design. Omitting <code>sampling</code>
 warns and assumes population sampling. Personalised bounds, onset pins and
 two-sided intervals are outside this fitter's scope. The marginal case-rate
 screen catches gross inconsistency but does not certify the design.</p>
-<p>Returns a <code>FitResult</code>. <code>h2_se</code> measures Monte-Carlo noise in this fit,
-not sampling uncertainty; use <code>bootstrap_fit</code> for the latter.</p>
+<p>Returns a <code>FitResult</code>. Strong dependence or drift in the retained
+batches triggers a warning. A quiet trace does not establish convergence.
+At ≤1% cases or controls the fit can settle near a misleading boundary
+and warns even on a quiet trace. For rare traits prefer <code>fit_pairwise</code>.</p>
 
 
     </div>
@@ -6352,11 +6421,15 @@ not sampling uncertainty; use <code>bootstrap_fit</code> for the latter.</p>
         <p>Fit A/C/M liability-variance proportions by stochastic moment regression.</p>
 <p><code>components</code> selects additive genetic (A), full-sibship environment (C)
 and/or couple environment (M). Identifying relationship contrasts must be
-observed; dominance is unsupported. The algorithm, controls and sampling
-contract match <code>fit_heritability</code>. Component proportions sum to at most
-one and <code>residual</code> is the remainder.</p>
-<p>Returns a <code>VarCompResult</code>. Its <code>se</code> values are within-fit Monte-Carlo
-diagnostics, not sampling SEs; use family resampling for uncertainty.</p>
+observed in independent <code>families</code>. Dominance is unsupported. Use
+<code>sampling="population"</code> or <code>sampling="ipw"</code> with inverse-probability
+<code>weights</code> as in <code>fit_heritability</code>. Each of <code>n_iter</code> updates uses
+<code>inner_sweeps</code> Gibbs sweeps (stream set by <code>seed</code>). We clip the
+proposal to [<code>eps</code>, 1 − <code>eps</code>], rescale if its sum exceeds 1 − <code>eps</code>,
+then give it weight <code>damp</code>. We discard the first <code>burn_in</code> updates.</p>
+<p>Returns a <code>VarCompResult</code>. Its <code>se</code> values have the same Monte Carlo
+limitations and warnings as <code>fit_heritability</code>. Use family resampling
+for sampling uncertainty.</p>
 
 
     </div>
@@ -6383,9 +6456,10 @@ and both are resampled by the same indices. Fix the estimator's own seed
 so bootstrap spread reflects family resampling rather than sampler noise.
 The resampling <code>seed</code> is passed to <code>numpy.random.default_rng</code>; unlike
 sampler seeds, it is not restricted to uint32.
-Returns the full-data estimate, refit SD, percentile interval and samples.
-The fitters' population case-rate screen runs on the full data only: a
-resample redraws the same cohort, so a resample crossing it is noise.
+Returns the full-data estimate, SD of <code>n_boot</code> refits, central percentile
+interval at <code>ci_level</code> and the refit estimates.
+The population case-rate screen and HE diagnostics run on the full
+data only. Check stability before resampling.
 Independent, non-overlapping clusters and a valid sampling design remain
 necessary; boundary intervals are not automatically calibrated.</p>
 
@@ -6469,10 +6543,13 @@ for ordinary likelihood-ratio tests. See Algorithm L in <code>docs/algorithm.md<
 
 
         <p>Component fractions, optimizer diagnostics and optional sandwich SEs.</p>
-<p><code>covariance</code> follows <code>component_order</code> and <code>se</code> is its diagonal SD.
-Both are NaN at a boundary or with insufficient clusters/information;
-<code>inference_status</code> records why. <code>composite_loglik</code> is not a full-data
-likelihood and must not be used for ordinary likelihood-ratio tests.</p>
+<p><code>components</code> gives the fitted fractions and <code>residual</code> is their
+unallocated remainder. <code>n_families</code> counts input families, <code>n_pairs</code>
+counts informative observed pairs and <code>n_iter</code> counts solver iterations.
+<code>covariance</code> follows <code>component_order</code> and <code>se</code> is its diagonal SD.
+Both are NaN when <code>at_boundary</code> is true or clusters or information are
+insufficient. <code>inference_status</code> records why. <code>composite_loglik</code> is
+a pairwise composite likelihood.</p>
 
 
 
@@ -6518,10 +6595,12 @@ likelihood and must not be used for ordinary likelihood-ratio tests.</p>
     <div class="doc doc-contents ">
 
         <p>Fit A/C/M fractions by deterministic binary-pair composite likelihood.</p>
-<p>Requires independent, non-overlapping families with common case/control
-thresholds and identifying relationship contrasts. <code>sampling</code> follows
-<code>fit_heritability</code>; IPW weights are normalised to mean one. Personalised
-bounds, pins and two-sided intervals are rejected.</p>
+<p>Supply independent, non-overlapping <code>families</code> with common case/control
+thresholds and identifying relationship contrasts. <code>components</code> selects
+A and optional C/M. Use <code>sampling="population"</code> for a population sample
+or <code>sampling="ipw"</code> with strictly positive family <code>weights</code>, normalised
+to mean one. Omitting <code>sampling</code> warns and assumes population sampling.
+Personalised bounds, pins and two-sided intervals raise.</p>
 <p>Fractions are nonnegative and sum to at most <code>1 - eps</code>. <code>maxiter</code> and
 <code>tol</code> control the bracketed root solver for a single relationship contrast
 and parameter, or SLSQP and its stationarity check otherwise. Failures
@@ -6740,8 +6819,9 @@ when its bounds are uninformative.</p>
 Each free coordinate is sampled from its truncated normal conditional;
 coordinates spanning less than <code>1e-8</code> are fixed. Strongly coupled blocks
 also receive joint Gaussian updates along whitened directions.</p>
-<p>Batched estimation integrates out each family's unbounded coordinates and
-streams Rao--Blackwellised sums and batch means without retaining draws.
+<p>Batched estimation conditions directly on families with only exact pins
+and unbounded coordinates. Other families integrate out their unbounded
+coordinates and stream Rao--Blackwellised sums and batch means.
 Per-family seeds make results independent of scheduling and chunking.
 Persistent chains used by the fitters draw uniforms from a thread-local
 NumPy generator. See Algorithm G in <code>docs/algorithm.md</code>.</p>
@@ -6944,11 +7024,12 @@ across all coordinates and convergence rounds.</p>
 <p>Conditioning coordinate <code>i</code> updates the remaining means by
 <code>Sigma_ji (m* - m_i) / v_i</code> and covariances by a rank-one update. The
 no-mixture path marginalises absent rows, conditions pins jointly by
-observation mask, then folds intervals last-to-first and the target last.
+pin set, then folds intervals last-to-first and the target last.
 Pins plus at most one interval are exact; multiple intervals use a sequential
 two-moment approximation and can depend on fold order.</p>
-<p>The PA-only censoring mixture splits each eligible control at its lifetime
-threshold, with weights from <code>K_i</code>/<code>K_pop</code>. Stable truncated moments use
+<p>The PA-only censoring mixture conditions on pins before splitting each
+eligible control at its lifetime threshold, with weights from
+<code>K_i</code>/<code>K_pop</code>. Stable truncated moments use
 log-CDF differences and local Gauss--Legendre quadrature for narrow or extreme
 intervals. See Algorithms P and M in <code>docs/algorithm.md</code>.</p>
 
@@ -6986,12 +7067,12 @@ intervals. See Algorithms P and M in <code>docs/algorithm.md</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Return PA posterior mean and variance for one family.</p>
-<p><code>target</code> selects the covariance row to estimate. Without a mixture, pins
-are conditioned jointly and absent non-target rows marginalised; active
-<code>K_i</code>/<code>K_pop</code> pairs select the censoring mixture. All-NaN pairs leave
-the plain path unchanged. Without a mixture, the result is exact after
-pins with at most one remaining interval. Singular support with dependent
-interval observations is rejected.</p>
+<p><code>target</code> indexes the row of <code>covmat</code> to estimate. Supply one
+<code>lower</code> and <code>upper</code> bound per row. Both paths condition on exact
+pins before folding intervals. Active <code>K_i</code>/<code>K_pop</code> pairs select
+the censoring mixture. All-NaN pairs leave the plain path unchanged.
+With at most one interval after conditioning, the moments are exact.
+Singular support with dependent interval observations is rejected.</p>
 
 
     </div>
@@ -7014,11 +7095,14 @@ interval observations is rejected.</p>
         <p>Vectorised <code>pa_algorithm</code> over families sharing one covariance.</p>
 <p><code>lowers</code>/<code>uppers</code> are <code>(F, d)</code> per-family bounds; <code>covmat</code> is shared.
 Reorders once so the target is row 0. Without <code>K_is</code>/<code>K_pops</code> it runs
-Algorithm P, sharing the pin reduction by observation mask and never
+Algorithm P, sharing the pin reduction across families and never
 allocating the <code>(F, d)</code> mixture arrays. With arrays, only families with
 active pairs use Algorithm M; all-NaN families still use Algorithm P.
 Returns the PA sequential-moment approximations <code>(est, var)</code> of length
-<code>F</code>.</p>
+<code>F</code>. Multiple intervals can give order-dependent variances, especially
+for highly heritable traits. For multi-trait data use Gibbs through
+<code>estimate_liability</code>. The internal <code>_pd_certified</code> sentinel is reserved
+for callers that have checked strict positive definiteness.</p>
 
 
     </div>
@@ -7368,11 +7452,14 @@ generating variance parameters, so a fit can be scored against them.</p>
     <div class="doc doc-contents ">
 
         <p>Simulate single-trait role families and their observed bounds.</p>
-<p><code>n_sim</code> counts families. <code>h2</code> and <code>pop_prev</code> are the generating
-values; <code>seed</code> follows NumPy's <code>default_rng</code>. Without ages, all members
-use classic LT-FH bounds. With <code>use_age=True</code>, current ages are
-generation-consistent and onset can be threshold-crossing, stochastic or
-liability-dependent (Gaussian copula strength <code>onset_rho</code>).</p>
+<p><code>fam_vec</code> supplies the family roles. Keep <code>add_ind=True</code> to include
+the proband and its genetic liability. <code>n_sim</code> counts families.
+<code>h2</code> and <code>pop_prev</code> are the generating heritability and prevalence,
+and <code>seed</code> follows NumPy's <code>default_rng</code>. With <code>use_age=False</code>, all
+members use classic LT-FH bounds. With ages, current ages are
+generation-consistent and <code>onset_model</code> can be <code>"threshold_crossing"</code>
+(the default), <code>"stochastic"</code> or <code>"liability_dependent"</code> (Gaussian copula
+strength <code>onset_rho</code>).</p>
 <p><code>case_encoding</code> selects onset pins, age-specific intervals or lifetime
 intervals. <code>onset_resolution</code> is the register's recording grid (one year
 by default, or exact onset with <code>None</code>). Under threshold crossing, a
@@ -7402,9 +7489,13 @@ liabilities, onset, status and families for validation.</p>
     <div class="doc doc-contents ">
 
         <p>Simulate trio columns <code>(ids, father, mother)</code> with phensim.</p>
-<p>Builds <code>gens</code> descendant generations below unrelated founder couples,
-with optional remarriage and no mating between recorded relatives. The
-<code>[sim]</code> extra is required; <code>rng</code> follows NumPy's seed contract.</p>
+<p>Builds up to <code>gens</code> descendant generations below <code>n_founder_pairs</code> unrelated
+founder couples. With probability <code>remarry</code> per couple, the father
+has another child with a new founder partner.
+Pairs who share a recorded parent are excluded. More distant relatives,
+including first cousins, may mate. The register liability draw uses the
+resulting inbreeding. <code>rng</code> supplies the random stream and the <code>[sim]</code>
+extra supplies phensim.</p>
 
 
     </div>
@@ -7425,11 +7516,13 @@ with optional remarriage and no mating between recorded relatives. The
     <div class="doc doc-contents ">
 
         <p>Assign generation-coherent calendar birth times to a pedigree.</p>
-<p>Co-parents are placed in the same generation (a union-find over couples) and
+<p><code>ids</code>, <code>father</code> and <code>mother</code> are aligned pedigree columns.
+Co-parents are placed in the same generation (a union-find over couples) and
 every child at least one generation later than its recorded parents --
 exactly one unless a mating skips generations, as with an uncle and his
 niece, where the uncle moves down to his partner's generation -- so birth
-times are <code>base_birth_year + generation_years * generation</code>. Use this to
+times are <code>base_birth_year + generation_years * generation</code>. Both calendar
+arguments must be finite and <code>generation_years</code> must be positive. Use this to
 obtain the <code>birth_time</code> column <code>ltpred.pipeline.estimate_liabilities</code>
 needs for <code>use="prediction"</code> calendar-time censoring when the pedigree
 itself carries no dates. (<code>phensim.pedigree_birth_times</code> gives the same
@@ -7459,15 +7552,17 @@ for a given pedigree.</p>
     <div class="doc doc-contents ">
 
         <p>Simulate one coherent pedigree liability field and register records.</p>
-<p>Draws <code>G ~ N(0, h2 A)</code> once for the population plus independent
-residuals, then standardises genetic and full liabilities by each person's
+<p>With <code>rng</code>, draw <code>G ~ N(0, h2 A)</code> once for the population plus independent
+residuals, then standardise genetic and full liabilities by each person's
 raw full-liability SD. Shared relatives therefore have one status and one
-genetic value across all probands.</p>
+genetic value across all probands. Supply aligned <code>ids</code>, <code>father</code> and
+<code>mother</code> pedigree columns.</p>
 <p>Onset is the supplied CIP's threshold crossing; observed status is onset
 by finite, nonnegative <code>eval_age</code> and age is onset for cases, <code>eval_age</code>
-otherwise. CIP ages must be finite, nonnegative and strictly increasing;
-probabilities must lie in [0, 1), start at 0 and strictly increase, so
-every onset age inverts exactly.
+otherwise. <code>cip_ages</code> must be finite, nonnegative and strictly increasing.
+The aligned <code>cip_values</code> must lie in [0, 1), start at zero and strictly
+increase so the curve can be inverted by interpolation. Onsets below
+<code>1e-9</code> years are recorded at that floor.
 <code>method="dense"</code> factors dense A; <code>"mendelian"</code> uses phensim's exact
 linear-storage recursion. They agree in distribution, not draw-for-draw.
 Returns register columns, true genetic values and residual variances.</p>
@@ -7491,11 +7586,17 @@ Returns register columns, true genetic values and residual variances.</p>
     <div class="doc doc-contents ">
 
         <p>Simulate follow-up records from a logistic incidence curve.</p>
-<p>Birth years, delayed register entry and administrative censoring use the
-supplied calendar arguments. Lifetime cases draw onset from the curve.
+<p>Draw <code>n</code> people using <code>rng</code>. Birth years are uniform on the finite,
+ordered <code>birth_year_range</code>, which may specify a single year.
+Follow-up starts at birth or <code>register_start_year</code>, whichever comes later.
+With <code>register_start_year=None</code>, entry is at birth. <code>admin_end</code> is the
+calendar end of follow-up. Supply finite calendar years.
+Lifetime cases draw onset from the logistic curve defined by lifetime
+probability <code>pop_prev</code>, age <code>mid_point</code> and positive <code>slope</code>.
 <code>mortality=True</code> adds independent Gompertz death as a competing event.
-A zero <code>gompertz_b</code> gives constant mortality hazard. With a negative
-slope, draws beyond the limiting cumulative hazard have infinite death age.
+<code>gompertz_log_a</code> is the log hazard at birth and <code>gompertz_b</code> is its
+age slope. A zero slope gives constant hazard. With a negative slope,
+draws beyond the limiting cumulative hazard have infinite death age.
 Events use 0=censored, 1=diagnosis, 2=death. Records without positive
 follow-up are dropped and counted in <code>n_dropped</code>.</p>
 
@@ -7518,10 +7619,12 @@ follow-up are dropped and counted in <code>n_dropped</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Simulate independent two-trait families under A/C/M/E components.</p>
-<p>The trait-major covariance is <code>kron(G,A) + kron(S,C) + kron(T,M) +
+<p>Draw <code>n_families</code> using NumPy's <code>default_rng</code> with <code>seed</code>. The
+trait-major covariance is <code>kron(G,A) + kron(S,C) + kron(T,M) +
 kron(E,I)</code> from the supplied genetic, sibship, couple and residual
-parameters. Liabilities are thresholded per trait and returned with the
-generating truth. <code>roles</code> must align to <code>father</code> and <code>mother</code>, and
+parameters. Threshold liabilities at the two <code>pop_prev</code> prevalences in
+the order of <code>phen_names</code> and retain the generating truth. <code>roles</code> must
+align to <code>father</code> and <code>mother</code>, and
 the pedigree must imply the additive relationships the role grammar gives
 the fitters, so list every parent as a member.
 <code>h2</code> lies in (0, 1], <code>rg</code> and <code>residual_re</code> in [-1, 1], the shared
@@ -7628,9 +7731,14 @@ Missingness must preserve pair distributions. Thresholds and weights are fixed.<
 
         <p>Joint A/C/M/E matrices and sampling diagnostics.</p>
 <p><code>parameter_covariance</code> follows <code>parameter_order</code>; <code>se</code> contains
-delta-method h2/rg/re/rp SEs, withheld at any boundary. <code>re</code> standardises
-residual E only, while <code>rp</code> sums all components. Zero-variance component
-correlations are NaN. <code>composite_loglik</code> is not a full-data likelihood.</p>
+delta-method h2/rg/re/rp SEs. <code>at_boundary</code> uses <code>boundary_tolerance</code>
+on the component eigenvalues and the residual eigenvalue floor.
+<code>inference_status</code> records whether sampling covariance is available.
+<code>phen_names</code> gives trait order. <code>n_families</code> counts input families,
+<code>n_pairs</code> counts informative observed pairs and <code>n_iter</code> counts solver
+iterations. <code>re</code> standardises residual E and <code>rp</code> sums all components.
+Zero-variance component correlations are NaN. <code>composite_loglik</code> is a
+pairwise composite likelihood.</p>
 
 
 
@@ -7844,11 +7952,15 @@ correlations are NaN. <code>composite_loglik</code> is not a full-data likelihoo
     <div class="doc doc-contents ">
 
         <p>Fit joint heritabilities and genetic/residual trait correlations.</p>
-<p>Each member needs one bound per trait and a common threshold per trait;
-uninformative traits contribute no pairs. <code>components</code> contains A and
-optional C/M. Component matrices are PSD with unit total variance and
-residual eigenvalues at least <code>eps</code>. <code>phen_names</code> labels the traits.</p>
-<p>The independent-family and population/IPW contracts match <code>fit_pairwise</code>.
+<p>Each member in <code>families</code> needs one lower and upper bound per trait,
+with a common threshold per trait. Uninformative traits contribute no
+pairs. <code>components</code> contains A and optional C/M. Component matrices are
+PSD with unit total variance and residual eigenvalues at least <code>eps</code>.
+<code>phen_names</code> labels the traits.</p>
+<p>Families must be independent and non-overlapping. Use
+<code>sampling="population"</code> for a population sample or <code>sampling="ipw"</code>
+with strictly positive family <code>weights</code>. Omitting <code>sampling</code> warns
+and assumes population sampling, as in <code>fit_pairwise</code>.
 <code>maxiter</code> and <code>tol</code> control SLSQP and stationarity checks. Interior fits
 return family-cluster/delta-method SEs; any covariance boundary withholds
 them. Composite likelihood does not support ordinary likelihood-ratio tests.</p>
