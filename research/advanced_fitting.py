@@ -1650,7 +1650,10 @@ def _simulate_null(families, h2_vec, G, rp, rng):
         k = len(roles)
         A = correct_positive_definite(_component_matrix(roles, "A"))[0]
         sig = correct_positive_definite(_multi_cov(A, h2_vec, G, rp))[0]
-        L = rng.multivariate_normal(np.zeros(k * P), sig, size=len(idx))
+        # The null draws need the same reproducible factor convention as
+        # the simulated input data. The repair above makes sig strictly PD.
+        L = rng.multivariate_normal(np.zeros(k * P), sig, size=len(idx),
+                                    method="cholesky")
         for slot, f in enumerate(idx):
             members = sorted(families[f].members, key=lambda member: member.role)
             out[f] = _threshold_status(members, L[slot], k, P, families[f].fam_id)

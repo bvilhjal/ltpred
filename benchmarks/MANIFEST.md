@@ -7,19 +7,73 @@ behind a claim and to see the gaps before quoting a number.
 
 Status column: **ok** = no open issue found in the 2026-12-06 review;
 **gap** = a known defect or missing piece, described in the last column.
-The review is
-[`outputs/reviews/ltpred/2026-12-06-benchmark/review.md`](../../outputs/reviews/ltpred/2026-12-06-benchmark/review.md);
-its rerun artifacts are in that directory's `evidence/`.
+The commands and limits of the historical runs are summarised below.
+
+## Finding the exact run
+
+We could link 18 of 37 CSVs to recorded commands and environments.
+Ten have a clean source revision. Eight more have surviving run records
+or scripts with identical output bytes, but a less complete source history.
+
+**Table 1. Clean runs.** Each link gives the command, source revision,
+environment and thread settings from [the run manifest](run_manifest.jsonl).
+A null setting means the variable was unset. The evidence checker matches
+both the filename and SHA-256.
+
+| File | Revision | Record |
+|---|---|---|
+| `bench_pairwise_recovery.csv` | `b6065ff` | [line 5](run_manifest.jsonl#L5) |
+| `bench_cip_estimation.csv` | `7485a93` | [line 6](run_manifest.jsonl#L6) |
+| `bench_ltfhpp_personalization.csv` | `69028af` | [line 7](run_manifest.jsonl#L7) |
+| `bench_fh_prediction.csv` | `69028af` | [line 8](run_manifest.jsonl#L8) |
+| `bench_pafgrs_mixture.csv` | `69028af` | [line 9](run_manifest.jsonl#L9) |
+| `bench_register_pipeline.csv` | `5b42b13` | [line 13](run_manifest.jsonl#L13) |
+| `bench_pedigree_inference.csv` | `5b42b13` | [line 14](run_manifest.jsonl#L14) |
+| `bench_personalised_compare.csv` | `62f29fd` | [line 15](run_manifest.jsonl#L15) |
+| `bench_quadrature.csv` | `a2039c7` | [line 16](run_manifest.jsonl#L16) |
+| `bench_population_scale.csv` | `ed05a87` | [line 17](run_manifest.jsonl#L17) |
+
+**Table 2. Other matching outputs.** The first two records survive in Git
+history. Both recorded edits on top of `29c83fd`, so that commit alone
+cannot reproduce them. For the other six files we matched the outputs of
+the 6 December runs byte for byte. Those scripts used
+free-threaded Python 3.14.6 with BLAS and OpenMP limited to one thread.
+The December scripts live in the review workspace. The command column
+gives the driver arguments there, omitting output destinations.
+
+| CSV | Command after `python benchmarks/` | Record or run settings |
+|---|---|---|
+| `bench_sex_limitation.csv` | `bench_sex_limitation.py` | [31 July, line 22](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_manifest.jsonl#L22) |
+| `bench_nurture.csv` | `bench_nurture.py` | [31 July, line 23](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_manifest.jsonl#L23) |
+| `bench_accuracy_gibbsspread_20261206.csv` | `bench_accuracy.py --structures parents parents+sibs extended --h2 0.5 --prev 0.05 --reps 5` | 4 Numba threads |
+| `bench_flip_checks.csv` | `bench_flip_checks.py --reps 3` | 4 Numba threads |
+| `bench_gwas_power_10reps_20261206.csv` | `bench_gwas_power.py --reps 10 --seed 1` | 4 Numba threads |
+| `bench_personalised_compare_ltfgrs120_20261206.csv` | `bench_personalised_compare.py --reps 3 --workers 1` | 4 Numba threads |
+| `bench_ltfhplus_compare_1thread_20261206_oldcontract.csv` | `bench_ltfhplus_compare.py --reps 12 --workers 1` | 8-family warm-up, one thread |
+| `bench_ltfhplus_compare_1thread_20261206.csv` | `bench_ltfhplus_compare.py --reps 12 --workers 1` | full warm-up, one thread |
+
+**Table 3. Files lacking a matching run record.** The revisions below
+identify the **file bytes**, not the source tree used to run a benchmark.
+[Table 0.1](RESULTS.md) gives the campaign environments. For the R locks
+use the recorded version and thread columns. A current default command
+cannot recover unrecorded historical settings.
+
+| Last file change | CSVs |
+|---|---|
+| `1684fc5` | `bench_accuracy.csv`, `bench_aod_decay.csv`, `bench_ascertainment.csv`, `bench_confounding.csv`, `bench_couple_env.csv`, `bench_fit_heritability.csv`, `bench_genetic_correlation.csv`, `bench_gwas_power.csv`, `bench_liability_scale.csv`, `bench_pa_robustness.csv`, `bench_scaling.csv`, `bench_shared_env.csv`, `bench_tetrachoric.csv`, `bench_variance_components.csv` |
+| `e230eba` | `bench_ltfhplus_compare.csv`, `bench_ltfhplus_compare_1thread.csv`, `bench_pgs_comparison.csv` |
+| `5a7bf43` | `bench_ascertainment_h2null.csv` (settings in §29) |
+| `93b1878` | `bench_calibration.csv` |
 
 ## Score accuracy, calibration and robustness
 
 | Script | Question | Estimand and metric | Artifact | RESULTS | Status | Note |
 |---|---|---|---|---|---|---|
 | `bench_accuracy.py` | How closely do PA and Gibbs agree? | corr/slope/RMSE against true `g`, paired correlation gaps, eff-N proxy | `bench_accuracy.csv`, `bench_accuracy_gibbsspread_20261206.csv` | §1 | ok | The PA–Gibbs gap is 56–59% of the Gibbs–Gibbs gap. Exact PA would give ≈0.50 on the 1 − corr scale (≈0.71 for RMSE) under centred, independent, equal-variance Gibbs errors uncorrelated with the target. Table 1.2 gives paired SEs. |
-| `bench_calibration.py` | Is the score calibrated, and what does a wrong h² do? | calibration slope/intercept, decile curve | `bench_calibration.csv` | §12 | gap | "Ranking stable" rests on unpaired means; no paired delta |
+| `bench_calibration.py` | Is the score calibrated, and what does a wrong h² do? | calibration slope/intercept, decile curve | `bench_calibration.csv` | §12 | gap | Correlation with truth cannot establish that ranks are unchanged |
 | `bench_pa_robustness.py` | Does PA–Gibbs agreement survive stressful pedigrees? | corr(PA, Gibbs) per seed; fold-order spread | `bench_pa_robustness.csv` | §14 | ok | 3 seeds by default; single-seed SE now NaN rather than 0.0 |
 | `bench_pafgrs_mixture.py` | Does the PA-FGRS censoring mixture help? | paired Δcorr and Δslope vs no-mixture | `bench_pafgrs_mixture.csv` | §16 | gap | Gibbs cross-check reuses one sampler seed in every replicate |
-| `bench_misspecification.py` | What do model violations cost? | corr and slope vs true `g` per violation | stdout only | §18 | gap | No retained artifact for the whole section; docstring corrected |
+| `bench_misspecification.py` | What do model violations cost? | corr and slope vs true `g` per violation | stdout only | §18 | gap | The archived log gives means and SEs only. |
 
 ## GWAS association gains
 
@@ -34,14 +88,14 @@ its rerun artifacts are in that directory's `evidence/`.
 
 | Script | Question | Estimand and metric | Artifact | RESULTS | Status | Note |
 |---|---|---|---|---|---|---|
-| `bench_fit_heritability.py` | Is `fit_heritability` unbiased and precise? | bias, empirical SD, MC SE ratio | `bench_fit_heritability.csv` | §5 | gap | SD only, no interval; no h² = 0 arm |
+| `bench_fit_heritability.py` | Is `fit_heritability` unbiased and precise? | bias, empirical SD, MC SE ratio | `bench_fit_heritability.csv`, `bench_fit_heritability_fixed.csv` with `--fixed-cohort` | §5 | gap | Table 5.2 checks seed variation on two fixed cohorts. Rare-trait bias across cohorts remains unmeasured. |
 | `bench_variance_components.py` | Are A and C recovered? | bias, SD, boundary behaviour | `bench_variance_components.csv` | §6 | gap | Boundary reported as mean ± SD without an interval |
 | `bench_pairwise_recovery.py` | Does `fit_pairwise` recover A/C/M with honest SEs? | bias, SE/SD, coverage, pinned fraction | `bench_pairwise_recovery.csv` | §32 | ok | Table 32.2 accounts for shared seeds across the archived sizes. New runs draw separate streams per size and replicate, record `n_finite_se` and can save the fits. |
 | `bench_pairwise_multi.py` | Does the joint pairwise model recover h²/rg/re? | bias, coverage, nulls | `--output` JSON capsule | §33 | gap | Failed fits are excluded from the means (informative censoring); capsule manifests hash sources but no artifacts |
 | `bench_shared_env.py` | Is modelling C worth it? | paired gain vs additive-only, oracle A+C | `bench_shared_env.csv` | §8 | gap | 4 replicates by default |
 | `bench_couple_env.py` | Is M recovered, and what does omitting C cost? | bias, SD | `bench_couple_env.csv` | §9 | gap | The C-vs-M contrast uses two different cohorts (unpaired) |
 | `bench_ascertainment.py` | What do the fitters return on selected samples? | fitted h² per scheme; IPW recovery | `bench_ascertainment*.csv` | §29 | gap | Guard-specificity and convergence cells run one cohort each |
-| `bench_inference_calibration.py` | Are null p-values uniform and intervals honest? | Type-I error, coverage (Clopper–Pearson) | stdout only | §17 | gap | 25 datasets cannot resolve Type-I error; no artifact |
+| `bench_inference_calibration.py` | Are null p-values uniform and intervals honest? | Type-I error, coverage (Clopper–Pearson) | stdout, optional `--out` CSV | §17 | gap | Historical rows unavailable. Use `--out` to retain seeds and outcomes. Only 25 datasets per panel. |
 
 ## Research-model fits
 
@@ -71,7 +125,7 @@ its rerun artifacts are in that directory's `evidence/`.
 | `bench_scaling.py` | How do PA and Gibbs scale? | median wall time and IQR at a stated thread count | `bench_scaling.csv` | §2 | gap | Threads recorded but not pinned; no load record; no same-revision noise pair; the array arm is pre-assembled so its ratio to the object arm is not end-to-end |
 | `bench_quadrature.py` | How close is quadrature to PA and Gibbs? | corr/RMSE, ms/family | `bench_quadrature.csv` | §35 | ok | Printed per-cell RMSE used to report the first cell's row; fixed |
 | `bench_population_scale.py` | What is cohort-scale throughput? | probands/s, array rows/s, peak RSS | `bench_population_scale.csv` | §36 | gap | One measurement per size; the array arm's RSS inherits the register arm's peak |
-| `bench_time_memory.py` | Did a change alter runtime or memory? | first-call and warm time, process RSS, allocation peaks | JSON capsule (`--output`) | §31, §31a | gap | No capsule after v0.7.1; the tree is at 0.8.4 |
+| `bench_time_memory.py` | Did a change alter runtime or memory? | first-call and warm time, process RSS, allocation peaks | JSON capsule (`--output`) | §31, §31a | gap | No capsule after v0.7.1; the review probes in §38 cover selected workloads only |
 | `bench_flip_checks.py` | Can these benchmarks fail? | intact vs degraded metric per check | `bench_flip_checks.csv` | — | ok | Added 2026-12-06: four degradations the suite must flag; three replicates flagged 12/12. The degradations are coarse (NCP ratio → 0, calibration slope +1.2), so they prove the metrics are wired to the right quantities, not that the suite is finely calibrated |
 
 ## Not benchmarked here

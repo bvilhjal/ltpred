@@ -17,7 +17,8 @@ campaigns record their own.
 
 Use the provenance wrapper for retained benchmark CSVs. It appends one JSON
 object to `run_manifest.jsonl` with the clean source commit, exact command,
-runtime stack, thread settings, machine profile, exit status, and hashes of the
+runtime stack, thread settings (including `VECLIB_MAXIMUM_THREADS` and
+`SLURM_CPUS_PER_TASK` when set), machine profile, exit status, and hashes of the
 declared CSV artifacts; commit that row with the regenerated artifact:
 
 ```bash
@@ -143,14 +144,14 @@ follow these groups. Scripts whose Output is `stdout` archive no artifact.
 
 | Script | Measures | Output |
 |---|---|---|
-| `bench_fit_heritability.py` | bias, precision and `h2_se` calibration of `fit_heritability` | `bench_fit_heritability.csv` |
+| `bench_fit_heritability.py` | independent-cohort bias and SD, or repeat-seed SD versus RMS `h2_se` at K = 0.01 (`--fixed-cohort`) | `bench_fit_heritability.csv` or `bench_fit_heritability_fixed.csv` |
 | `bench_variance_components.py` | recovery of A and C by `fit_variance_components`, boundary behaviour, precision vs N | `bench_variance_components.csv` |
 | `bench_pairwise_multi.py` | joint h²/rg/re recovery, cluster-SE coverage, shared C/M, MCAR, IPW and correlation nulls; [development evidence](results/2026-09-16-joint-pairwise/README.md) | source snapshot + replicate/summary JSON in `--output` directory |
 | `bench_pairwise_recovery.py` | `fit_pairwise` recovery of A/C/M, sandwich-SE calibration, coverage, boundary pinning | `bench_pairwise_recovery.csv` |
 | `bench_shared_env.py` | value of modelling C (ignore-C vs fit A+C vs oracle); panel (c) end-to-end `c2`/`m2` wiring | `bench_shared_env.csv` |
 | `bench_couple_env.py` | recovery of A+M and the C-vs-M omission contrast | `bench_couple_env.csv` |
 | `bench_ascertainment.py` | *research (arm C):* what the moment fitters return on selected samples and what IPW recovers (`--h2 0 --tag _h2null --arms h2 mechanism --structures nuclear --n-fam 10000 --n-iter 1500 --burn-in 500` for the h² = 0 cell) | `bench_ascertainment*.csv` |
-| `bench_inference_calibration.py` | *research:* component-test Type-I error, bootstrap coverage, MCEM SEs, `test_genetic_correlation` null (`--parts`) | stdout |
+| `bench_inference_calibration.py` | *research:* component-test Type-I error, bootstrap coverage, MCEM SEs, `test_genetic_correlation` null (`--parts`) | stdout, optional per-dataset CSV (`--out benchmarks/bench_inference_calibration.csv`) |
 
 **Research-model fits**
 
@@ -203,6 +204,14 @@ CSV-writing and plotting helpers, plus a minimal PLINK `.bed` reader for the
 HAPNEST path.
 
 ## How the data are simulated
+
+The static multi-trait benchmark and research null resamples now draw
+from the repaired covariance using its Cholesky factor. Earlier SVD draws
+could change the case labels across numerical libraries at the same seed.
+In part 2 of `bench_inference_calibration.py`, the fitter now uses a common
+seed within each bootstrap, separate from the seed for resampling families.
+Use `--out` to retain the seeds and results. See [§17](RESULTS.md) for the
+limits of historical comparisons.
 
 * **Family-only benchmarks** (accuracy, scaling, the `bench_fh_prediction.py`
   onset-encoding panel (e), PA-FGRS mixture)

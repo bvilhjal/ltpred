@@ -117,15 +117,13 @@ def ldpred3_pgs(X_train, y_train, X_test):
     PLINK fileset, fits with the train cohort as its own LD reference
     (immaterial here -- the SNPs are independent) and scores via saved weights
     so the test cohort is scored out-of-sample.  Requires the optional
-    ``ldpred3`` package (the ldpred3 conda env; not a dependency of ltpred)."""
+    ``ldpred3`` package."""
     try:
         import ldpred3
     except ImportError as exc:
         raise SystemExit(
-            "--pgs-backend ldpred3 needs the optional ldpred3 package, which is "
-            "not importable in this environment; rerun with the ldpred3 conda "
-            "env (e.g. /Users/au507860/anaconda3/envs/ldpred3/bin/python) or "
-            f"use the default numpy backend.  ({exc})")
+            "--pgs-backend ldpred3 needs an environment with ldpred3 installed. "
+            f"Alternatively, use the default numpy backend. ({exc})") from exc
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         train_prefix = os.path.join(tmp, "train")

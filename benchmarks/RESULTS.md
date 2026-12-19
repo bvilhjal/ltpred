@@ -1,13 +1,12 @@
 # ltpred benchmark results
 
-The evidence ledger for the scripts in this directory. §§1–30 and §32 are
-simulation and cross-package results, each backed by a committed CSV beside its
-script except §17 and §18 (stdout only); §31 and §33 summarise JSON capsules
-under [`results/`](results/); §37 checks that the suite can fail. How to run and archive a benchmark is in the
-[README](README.md); `scripts/check_evidence.py` pins the release-defining
-numbers here to their artifacts. Nothing here is a timing or validation of the
-current source tree: each value applies to its recorded design and provenance,
-and should be refreshed after numerical or benchmark-source changes.
+Each measurement applies to the inputs and software recorded for that run.
+Most results in §§1–30 and §32 come from the CSVs beside the scripts.
+Tables 5.2 and 38.1 use the [report data](../report/evidence/), §§17–18 use
+archived logs, and §§31 and 33 use [JSON records](results/). Section 37
+checks whether the suite detects deliberately degraded results.
+The [README](README.md) explains how to preserve a new run.
+`scripts/check_evidence.py` checks the main claims against saved results.
 
 Bounds define the observation encoding (non-personalised, personalised pinned,
 interval case). Family-history inclusion distinguishes LT-FH++ (with
@@ -32,9 +31,12 @@ arm64); stack B is Python 3.10.20, NumPy 1.26.4, SciPy 1.15.3.
 | 2026-09-23 | v0.7.1 `5b42b13` | §21 throughput | BLAS 1 | one-minute load 2.1 |
 | 2026-09-09, 09-16, 09-23 | v0.6.1, dev, v0.7.1 | §31, §33, §31a | per capsule README | JSON capsules |
 | 2026-12-06 | v0.8.4 `999c56b`, benchmark edits recorded in `8af1c10` | §1 (second Gibbs seed), §4 (ten replicates), §30, §34, §37 (flip checks) | A, Numba 1 (`bench_ltfhplus_compare`) or 4, BLAS 1 | revision reruns against LTFGRS 1.2.0 under the corrected warm-up contract; one-minute load 2.11 → 4.73 in the last three minutes of the §30 rerun, so its timings are descriptive |
+| 2026-12-19 | `3bccf85` vs individual changes under review | §38 | standard CPython 3.14.6 with stack A libraries, one thread | warmed comparisons on a shared host |
+| 2026-12-20 | v0.8.5 | Table 5.2 | standard CPython 3.14.6 with stack A libraries, one thread | two fixed cohorts, 25 fitter seeds each |
 
-Runs before `run_manifest.jsonl` was reinstated on 2026-09-03 have no
-surviving per-run source record.
+The current run manifest begins on 3 September. Some earlier logs and
+commands survive in Git history, including §§17–18. The [file index](MANIFEST.md)
+distinguishes clean runs, matching historical files and missing provenance.
 
 Unless stated otherwise `±` is the standard error of a mean across independent
 simulated cohorts; tables labelled SD give the empirical across-cohort standard
@@ -68,9 +70,9 @@ screen applied under `sampling="population"`.
 | **Full personalised LT-FH++ adds independent-SNP NCP beyond matched ADuLT.** | Same age/sex/cohort proband bounds: ADuLT **1.049 ± 0.004×**, full LT-FH++ **1.194 ± 0.006×**; paired increment **+0.1454 ± 0.0155** NCP-ratio units (95% CI half-width). LT-FH++ adjusted calibration slope **1.004 ± 0.015**, mean PA/Gibbs agreement 0.99998. | 15 |
 | **Cohort-blind family thresholds inflate stratified-null λ_GC; cohort-aware thresholds do not.** | At a 4× lifetime-prevalence trend per 30 birth years: single-K **16.460 ± 0.399**, cohort-specific K **1.007 ± 0.040**; independent null SNPs near 1 for every method. Personalised CIP is a confounding-control device, not only a power tweak. | 13 |
 | **Sex-specific CIP improves stratum calibration, not proven adjusted independent-SNP NCP.** | Prespecified sex-only scenario: correct sex curves close the female-minus-male mean-score-error gap by **0.05016 ± 0.00095** (paired 95% CI); the adjusted NCP-ratio increment **0.0041 ± 0.0044** is unresolved. | 15 |
-| **A correctly specified posterior mean is self-calibrating; a wrong h² is not.** | Slope 1.006 ± 0.008 at K=0.05; assumed h² 0.2 to 0.8 sweeps it from 2.240 ± 0.015 to 0.678 ± 0.006 while ranking stays in 0.429–0.431. Use the score as a ranker or GWAS phenotype under a roughly right h²; its scale is E[g \| family] only at the h² it was computed at. | 12 |
+| **A correctly specified posterior mean is self-calibrating; a wrong h² is not.** | Slope 1.006 ± 0.008 at K=0.05; assumed h² 0.2 to 0.8 sweeps it from 2.240 ± 0.015 to 0.678 ± 0.006 while correlation with true liability stays in 0.429–0.431. Individual ranks can change. | 12 |
 | **A PGS and the family-history score are complementary.** | 50/50 train/test split, test R² against held-out g: **0.236 ± 0.009** (PGS), **0.170 ± 0.003** (classic LT-FH), **0.338 ± 0.009** (two-fold cross-fitted OLS on both). | 28 |
-| **The PA-FGRS mixture has a detectable but practically negligible ranking effect; case encoding dominates calibration.** | Four of ten paired Δcorr 95% CIs exclude zero; the largest shift is −0.00034 (95% CI ± 0.00011). Under threshold crossing pinned cases stay near slope 1; when onset only *tends* to track liability (ρ = 0.6) pinning over-conditions (0.93 under heavy censoring); the lifetime interval under-conditions (up to 1.20); an age-specific case interval over-disperses (≈ 0.83). | 16 |
+| **The PA-FGRS mixture has little effect on correlation with truth. Case encoding dominates calibration.** | Four of ten paired Δcorr 95% CIs exclude zero; the largest shift is −0.00034 (95% CI ± 0.00011). Under threshold crossing pinned cases stay near slope 1; when onset only *tends* to track liability (ρ = 0.6) pinning over-conditions (0.93 under heavy censoring); the lifetime interval under-conditions (up to 1.20); an age-specific case interval over-disperses (≈ 0.83). | 16 |
 | **Phenotype ascertainment pins the heritability fitter at the clamp.** | At true h² = 0 every phenotype-selected design returns h² = 1.0. IPW recovers a 50/50 case/control cohort from 1.000 to **0.468** (truth 0.5; weights up to 19) and a 20%-enriched cohort to **0.521** (3,000-family grid). Designs with zero inclusion probability in some stratum cannot be reweighted. | 29 |
 | **Variance-component point estimates need sampling uncertainty.** | The reported Monte Carlo SE is much smaller than the empirical across-cohort SD: use family bootstrap intervals. A constrained estimate at zero is a boundary estimate, not a false-positive rate. | 5, 6, 17 |
 
@@ -251,13 +253,14 @@ ratio and leaves the claim untouched; quote the Gibbs cells from Table 4.2.
 ## 5. Heritability fitting (`bench_fit_heritability.py`)
 
 **Table 5.1.** Twenty-five independent, unascertained population cohorts per
-cell, K=0.10, 3,000 families with parents + two siblings, distinct fitter seeds.
+cell, K=0.10, 3,000 families with parents and two siblings, distinct fitter seeds.
+The denominator is the median reported Monte Carlo SE. Ratios use unrounded inputs.
 
 | true h² | fitted mean | bias | empirical SD | reported MC SE | SD / MC SE |
 |---:|---:|---:|---:|---:|---:|
 | 0.2 | 0.201 | +0.001 | 0.037 | 0.0020 | 19× |
 | 0.4 | 0.387 | -0.013 | 0.055 | 0.0022 | 25× |
-| 0.6 | 0.577 | -0.023 | 0.063 | 0.0023 | 28× |
+| 0.6 | 0.577 | -0.023 | 0.063 | 0.0023 | 27× |
 | 0.8 | 0.786 | -0.014 | 0.061 | 0.0026 | 24× |
 
 At 3,000 families, empirical SD is 0.107 with parents only, 0.052 with parents +
@@ -265,7 +268,32 @@ two siblings, and 0.051 with the extended structure. The 4,000/8,000-family SDs
 are 0.038/0.040; their chi-square SD intervals overlap substantially, so the
 uptick is replicate noise, not evidence against 1/sqrt(N) scaling. The returned
 `h2_se` is within-run Monte Carlo error, not a sampling standard error; use
-`bootstrap_fit` for family-resampling intervals.
+`bootstrap_fit` for family-resampling intervals after checking convergence.
+
+**Table 5.2. What changes if we keep the families and vary only the fit seed?**
+We thresholded the same simulated liabilities at two prevalences
+(3,000 independent families, parents and two siblings, h² = 0.20).
+Each HE mean averages 25 fits. SD measures their spread. RMS is the root
+mean square of their reported Monte Carlo SEs. The pairwise SE is a
+family-clustered sampling SE.
+
+| K | HE mean | SD across seeds | RMS reported SE | SD / RMS | Pairwise h² (SE) |
+|---:|---:|---:|---:|---:|---:|
+| 0.01 | 0.963 | 0.0260 | 0.0087 | 2.99 | 0.233 (0.163) |
+| 0.10 | 0.118 | 0.0021 | 0.0016 | 1.30 | 0.110 (0.038) |
+
+At K = 0.01 the HE runs clustered near the upper boundary, far from the
+generating value. More precise simulation of a fixed point need not bring
+it closer to the truth. Neither row measures average bias across cohorts.
+For rare binary traits satisfying the sampling and threshold assumptions,
+start with the [pairwise fit](../docs/inference.md#deterministic-pairwise-fitting).
+
+The [individual estimates](../report/evidence/fixed_cohort.json) include
+source hashes, seeds and settings. Run
+`python benchmarks/bench_fit_heritability.py --fixed-cohort --prev .01`
+and save the CSV before repeating with `--prev .10`. Both runs used data
+seed 100, fit seeds 100100–100124, 1,500 updates, 500 discarded and five
+sweeps per update. See the [reproduction notes](../report/README.md#fixed-cohort-check).
 
 ## 6. A+C variance components (`bench_variance_components.py`)
 
@@ -442,10 +470,10 @@ cell, but the rare-disease top decile blocks a universal calibration claim.
 | 0.6 | 0.864 ± 0.007 | 0.430 ± 0.004 | 0.862 ± 0.025 | 0.058 ± 0.006 |
 | 0.8 | 0.678 ± 0.006 | 0.429 ± 0.004 | 0.678 ± 0.020 | 0.135 ± 0.006 |
 
-Ranking barely changes (corr 0.429–0.431, SE ≤ 0.004) while the slope sweeps
-from 2.240 ± 0.015 to 0.678 ± 0.006: ranking-robust, scale-fragile. A
-realised/predicted ratio above 1 means the score under-predicted the realised
-top decile, not that it overstated it.
+Correlation with true genetic liability changes little (0.429–0.431,
+SE ≤ 0.004), while the slope falls from 2.240 ± 0.015 to 0.678 ± 0.006.
+The correlation gives no guarantee that two people retain their order.
+A realised/predicted ratio above 1 indicates underprediction in the top decile.
 
 ## 13. Cohort confounding (`bench_confounding.py`)
 
@@ -639,16 +667,21 @@ mean ± SE with t-based 95% CI half-width, 5 replicates.
   model.* Under threshold crossing pinned cases give slope 0.98-1.00, the
   lifetime interval loses onset-age information (up to 1.20) and the
   age-specific interval over-disperses (0.83). At ρ = 0.6 the pin
-  over-conditions (0.93 MID / 0.97 OLD: the *wrong* encoding)
+  gives a slope below one (0.93 MID / 0.97 OLD)
   while the lifetime interval still under-conditions (MID 1.13, between
   crossing 1.20 and stochastic 1.03).
-- *Guidance.* Pin cases at their onset threshold only where the crossing model
-  is believed; use the lifetime interval when onset ages are unreliable or only
-  partly liability-dependent.
+- *Guidance.* Pin onset when threshold crossing is a defensible model.
+  If timing partly reflects liability, compare encodings. In Table 16.3
+  the lifetime-interval slopes at mid-life were further from one than
+  the pinned slope. Independent timing in Table 16.2 is a different design.
 
 ## 17. Inference-machinery calibration (`bench_inference_calibration.py`)
 
-*Stdout only: no archived artifact; the values below are the only record.*
+The values in Table 17.1 are historical aggregates. The [31 July log](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_logs/20260731T190446.729853Z-bench_inference_calibration-34156.stdout.log)
+covers rows 1–3 and the [10 August log](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_logs/20260810T204547.931547Z-bench_inference_calibration-75920.stdout.log)
+covers row 4. Both match their recorded checksums. The corresponding
+[July](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_manifest.jsonl#L9) and [August](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_manifest.jsonl#L32)
+runs used edited trees and saved no individual replicates.
 
 **Table 17.1.** R = 25 independent datasets per panel (n_boot = 50, reduced fit
 iterations). Rows 1–3: A-only data, 400 families (proband + parents + sib),
@@ -663,43 +696,48 @@ R, n_fam, n_boot and fit settings). Intervals are Clopper–Pearson two-sided 95
 | MCEM OPG SE | mean SE 0.127 vs across-dataset SD 0.136 (ratio 0.93) | — | point estimate mean A = 0.502 (truth 0.5) |
 | Type-I, `test_genetic_correlation` | 0/25 rejections at 0.05 | 0.00–0.14 | p mean 0.577, median 0.569, min 0.059 |
 
-No anti-conservatism: the component test is if anything mildly conservative at
-this resolution (a uniform null would give mean 0.5, min ~0.04), and the
-phenotypic correlation is not mistaken for a genetic one. The bootstrap SE is
-mildly conservative, consistent with the slight over-coverage. The internal
-`h2_se` is a within-dataset Monte-Carlo diagnostic that substantially
-understates the across-dataset SD (`ltpred/fit.py` `FitResult`; the >5x gap is
-locked by `test_bootstrap_fit_scalar_and_calibration`), so the bootstrap
-remains the right route. The OPG SE is close to the sampling SD at this design,
-slightly narrow. R = 25 bounds the resolution (a true 10% Type-I rate would
-show 0/25 with ~7% chance): read "no gross miscalibration", not proof of exact
-calibration.
+With 25 datasets, zero rejections is compatible with a Type-I error rate as
+high as 14%. These results cannot establish nominal coverage. The bootstrap
+resamples families. The internal `h2_se` measures within-fit variability and
+can itself be too small when adjacent batches are dependent.
+
+The early driver seeded family resampling but left the stochastic estimator
+unseeded. In the two-trait simulation, different linear algebra builds could
+also choose different bases for the same covariance matrix. A seed alone
+cannot recreate those cohorts. In a check of the two Python 3.14.6 builds
+on the same Mac, 8,820 of 100,000 binary statuses differed before the
+change. With the new factor all 100,000 agreed. This checks reproducibility.
+Table 17.1 still describes the historical streams. A new four-panel
+calibration study remains outstanding.
+
+For a new run, pass `--out benchmarks/bench_inference_calibration.csv` to
+retain the data, fit and resampling seeds, settings and outcomes. Part 2
+now fixes one fit seed per cohort throughout its bootstrap. The static
+multi-trait simulation and the parametric null draws use Cholesky factors.
 
 ## 18. Model-misspecification stress (`bench_misspecification.py`)
 
-*Stdout only: no archived artifact; the values below are the only record.*
+The [original log](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_logs/20260731T190241.684294Z-bench_misspecification-33705.stdout.log)
+gives means and SEs for all six arms. The [run record](https://github.com/bvilhjal/ltpred/blob/35871852dd2c671d32b96e5d63e43277863a4adb/benchmarks/run_manifest.jsonl#L6)
+identifies a modified checkout. Individual replicates are unavailable.
 
 **Table 18.1.** One assumption violated at a time; 8,000 families, 5
 replicates, PA, classic case/control bounds, h2 = 0.5, true prevalence 0.10.
 
-| arm | corr | slope |
+| arm | correlation ± SE | slope ± SE |
 |---|---|---|
-| control | 0.4983 | 1.0002 |
-| heavy-tail env (t_5) | 0.4820 | 0.9898 |
-| assortative mating (phenotypic rho ~ 0.3) | 0.4915 | 0.9741 |
-| sibship shared env (c2 = 0.15, unmodeled) | 0.4934 | 0.9776 |
-| wrong prevalence 0.05 (true 0.10) | 0.4982 | 0.8886 |
-| wrong prevalence 0.20 (true 0.10) | 0.4980 | 1.1328 |
+| control | 0.4983 ± 0.0045 | 1.0002 ± 0.0090 |
+| heavy-tail env (t_5) | 0.4820 ± 0.0024 | 0.9898 ± 0.0049 |
+| assortative mating (phenotypic rho ~ 0.3) | 0.4915 ± 0.0017 | 0.9741 ± 0.0035 |
+| sibship shared env (c2 = 0.15, unmodeled) | 0.4934 ± 0.0043 | 0.9776 ± 0.0071 |
+| wrong prevalence 0.05 (true 0.10) | 0.4982 ± 0.0045 | 0.8886 ± 0.0081 |
+| wrong prevalence 0.20 (true 0.10) | 0.4980 ± 0.0045 | 1.1328 ± 0.0101 |
 
-**Verdict: structurally robust; prevalence is the calibration hazard.** Heavy
-tails, generative assortative mating and an unmodeled sibship environment each
-move the slope by only 0.01-0.03 (in the direction theory predicts: familial
-resemblance over-credited to genes). The ranking cost is small but not uniformly
-negligible: assortative 0.007, sibship 0.005, heavy-tail 0.016 (0.4983 +/-
-0.0045 vs 0.4820 +/- 0.0024), about 3% of the control correlation and roughly
-3 SE — real if minor. A factor-2 prevalence/threshold error moves the slope to
-0.89-1.13: the risk the personalised CIPs of LT-FH++ exist to remove, and the
-reason threshold provenance matters more than model refinement here.
+In these six arms, halving or doubling the assumed prevalence moved the
+slope furthest from one. The heavy-tailed environment reduced correlation
+with genetic liability by 0.0163. The SEs describe each mean separately.
+The saved summaries cannot establish uncertainty in paired differences
+or show which families changed rank.
 
 ## 19. CIP estimation from follow-up records (`bench_cip_estimation.py`)
 
@@ -806,7 +844,7 @@ calibration slope of future on score is 0.19 ± 0.02.
 
 | contrast | difference | 95% CI |
 |---|---:|---:|
-| degree 3 − degree 1, corr | **+0.0451 ± 0.0092** | [+0.020, +0.071] |
+| degree 3 − degree 1, corr | **+0.0451 ± 0.0092** | [+0.019, +0.071] |
 | estimated − oracle CIP, corr | +0.0003 ± 0.0003 | [-0.0006, +0.0012] |
 | (b) − (a), corr | **+0.0436 ± 0.0220** | [-0.018, +0.105] |
 | (b) − (a), AUC | **+0.0429 ± 0.0248** | [-0.026, +0.112] |
@@ -1125,7 +1163,7 @@ marginal Z-scored weights (the LDpred-infinitesimal limit with independent
 SNPs; the optional `--pgs-backend ldpred3` agreed to within 0.002 correlation
 on a shared replicate); the family-history score is classic LT-FH by PA (no
 age/sex/cohort structure here; §15 covers the personalised case; PA matches
-Gibbs to corr ≥ 0.997, §1). The script
+Gibbs to mean corr ≥ 0.9995 in each cell, §1). The script
 docstring has the full construction. `±` is replicate SE.
 
 **Table 28.1.** GWAS arms on the train cohort (NCP ratios, as in §4).
@@ -1407,14 +1445,11 @@ below `tol` — so ltpred's Gibbs now has a same-package comparator at an equal
 budget. The lock gained that arm (`--no-ltfgrs-gibbs` restores the three-arm
 design); it is seeded per replicate, because unlike PA it is stochastic.
 
-**The time contract was corrected.** Every arm used to warm up on the first 8
-families and then time the full 200-family call. ltpred's PA switches from the
-serial to the parallel kernel at 128 families, so the warm-up never reached the
-kernel the timed call uses, and part of a ~129 ms one-off load landed in the
-measurement. On the current tree the old contract reports PA at 15.3 ms and the
-LTFGRS-PA fold at **117×**; under the corrected contract (full-size warm-up,
-then an identical second call, warm-up recorded as `seconds_*_warmup_full`) the
-same families give 1.0 ms and **1854×**. The committed 1425× is therefore not a
+**Warm-up size matters.** At v0.8.4 PA switched kernels at 128 families.
+Warming up on eight families left the parallel kernel cold. The timed call
+on 200 families took 15.3 ms (**117×**). In the full-size run, warm-up
+itself took 128.7 ms and the following call took 0.952 ms (**1854×**).
+The difference between the two timed calls was about 14.3 ms. The committed 1425× is therefore not a
 cold-call artefact: it was measured on the v0.4.1 tree (2026-08-20), which had
 no kernel switch at 128 families, so its eight-family warm-up was enough. The
 30% difference to the corrected rerun comes from both sides — ltpred's warm PA
@@ -1430,7 +1465,7 @@ what the report figures and the seminar deck now draw.
 
 | Pair | corr | RMSE |
 |---|---:|---:|
-| ltpred PA vs LTFGRS 1.2.0 PA | 1.0000 ± 0.0000 | 0.00008 ± 0.00000 |
+| ltpred PA vs LTFGRS 1.2.0 PA | 1.0000 ± 0.0000 | 0.00008 ± 0.00001 |
 | ltpred Gibbs vs LTFHPlus 2.2.0 Gibbs | 0.9999 ± 0.0000 | 0.0040 ± 0.0000 |
 | ltpred Gibbs vs LTFGRS 1.2.0 Gibbs | 0.9999 ± 0.0000 | 0.0040 ± 0.0001 |
 | LTFHPlus 2.2.0 Gibbs vs LTFGRS 1.2.0 Gibbs | 0.9998 ± 0.0000 | 0.0051 ± 0.0001 |
@@ -1444,7 +1479,7 @@ Monte-Carlo noise, and ltpred sits inside it.
 
 | Arm | warm s | warm-up (first call) s | peak RSS (MiB) |
 |---|---:|---:|---:|
-| LTFHPlus 2.2.0 Gibbs | 9.878 ± 0.072 | 9.854 ± 0.106 | 440.5 ± 0.9 |
+| LTFHPlus 2.2.0 Gibbs | 9.878 ± 0.072 | 9.854 ± 0.105 | 440.5 ± 0.9 |
 | LTFGRS 1.2.0 Gibbs | 9.997 ± 0.074 | 9.907 ± 0.070 | 435.1 ± 0.8 |
 | LTFGRS 1.2.0 PA | 1.763 ± 0.010 | 1.791 ± 0.013 | 367.1 ± 1.3 |
 | ltpred Gibbs | 5.900 ± 0.034 | 6.011 ± 0.025 | 179.8 ± 0.1 |
@@ -1798,6 +1833,53 @@ the NCP ratio to zero and F3 moves the slope by more than a full unit — so
 these checks prove the metrics are wired to the right quantities, not that the
 suite is finely calibrated.
 
+## 38. Which changes saved time?
+
+We compared each change separately with `3bccf85` on synthetic inputs.
+We warmed each implementation and repeated the baseline to measure host
+variation. These timings describe the individual changes during development.
+They cannot be multiplied together or applied to the historical R comparisons.
+
+**Table 38.1. Median paired baseline time divided by revised time.**
+Brackets give the middle half of the paired ratios. The
+[call times](../report/evidence/review_timings.json) are in seconds, paired
+by position. The PA and register comparisons use the first baseline as the
+numerator. The fitting and Gibbs comparisons average both baseline calls
+within each repeat. All used one thread on a shared Apple M2 Pro.
+
+| Workload | Repeats | Time ratio [IQR] |
+|---|---:|---:|
+| PA, 10,000 families, 20 roles, two repeated pin patterns | 7 | 15.60 [15.46, 16.27] |
+| PA, 10,000 families, 15 roles, no pins | 7 | 0.95 [0.94, 0.98] |
+| PA, 10,000 families, 4 of 40 roles observed | 7 | 0.97 [0.96, 1.07] |
+| Register, 300 probands, 4 generations | 5 | 1.39 [1.26, 1.67] |
+| Register, 300 probands, 5 generations | 5 | 1.67 [1.59, 1.84] |
+| Register, 300 probands, 6 generations | 5 | 15.29 [14.93, 18.21] |
+| Pairwise, 32,000 families, 1 trait | 5 | 2.29 [2.23, 2.35] |
+| Pairwise, 32,000 families, 5 traits | 5 | 1.74 [1.73, 1.75] |
+| Gibbs, 88 families requiring sampling, 4,000 retained draws | 20 | 1.05 [0.95, 1.13] |
+
+**Repeated pins.** The proband and one of two parents had exact observations.
+Each remaining relative was missing independently with probability 0.25.
+Reusing the two Gaussian reductions reduced peak traced allocation from
+5.06 to 4.63 MB. The largest absolute change in a moment was 3.33 × 10⁻¹⁶.
+The two other PA workloads and sampled Gibbs showed no clear improvement
+relative to repeated baseline calls.
+
+**Deeper pedigrees.** We sampled the youngest generation and scored the
+same probands for GWAS to degree three. The six-generation register
+contained 30,638 people. The revised choice of kinship algorithm and
+compiled matrix fill reduced median process peak memory from 271.1 to
+209.5 MiB. All scores, variances and counts agreed exactly. In the
+four-generation run the two baselines differed by up to 1.42-fold.
+These are computational tests. Follow-up ended in 2025 and some of the
+youngest simulated people had no follow-up time.
+
+**Fitting.** Each family had a proband, both parents and one sibling.
+Reusing validated bounds saved work in the single-trait fit. Updating
+only the active score columns saved work in the joint fit. All fields of
+both fitted results matched the baseline exactly.
+
 ## Historical report changes
 
 The dated record of reruns, corrections and re-derivations of this ledger is in
@@ -1812,8 +1894,8 @@ Table 0.1 gives the provenance of the values now shown.
   and its sex isolation five; tail calibration remains noisier than paired
   score contrasts.
 - Component-test Type-I error, bootstrap coverage and MCEM SEs (§17) are
-  calibrated only at R = 25 resolution ("no gross miscalibration"), and §17 and
-  §18 have no archived artifact.
+  imprecisely estimated at R = 25. The original §17 and §18 runs left
+  no per-replicate artifacts.
 - The LTFHPlus / LTFGRS classic lock (§30) and the personalised/mixture lock
   (§34) are 200 equal nuclear families each: no pedigree-size sweep, no
   ADuLT arm, no multi-trait table.

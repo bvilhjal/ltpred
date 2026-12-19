@@ -10,6 +10,7 @@ from scipy.special import ndtr
 from scipy.stats import norm
 
 from ltpred.family import Family, Member
+from ltpred import pairwise
 from ltpred.pairwise import fit_pairwise, _pair_probabilities, _criterion
 
 
@@ -81,6 +82,35 @@ def test_exact_table_mle_and_independent_binomial_sandwich_oracle():
     assert result.inference_status == "interior_cluster_sandwich"
     assert not result.at_boundary
     assert result.n_families == result.n_pairs == 1000
+
+
+def test_pairwise_tabs_reuse_validated_member_bounds(monkeypatch):
+    families = table_families([30, 20, 20, 30])
+    for family in families[1::2]:
+        family.members.reverse()
+        member = family.members[0]
+        member.lower = np.array([member.lower])
+        member.upper = np.array([member.upper])
+    families.insert(1, Family("missing", [Member("m", -np.inf, np.inf),
+                                          Member("o", -np.inf, 5e-10)]))
+    families.insert(2, Family("different structure", [Member("o", -np.inf, 0.)]))
+    stack = pairwise._member_bounds
+
+    class StackedBound:
+        def __array__(self, dtype=None, copy=None):
+            raise AssertionError("bounds have already been stacked and validated")
+
+    def consume_bounds(families, n_pheno):
+        stacked = stack(families, n_pheno)
+        for family in families:
+            for member in family.members:
+                member.lower = member.upper = StackedBound()
+        return stacked
+
+    monkeypatch.setattr(pairwise, "_member_bounds", consume_bounds)
+    result = fit_pairwise(families, sampling="population", tol=1e-12)
+    assert result.n_pairs == 100
+    assert result.components["A"] == pytest.approx(2 * math.sin(.1 * math.pi), abs=2e-7)
 
 
 def test_default_rare_disease_fit_finds_the_boundary_mle():

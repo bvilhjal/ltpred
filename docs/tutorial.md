@@ -190,7 +190,10 @@ parents are 0 because every parent id was in the table.
 `use="prediction"` scores at an index time: it hides the proband's own
 diagnosis and every relative's diagnosis made after that date. It needs a
 calendar: `birth_time` for every person, `index_time` for every proband.
-Those two arrays have different lengths.
+Those two arrays have different lengths. This simulation follows everyone
+from birth. For a register with delayed entry, pass `age_entry` in the same
+order as `ids` and restrict the analysis to probands who are disease-free
+and under observation at the landmark.
 
 ```python
 at_risk = cohort.onset > INDEX_AGE          # still undiagnosed at the cut

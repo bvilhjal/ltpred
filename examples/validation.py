@@ -192,7 +192,7 @@ def main():
     print(f"Lee: observed-scale 0.20 at K={K} -> liability-scale {f['lee']:.3f}")
     print("pass the study case fraction as prop_cases when the sample is ascertained")
     fit = fit_heritability(
-        sim.families, n_iter=250, burn_in=80, seed=SEED, sampling="population",
+        sim.families, seed=SEED, sampling="population",
     )
     f["fit_h2"], f["fit_h2_se"] = float(fit.h2), float(fit.h2_se)
     print(f"fitted h2 {fit.h2:.3f}  (truth {H2}; within-dataset MC se {fit.h2_se:.4f})")
@@ -348,8 +348,8 @@ def main():
         print(f"{label:14} predicted {pm:.4f} +/- {pse:.4f}   "
               f"observed {om:.4f} +/- {ose:.4f}   "
               f"gap {d.mean():+.4f} +/- {dse:.4f} ({abs(d.mean()) / dse:.1f} SE)")
-    print("calibrated overall and in both tails; a single seed can look off by")
-    print("2-3 SE, so do not read one replicate as a bias")
+    print("These three averages are consistent with calibration in this simulation.")
+    print("The bottom decile is a subset of families tied at the lowest risk.")
     print("not valid for use II: there the proband's own status is already in D_F")
 
     print("\n== On real data, step 2 is a CIP, not one K ==")

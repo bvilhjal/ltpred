@@ -297,7 +297,7 @@ class NewOptionsTests(unittest.TestCase):
         res = fit_genetic_correlation_decay(_simulate(300, seed=5), n_em=8,
                                             n_draw=30, burn=15, m_iter=40,
                                             seed=7, sampling="population")
-        self.assertIsInstance(bool(res.converged), bool)
+        self.assertIsInstance(res.converged, bool)
         self.assertEqual(len(res.negq), res.n_iter)
         self.assertIn("negq", res.traces)
 

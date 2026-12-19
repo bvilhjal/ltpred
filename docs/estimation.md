@@ -64,7 +64,7 @@ halves bound storage while accumulators remain float64. The
 | `res.fam_ids`, `res.pids` | family ids and proband join keys, aligned to input families |
 | `res.est["genetic"]` | posterior-mean genetic-liability score |
 | `res.est["full"]` | full-liability estimate, if requested |
-| `res.se["genetic"]` | Gibbs batch-means **Monte-Carlo** SE; zero for deterministic PA and quadrature |
+| `res.se["genetic"]` | **Monte Carlo** SE from Gibbs batch means, zero for analytic rows, PA and quadrature |
 | `res.var["genetic"]` | **posterior** conditional variance, not an SE that shrinks with numerical effort |
 | `res.quadrature_error[...]` | largest mean/variance change over the last two refinements; not an error bound |
 | `res.quadrature_nodes[...]` | nodes per active factor dimension; zero for an analytic answer |
@@ -102,8 +102,10 @@ covariance; it does not estimate them as a side effect.
   contains that diagnosis and is not a leakage-free predictor.
 - **Family-history prediction:** leave own status uninformative and censor every
   relative at the prediction landmark. A relative born at `b` is observed only
-  to age `t - b`. Only `estimate_liabilities(use="prediction")` applies this
-  calendar censoring for you.
+  to age `t - b`. Use `estimate_liabilities(use="prediction")` for calendar
+  censoring. Give `age_entry` per person for delayed follow-up. A relative
+  who enters after the landmark contributes kinship alone. Restrict prospective
+  evaluation to probands labelled `disease_free_and_followed`.
 - **Combining with a PGS:** fit a separate downstream model in the target
   population; do not add uncalibrated scores. Existing studies report
   complementarity between family-history and SNP predictors
@@ -154,13 +156,16 @@ family pattern; the family bootstrap does not correct ascertainment. See
 
 ## Choosing Gibbs vs Pearson–Aitken
 
-Both engines target the same posterior mean. Gibbs converges to it as draws
-increase, up to two numerical conventions: bounds narrower than `1e-8` are
-held as pins, and intervals beyond about 38 SD use a tail inverse without the
+Without a censoring mixture, both engines target the same posterior mean.
+If all informative observations are exact pins, Gibbs returns analytic
+conditional moments without drawing samples. Otherwise, Gibbs converges
+as draws increase, subject to two numerical conventions. It holds intervals
+narrower than `1e-8` fixed, and beyond about 38 SD uses a tail inverse without the
 Mills-ratio correction (relative error about `4e-7` in the mean above 40 SD).
-No-mixture PA conditions pins jointly and marginalises
-uninformative rows first; it is exact with zero or one remaining interval and
-a sequential two-moment approximation otherwise. When returned, PA `se` is zero
+PA conditions on exact pins before folding intervals, including for families
+with censored-control mixtures. Without a mixture the result is exact with
+zero or one remaining interval. With several, PA keeps only the first two
+moments after each fold. When returned, PA `se` is zero
 because there is no Monte Carlo sampling. PA gives no error bound for the
 approximation.
 
@@ -175,9 +180,11 @@ approximation.
 | censoring mixture | not implemented | `use_mixture=True` |
 | typical use | multi-trait and sampling cross-checks | single-trait production scoring |
 
-On benchmarked no-mixture structures, PA and Gibbs genetic estimates had
-correlation ≥ 0.997. To assess individual score differences, compare genetic
-means on the same bounds and covariance. Use the
+Without mixtures, the lowest mean PA–Gibbs correlation across the 27 cells
+in §1 was 0.99951. The lowest single-seed correlation in §14 was 0.99916.
+These correlations can hide individual differences. Compare both means and
+posterior variances on the same bounds and covariance, including all-control
+families when heritability and prevalence are high. Use the
 [quadrature cross-check below](#nuclear-family-quadrature) within its scope.
 For other no-mixture pedigrees, use Gibbs with several seeds and Monte Carlo
 SEs small relative to the differences that matter for your analysis. Include
@@ -190,13 +197,15 @@ than separately observed sibling intervals, so it is not the input model here
 ([2020](https://doi.org/10.1038/s41588-020-0613-6)).
 
 Use `rtmvnorm_gibbs` directly only when retained TMVN draws are required; the
-high-level estimator returns summaries. Batch means estimate MC precision, not
-a proof of stationarity: difficult bounds still warrant independent seeds and
-longer chains.
+high-level estimator returns summaries. With `n_sim=100`, each round supplies
+only ten batches and can underestimate Monte Carlo error. For precision checks
+start with at least 1,000 draws (about 30 batches), compare independent seeds
+and lengthen the chains. Small SEs alone cannot establish stationarity.
 
 ### Fold order
 
-PA processes non-target intervals from the last row to the first, then the
+After conditioning on pins, PA processes non-target intervals from the last
+row to the first, then the
 target interval. The object and role-array APIs sort the supplied roles by name.
 `estimate_liabilities` orders pedigree members by distance from the proband
 and then by the string form of their IDs. Distinct string forms give the same
@@ -255,6 +264,10 @@ dimension. Nonconvergence raises with the failing row (under the object API,
 its index within its role-set group). `q.error` is the larger of those changes,
 not a certified error bound. Analytic answers use zero nodes. The object API
 exposes the same diagnostics as `quadrature_error` and `quadrature_nodes`.
+At high heritability (e.g. `h2=0.9`) the 128-node default can stop a call
+before all families converge. Retry with `max_nodes=256` or `512` on arrays
+or `quadrature_max_nodes` on objects. With two active factors, doubling the
+resolution quadruples the grid size.
 
 ## Scaling to large cohorts
 
@@ -273,14 +286,17 @@ est, var = estimate_liability_pa_arrays(
 The warmed grid that shipped with v0.4.0 (four threads;
 `benchmarks/bench_scaling.csv`, commit `1684fc5`) measured **13–29× faster than the object path at 2.02–6.29 million**
 already-aligned families/s. With a shared covariance, PA can reuse the
-conditional covariance for families with the same pattern of pinned, absent
-and interval observations. Batches with many distinct patterns perform many
-separate reductions, which can dominate runtime even with multiple Numba
-threads.
+conditional covariance across families with the same pinned roles, even
+when different relatives are missing. Distinct pin sets still require separate
+reductions.
 
-`estimate_liability_gibbs_arrays`
-provides the corresponding Gibbs interface. Call `ltpred.set_num_threads(n)`
-to control Numba workers and warm the JIT before timing.
+`estimate_liability_gibbs_arrays` provides the corresponding Gibbs interface.
+Call `ltpred.set_num_threads(n)` to control parallel Numba kernels and warm
+the JIT on the full workload before timing. On a read-only installation,
+set `NUMBA_CACHE_DIR` to a writable job directory before import, for example
+`export NUMBA_CACHE_DIR="$TMPDIR/numba"` when the scheduler sets `TMPDIR`.
+If Numba cannot locate a writable disk cache, kernels compile in memory
+for each process.
 
 The chunked and batch drivers bound kernel working memory:
 
@@ -319,6 +335,21 @@ output checks are in [RESULTS §31](https://github.com/bvilhjal/ltpred/blob/main
 For large simulated registers, `simulate_register_liabilities(method="mendelian")`
 avoids the dense relationship matrix and factorisation; it preserves the model,
 including inbreeding, but not dense-method seeded draws.
+
+### Scoring a register in parallel
+
+`estimate_liabilities` visits probands serially. For a job array with `n`
+tasks, give task `j` (numbered from zero) the slice `probands[j::n]`
+and, for prediction, `index_time[j::n]`. Give **every** task the full
+pedigree and person-level columns, including `age_entry`. Otherwise the task
+can lose relatives. Write one output per task, join by proband ID and
+restore the requested order. Check that the join has exactly one row per ID.
+
+Each process builds its own graph. In a synthetic register test at `3bccf85`,
+process memory including the caller's ID lists grew by about 1.16 kB per
+person up to one million people. Extrapolating to eight million gives roughly
+9 GiB per process before allowing for additional columns, outputs or large
+sibships. Measure a representative shard before choosing concurrency.
 
 ## Multiple correlated traits
 
@@ -416,7 +447,7 @@ deterministic reference where available.
 | column-name arguments | pass the columns themselves |
 | `$genetic_est` | `res.genetic` |
 | LTFGRS PA `$var` | `res.var["genetic"]`, not `res.se` (zero under deterministic PA) |
-| `future::plan(multisession, workers = n)` | `ltpred.set_num_threads(n)` |
+| `future::plan(multisession, workers = n)` | `ltpred.set_num_threads(n)` for parallel batch kernels. [Split probands](#scoring-a-register-in-parallel) for the register driver. |
 
 Role labels are unchanged except children: write `c<group>.<idx>`; children in
 different partner groups are half sibs. ltpred ships no igraph-style pedigree

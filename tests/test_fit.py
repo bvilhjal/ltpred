@@ -24,6 +24,7 @@ def test_missing_phenotypes_cannot_identify_components(components):
         fit_heritability(fams, n_iter=10, burn_in=3, sampling="population")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("h2_true", [0.3, 0.6])
 def test_recovers_simulated_heritability(h2_true):
     sim = simulate_under_LTM_single(fam_vec=["m", "f", "s1", "s2"], h2=h2_true,
@@ -139,18 +140,20 @@ def test_overlapping_pids_raise_and_unique_or_missing_pids_pass():
 def test_variance_components_additive_matches_heritability():
     # single-component fit == fit_heritability (same data-augmentation)
     sim = simulate_under_LTM_single(fam_vec=["m", "f", "s1", "s2"], h2=0.5,
-                                    n_sim=1500, pop_prev=0.1, seed=2)
+                                    n_sim=150, pop_prev=0.1, seed=2)
     vc = fit_variance_components(
-        sim.families, ("A",), n_iter=500, burn_in=150, seed=1,
+        sim.families, ("A",), n_iter=40, burn_in=12, seed=1,
         sampling="population")
     he = fit_heritability(
-        sim.families, n_iter=500, burn_in=150, seed=1,
-        sampling="population").h2
-    assert vc.components["A"] == pytest.approx(he, abs=1e-12)
+        sim.families, n_iter=40, burn_in=12, seed=1,
+        sampling="population")
+    assert vc.components["A"] == pytest.approx(he.h2, abs=1e-12)
     assert vc.residual == pytest.approx(1.0 - sum(vc.components.values()))
-    assert vc.traces["A"].shape == (350,)
+    assert vc.traces["A"].shape == (28,)
+    np.testing.assert_allclose(vc.traces["A"], he.samples, rtol=0.0, atol=1e-12)
 
 
+@pytest.mark.slow
 def test_variance_components_recovers_A_and_C():
     # additive + common-environment: multiple HE regression separates them.
     # simulate liabilities with a full-sib shared-environment component directly.
@@ -254,6 +257,18 @@ def test_bootstrap_fit_vector_statistic():
     assert bs.estimate.shape == (2,)
     assert bs.se.shape == (2,) and np.all(bs.se > 0)
     assert bs.ci_low.shape == (2,) and bs.ci_high.shape == (2,)
+
+
+def test_bootstrap_fit_percentile_interval_and_sample_sd():
+    from ltpred import bootstrap_fit
+
+    families = [Family(i) for i in range(5)]
+    result = bootstrap_fit(families, lambda f: np.mean([x.fam_id for x in f]),
+                           n_boot=16, seed=2, ci_level=0.8)
+    assert result.estimate == 2.0
+    assert result.ci_low == pytest.approx(np.percentile(result.samples, 10.0), rel=1e-13)
+    assert result.ci_high == pytest.approx(np.percentile(result.samples, 90.0), rel=1e-13)
+    assert result.se == pytest.approx(result.samples.std(ddof=1), rel=1e-13)
 
 
 def test_bootstrap_fit_rejects_one_family_and_bad_ci_level():
@@ -704,6 +719,7 @@ def test_population_case_rate_guard_covers_variance_components():
                                 sampling="population")
 
 
+@pytest.mark.slow
 def test_ipw_recovers_h2_under_case_control_ascertainment():
     # The augmentation for a GIVEN family with GIVEN statuses is already the
     # right conditional distribution; selection breaks the *mix* of families,

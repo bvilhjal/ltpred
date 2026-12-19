@@ -743,8 +743,10 @@ def test_every_estimator_warns_when_covariance_is_corrected(call):
     # nudge, not just the multi-trait Gibbs one
     fam = [Family("f1", [Member("o", 1.0, np.inf), Member("m", -np.inf, 1.0)])]
     lo, hi = np.array([[1.0, -np.inf]]), np.array([[np.inf, 1.0]])
-    with pytest.warns(RuntimeWarning, match="nudged to strict positive definiteness"):
+    with pytest.warns(RuntimeWarning, match="nudged to strict positive definiteness") as repairs:
         call(fam, lo, hi)
+    assert "1 step" in str(repairs[0].message)
+    assert "off-diagonal" in str(repairs[0].message) and "0.99" in str(repairs[0].message)
 
 
 _BURN_IN = "burn_in must be a non-negative integer"
@@ -1383,3 +1385,41 @@ def test_families_from_columns_keeps_tuple_ids_as_single_keys():
     assert [f.fam_id for f in families] == [(1, "x"), (2, "y")]
     assert families[0].members[0].pid == ("a", 1)
     assert list(estimate_liability(families, h2=.5).pids) == [("a", 1), ("b", 1)]
+
+
+@pytest.mark.parametrize("column", ["fam_id", "role", "lower", "upper", "pid", "K_i", "K_pop", "aod"])
+def test_flat_columns_require_row_axis(column):
+    columns = dict(fam_id=[1], role=["o"], lower=[1.], upper=[np.inf])
+    columns[column] = np.asarray("o" if column == "role" else 1.)
+    with pytest.raises(ValueError, match=column):
+        families_from_columns(**columns)
+
+
+@pytest.mark.parametrize("names", [[1, "1"], "ab"])
+def test_phen_names_must_be_distinct_as_output_keys(names):
+    family = Family(1, [Member("o", [1., 2.], [1., 2.])])
+    with pytest.raises(ValueError, match="phen_names"):
+        estimate_liability([family], [.25, .5], phen_names=names,
+                           genetic_corrmat=np.eye(2), full_corrmat=np.eye(2),
+                           seed=41, n_sim=10, burn_in=0)
+
+
+@pytest.mark.parametrize("field", ["A", "h2"])
+def test_kinship_estimator_rejects_masked_model_inputs(field):
+    inputs = dict(A=np.eye(2), h2=.5, lower=[-np.inf, 1.], upper=[np.inf, 1.])
+    inputs[field] = np.ma.array(inputs[field], mask=True)
+    with pytest.raises(ValueError, match="masked"):
+        estimate_liability_from_kinship(**inputs)
+
+
+def test_member_cache_skips_canonical_ids_and_honours_reassignment():
+    own = Member("o", -np.inf, 1., pid=1)
+    other = Member("m", -np.inf, 1.)
+    family = Family(1, [own, other])
+    estimate_liability([family], .5)
+    assert all("_pid_key_cache" not in vars(m) for m in family.members)
+    own.pid = " ABC "
+    estimate_liability([family], .5)
+    other.pid = b"ABC"
+    with pytest.raises(ValueError, match="more than once"):
+        estimate_liability([family], .5)

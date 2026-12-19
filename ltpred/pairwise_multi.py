@@ -54,9 +54,14 @@ class MultiTraitPairwiseResult:
     """Joint A/C/M/E matrices and sampling diagnostics.
 
     ``parameter_covariance`` follows ``parameter_order``; ``se`` contains
-    delta-method h2/rg/re/rp SEs, withheld at any boundary. ``re`` standardises
-    residual E only, while ``rp`` sums all components. Zero-variance component
-    correlations are NaN. ``composite_loglik`` is not a full-data likelihood.
+    delta-method h2/rg/re/rp SEs. ``at_boundary`` uses ``boundary_tolerance``
+    on the component eigenvalues and the residual eigenvalue floor.
+    ``inference_status`` records whether sampling covariance is available.
+    ``phen_names`` gives trait order. ``n_families`` counts input families,
+    ``n_pairs`` counts informative observed pairs and ``n_iter`` counts solver
+    iterations. ``re`` standardises residual E and ``rp`` sums all components.
+    Zero-variance component correlations are NaN. ``composite_loglik`` is a
+    pairwise composite likelihood.
     """
     components: dict[str, np.ndarray]
     parameter_order: tuple
@@ -348,12 +353,16 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
                        maxiter: int = 300, tol: float = 1e-10) -> MultiTraitPairwiseResult:
     """Fit joint heritabilities and genetic/residual trait correlations.
 
-    Each member needs one bound per trait and a common threshold per trait;
-    uninformative traits contribute no pairs. ``components`` contains A and
-    optional C/M. Component matrices are PSD with unit total variance and
-    residual eigenvalues at least ``eps``. ``phen_names`` labels the traits.
+    Each member in ``families`` needs one lower and upper bound per trait,
+    with a common threshold per trait. Uninformative traits contribute no
+    pairs. ``components`` contains A and optional C/M. Component matrices are
+    PSD with unit total variance and residual eigenvalues at least ``eps``.
+    ``phen_names`` labels the traits.
 
-    The independent-family and population/IPW contracts match `fit_pairwise`.
+    Families must be independent and non-overlapping. Use
+    ``sampling="population"`` for a population sample or ``sampling="ipw"``
+    with strictly positive family ``weights``. Omitting ``sampling`` warns
+    and assumes population sampling, as in `fit_pairwise`.
     ``maxiter`` and ``tol`` control SLSQP and stationarity checks. Interior fits
     return family-cluster/delta-method SEs; any covariance boundary withholds
     them. Composite likelihood does not support ordinary likelihood-ratio tests.
@@ -517,7 +526,8 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
     # square root when deciding whether an eigenvalue is numerically interior.
     boundary_tol = max(1e-7, 10*math.sqrt(tol))
     boundary = bool(min(eigenvalues[:-1].min(), eigenvalues[-1, 0] - eps) <= boundary_tol)
-    covariance, status = _cluster_sandwich(hessian, groups, cell_scores, w, boundary)
+    covariance, status = _cluster_sandwich(hessian, groups, cell_scores, w, boundary,
+                                           design=design)
     if status != "interior_cluster_sandwich":
         warnings.warn("joint pairwise sampling SEs unavailable: " + status,
                       RuntimeWarning, stacklevel=2)

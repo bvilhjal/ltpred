@@ -64,6 +64,7 @@ its zero `se` means no Monte-Carlo noise. See the
 
 ## Tetrachoric correlation — `ltpred.tetrachoric`
 
+[Olsson (1979)](https://doi.org/10.1007/BF02296207) describes the latent correlation likelihood.
 `ltpred.tetrachoric` is the function; import these names from `ltpred` or with `from ltpred.tetrachoric import ...`.
 
 ::: ltpred.tetrachoric
@@ -73,7 +74,10 @@ its zero `se` means no Monte-Carlo noise. See the
 Prediction requires per-person `birth_time` and per-proband `index_time` on a
 common numeric calendar scale whose unit matches `age`; this is what gives
 relatives from different birth years their correct attained-age censoring
-landmarks. Structural ancestors in the pedigree's exact-kinship closure are not
+landmarks. Use `age_entry` aligned to `ids` if follow-up starts after birth.
+Relatives who enter after the landmark supply no phenotype information.
+`min_cip` sets the positive incidence floor in both scoring modes.
+Structural ancestors in the pedigree's exact-kinship closure are not
 diagnosis observations unless `condition_closure=True` is explicitly requested.
 Under `use="prediction"` the estimand is
 `E[g | relatives' records at the landmark]` — it is *not* additionally
@@ -87,8 +91,9 @@ Two boundary diagnostics are surfaced on `PopulationScores` rather than
 silently absorbed: `frac_records_with_unresolved_parents` (the fraction of records with a
 non-null parent reference matching no id — a zero resolved share raises, a
 share above half warns) and, under `use="prediction"`, `proband_state`
-(`disease_free_and_followed` / `prevalent_case` / `exited_before_index` at the
-landmark, with a warning on prevalent cases).
+(`disease_free_and_followed`, `not_yet_entered`, `prevalent_case` or
+`exited_before_index`). Only the first state is eligible for prospective
+evaluation at the landmark. Prevalent cases trigger a warning.
 
 ::: ltpred.pipeline
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from ._mathfun import norm_ppf
-
 
 def reject_masked(*values, context="input"):
     """Raise when an input hides entries behind a NumPy mask.
@@ -122,7 +120,7 @@ def validate_mixture_inputs(K_i, K_pop, *, expected_shape=None,
             return np.full((), np.nan) if shape is None else np.full(shape, np.nan)
         reject_masked(value, context=context)
         array = np.asarray(value)
-        if not np.issubdtype(array.dtype, np.floating):
+        if not np.issubdtype(array.dtype, np.floating) or array.dtype.itemsize > 8:
             try:
                 array = np.asarray(value, dtype=float)
             except (TypeError, ValueError):
@@ -170,12 +168,15 @@ def validate_mixture_inputs(K_i, K_pop, *, expected_shape=None,
                 "unbounded rows (upper == +inf); the censoring mixture is only "
                 "defined for controls with a finite upper bound")
         active = supplied & np.isfinite(upper)
-        split = -norm_ppf(K_pop)
-        invalid_active = active & (lower >= split)
-        if np.any(invalid_active):
-            raise ValueError(
-                f"{context}: every active censored-control row must satisfy "
-                "lower < Phi^-1(1 - K_pop)")
+        # A valid lifetime split is finite, so an ordinary control with
+        # lower = -inf never needs a quantile for this check.
+        bounded = active & (lower != -np.inf)
+        if np.any(bounded):
+            from ._mathfun import norm_ppf
+            if np.any(lower[bounded] >= -norm_ppf(K_pop[bounded])):
+                raise ValueError(
+                    f"{context}: every active censored-control row must satisfy "
+                    "lower < Phi^-1(1 - K_pop)")
     else:
         active = supplied
     if require_pair and not np.any(active):

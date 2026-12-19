@@ -247,3 +247,33 @@ def test_chunked_rejects_wrong_column_count(name):
     upper = np.full((3, 1), np.inf)
     with pytest.raises(ValueError):
         chunked(roles, lower, upper, **extra)
+
+
+def test_pa_reuses_covariance_and_pin_factors_within_call(monkeypatch):
+    import ltpred.estimate as estimate
+    builds, factors = [], []
+    build, factor = estimate._single_trait_cov, np.linalg.cholesky
+    monkeypatch.setattr(estimate, "_single_trait_cov",
+                        lambda *a, **k: builds.append(1) or build(*a, **k))
+    monkeypatch.setattr(np.linalg, "cholesky",
+                        lambda a: factors.append(len(a)) or factor(a))
+    roles, lo, hi, _ = _nuclear_bounds(n=9)
+    lo[:, :2] = hi[:, :2] = np.arange(18).reshape(9, 2) / 10
+    for h2 in (.5, .7):
+        want = estimate_liability_pa_arrays(roles, lo, hi, h2)
+        builds.clear()
+        factors.clear()
+        got = estimate_liability_pa_chunked(roles, lo, hi, h2, chunk_size=1)
+        np.testing.assert_allclose(got, want, atol=1e-14, rtol=0)
+        assert len(builds) == factors.count(2) == 1
+
+
+def test_exact_gibbs_pins_are_independent_of_chunk_size():
+    # A matrix product can take a different summation path for one row at a
+    # time. Exact Gaussian moments must preserve the Gibbs chunking contract.
+    roles = ["o", "m", "f"] + [f"s{i}" for i in range(1, 8)]
+    pins = np.random.default_rng(10).standard_normal((12, len(roles)))
+    kwargs = dict(h2=.45, n_sim=10, seed=1, return_var=True)
+    full = estimate_liability_gibbs_arrays(roles, pins, pins, **kwargs)
+    part = estimate_liability_gibbs_chunked(roles, pins, pins, chunk_size=1, **kwargs)
+    np.testing.assert_array_equal(part, full)

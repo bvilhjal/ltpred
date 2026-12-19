@@ -101,11 +101,16 @@ def _member_pid_key(member):
     objects call after call (a bootstrap resample revisits every member), so
     the normalization is cached on the instance together with the pid object
     it was computed from; reassigning ``member.pid`` invalidates it."""
+    pid = member.pid
+    # These are already canonical. Even reading __dict__ can materialise a
+    # dictionary per member in a large cohort.
+    if pid is None or type(pid) is int:
+        return pid
     cached = member.__dict__.get("_pid_key_cache")
-    if cached is not None and cached[0] is member.pid:
+    if cached is not None and cached[0] is pid:
         return cached[1]
-    key = _pid_key(member.pid)
-    member._pid_key_cache = (member.pid, key)
+    key = _pid_key(pid)
+    member._pid_key_cache = (pid, key)
     return key
 
 
@@ -122,13 +127,15 @@ def _proband_pid(family):
     return family.fam_id
 
 
-def _key_column(values, dtype=None):
+def _key_column(values, name, dtype=None):
     """A 1-D id column that keeps each id of a sequence as given.
 
     NumPy would turn tuple ids (composite keys such as ``(cohort, person)``)
     into a 2-D array of their fields, and integers beyond int64 mixed with
     other numbers into float64, where distinct ids collide. Arrays keep their
     dtype."""
+    if values is None or np.isscalar(values) or getattr(values, "ndim", 1) != 1:
+        raise ValueError(f"{name} must be a one-dimensional id column")
     if not isinstance(values, np.ndarray):
         values = list(values)
         if any(isinstance(v, tuple) for v in values):
@@ -136,7 +143,10 @@ def _key_column(values, dtype=None):
             for i, v in enumerate(values):
                 column[i] = v
             return column
-        return np.asarray(values, dtype=object)
+        column = np.asarray(values, dtype=object)
+        if column.ndim != 1:
+            raise ValueError(f"{name} must be a one-dimensional id column")
+        return column
     return np.asarray(values, dtype=dtype)
 
 
@@ -157,7 +167,7 @@ def families_from_columns(fam_id: ArrayLike, role: ArrayLike, lower: ArrayLike,
     reject_masked(fam_id, role, lower, upper, pid, K_i, K_pop, aod,
                   context="families_from_columns columns")
     sequence = not isinstance(fam_id, np.ndarray)
-    fam_id = _key_column(fam_id)
+    fam_id = _key_column(fam_id, "fam_id")
     if sequence and any(isinstance(x, (str, bytes)) for x in fam_id) and not all(
             isinstance(x, (str, bytes)) or _is_missing_id(x) for x in fam_id):
         # A sequence mixing 1 and "1" is more likely a type mistake than two
@@ -170,11 +180,17 @@ def families_from_columns(fam_id: ArrayLike, role: ArrayLike, lower: ArrayLike,
     reject_non_real(lower, upper, context="families_from_columns lower/upper")
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
-    pid = _key_column(pid, dtype=object) if pid is not None else None
+    pid = _key_column(pid, "pid", dtype=object) if pid is not None else None
     K_i = np.asarray(K_i, dtype=float) if K_i is not None else None
     K_pop = np.asarray(K_pop, dtype=float) if K_pop is not None else None
     aod = np.asarray(aod, dtype=float) if aod is not None else None
 
+    if role.ndim != 1:
+        raise ValueError("role must be a one-dimensional column")
+    for name, col in (("lower", lower), ("upper", upper), ("K_i", K_i),
+                      ("K_pop", K_pop), ("aod", aod)):
+        if col is not None and col.ndim == 0:
+            raise ValueError(f"{name} must have one row per member")
     n = len(fam_id)
     if not (len(role) == n == lower.shape[0] == upper.shape[0]):
         raise ValueError("fam_id, role, lower and upper must share length")

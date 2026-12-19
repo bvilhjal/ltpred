@@ -59,26 +59,53 @@ gwas_scores = estimate_liabilities(
 
 prediction_scores = estimate_liabilities(
     ids, father, mother, probands=prediction_ids, status=status, age=age,
-    use="prediction", birth_time=birth_time, index_time=index_time,
+    use="prediction", birth_time=birth_time, index_time=index_time, age_entry=age_entry,
     strata=stratum, cip_by_stratum=cip_by_stratum,
     max_degree=3, h2=0.5)
 ```
 
-`birth_time` and `strata` align to `ids`; `index_time` aligns to `probands`.
-Their calendar unit must match `age`. At landmark `t`, a relative born at `b`
-is censored at age `t - b`. People born at or after `t` are left out of the
-pedigree search, so they neither count as relatives nor connect them.
-If a required ancestor is born at or after the landmark, the register is
-inconsistent and scoring raises. Check birth dates and parent links. Only
-`proband_state == "disease_free_and_followed"` belongs in a prospective
-incident-risk evaluation.
+Suppose a mother born in 1950 first enters the register in 2020. In a 2015
+prediction she connects her children in the pedigree but supplies no
+diagnosis or control history. This assumes the parent links were already
+known in 2015. Set her row of `age_entry` to 70. Omitting
+`age_entry` assumes that histories are available from birth.
 
-Pedigree extraction includes every recorded ancestor needed for exact kinship.
-Ancestors beyond `max_degree` are marked `closure_only` and their diagnoses are
-ignored unless `condition_closure=True`. Unlisted parents are founders, but
-`frac_records_with_unresolved_parents` exposes a likely register boundary or
-broken join; no resolved non-null parent reference raises. This driver uses
-pinned-onset LT-FH++ and PA. Other observation models use the lower-level APIs.
+For prediction, align `birth_time`, `age_entry` and `strata` to `ids`, and
+`index_time` to `probands`. Use the same time units throughout. For each
+person supply one follow-up period with `0 <= age_entry <= age`, where
+`age` is age at onset or last follow-up. The landmark `t` determines who contributes.
+
+- People born at or after `t` cannot connect relatives. A required ancestor
+  must predate both the child and the landmark.
+- For a relative born at `b`, entry after `t` leaves the bounds uninformative,
+  even with `condition_closure=True`. Otherwise we use the history through
+  the earlier of age `t - b` and the recorded age. Treating a relative as
+  a control assumes they were disease-free at entry. Check that history
+  separately if the register can miss earlier diagnoses.
+- A proband who enters later has state `not_yet_entered`. Entry on `t`
+  counts as observed for predicting events after `t`. A diagnosis on `t`
+  is prevalent. For prospective evaluation retain only
+  `proband_state == "disease_free_and_followed"` and verify outcome follow-up.
+
+**Check the register before scoring.** Each person needs one unique ID.
+Pass probands as a sequence of unique IDs present in the register, even for
+one person (`["12"]`). Supply a curve for every stratum. Ages outside a
+curve's grid use its endpoint values. Both scoring modes clip incidence,
+including positive values below `min_cip`, to the same floor (default
+`1e-5`). Lower it for earlier onsets or rarer traits. The floor must be
+positive and at most each stratum's lifetime prevalence.
+
+Parent links must be acyclic. Check warnings for switched parent columns
+and for parents with more than 50 children. A placeholder listed as a person
+can create a spurious sibship with quadratic storage and cubic scoring
+cost per proband. Unlisted parents are founders. Check
+`frac_records_with_unresolved_parents` for a register boundary or broken join.
+If no non-null parent reference resolves, scoring raises.
+
+The driver retains all recorded ancestors for kinship. It ignores diagnoses
+of ancestors beyond `max_degree` (`closure_only`) unless
+`condition_closure=True`. The driver uses pinned-onset LT-FH++ with PA.
+Other observation models use the lower-level APIs.
 
 For deeper pedigrees, cousins, multiple marriages or inbreeding, construct the
 additive matrix directly:
@@ -99,7 +126,11 @@ posterior variance on both. The PA-only mixture accepts aligned `K_i`/`K_pop`.
 C/M scoring requires explicit aligned `c_kernel`/`m_kernel` matrices because
 those environmental classes cannot be recovered from `A`. Inbred full
 liabilities are standardised to unit variance, preserving the threshold scale.
-`construct_covmat_from_kinship` exposes the covariance alone.
+`construct_covmat_from_kinship` exposes the covariance alone. At `h2=1`
+the target's genetic and full liabilities coincide. When the estimator
+warns about covariance repair, each step scales every off-diagonal by 0.99
+and keeps the variances fixed. Even one step changes the model. Check
+sensitivity to `h2` near this boundary.
 
 Role and pedigree paths agree when they encode the same relationships (apart
 from the half-sib convention above and PA fold order). The graph-extraction

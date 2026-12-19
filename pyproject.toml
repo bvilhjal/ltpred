@@ -60,11 +60,9 @@ version = { attr = "ltpred.__version__" }
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
-    # Correct without Numba, but sampling-dominated: ~100x slower on the
-    # pure-Python fallback, so the no-JIT CI job deselects these with
-    # `-m "not jit_required"`. Unmarked tests in its file list (KERNEL_TESTS
-    # in ci.yml) -- the truncated-moment/quantile kernel, the PA sweep and the
-    # small-n_sim batched-accumulator identities -- still run there.
+    # Sampling-heavy tests take substantially longer on the pure-Python
+    # fallback. The fallback CI jobs deselect them with `-m "not jit_required"`
+    # and run the kernel oracles selected in KERNEL_TESTS in ci.yml.
     "jit_required: too sampling-heavy to run without the Numba JIT",
     # Sampling-heavy recovery/bootstrap/subprocess tests whose fast-tier
     # siblings already guard the same engines. The `test` CI job deselects

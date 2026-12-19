@@ -25,9 +25,10 @@ from numpy.typing import ArrayLike
 from .covariance import (construct_covmat_single, construct_covmat_multi,
                          construct_covmat_from_kinship, correct_positive_definite,
                          _PD_CERTIFIED)
-from .gibbs import (gibbs_params, _gibbs_round, _as_bounds, _as_index, _MAX_SEED,
+from .gibbs import (gibbs_params, _gibbs_round, _exact_gibbs_rows, _as_bounds, _as_index, _MAX_SEED,
                     _validate_seed, _validate_burn_in)
-from .pearson_aitken import pa_estimate_batched, _tnorm_moments_loc
+from .pearson_aitken import (pa_estimate_batched, _tnorm_moments_loc,
+                             _pa_kernel_mixture, _pa_reduced_nomix)
 from ._numba import _jit
 from ._validation import reject_masked, reject_non_real, validate_bounds, validate_mixture_inputs
 from .family import _member_pid_key, _proband_pid
@@ -259,8 +260,14 @@ def _estimate_group(cov, out_idx, lowers, uppers, base_seeds, tol, n_sim,
     ncols = len(out_idx)
     out_idx = np.asarray(out_idx, dtype=np.int64)
     P, sd = gibbs_params(cov)
-    sd0 = np.sqrt(np.diag(cov))
+    est = np.zeros((F, ncols))
+    se = np.full((F, ncols), np.inf)
+    var = np.zeros((F, ncols))
+    active = _exact_gibbs_rows(cov, out_idx, lowers, uppers, est, se, var)
+    if not active.size:
+        return est, se, var
 
+    sd0 = np.sqrt(np.diag(cov))
     b = max(int(np.floor(np.sqrt(n_sim))), 2)
     nb = n_sim // b
 
@@ -271,11 +278,6 @@ def _estimate_group(cov, out_idx, lowers, uppers, base_seeds, tol, n_sim,
     bm_s1 = np.zeros((F, ncols))        # sum of batch means Y_k across rounds
     bm_s2 = np.zeros((F, ncols))        # sum of Y_k^2 across rounds
     bm_m = np.zeros(F)                  # total number of batches
-    est = np.zeros((F, ncols))
-    se = np.full((F, ncols), np.inf)
-    var = np.zeros((F, ncols))
-
-    active = np.arange(F)
     rnd = 0
     # Collapse invariants (BLUP map, kept-block factors) depend only on the
     # covariance and each family's unbounded mask, never on the round, so one
@@ -437,8 +439,9 @@ def _warn_if_corrected(n_corrections, engine):
     user."""
     if n_corrections:
         warnings.warn(
-            "The covariance was singular or numerically singular and was nudged "
-            f"to strict positive definiteness for {engine}.",
+            f"The covariance was nudged to strict positive definiteness for {engine} "
+            f"in {n_corrections} step{'s' if n_corrections != 1 else ''}. "
+            "Each step multiplied all off-diagonal entries by 0.99.",
             RuntimeWarning, stacklevel=3)
 
 
@@ -622,6 +625,8 @@ def _estimate_liability_multi(families, h2_vec, genetic_corrmat, full_corrmat,
         raise ValueError(
             f"phen_names has {len(phen_names)} names for {n_pheno} traits; "
             "give one name per heritability")
+    elif isinstance(phen_names, str) or any(not isinstance(name, str) for name in phen_names):
+        raise ValueError("phen_names must contain one string per trait")
     elif len(set(phen_names)) != len(phen_names):
         # result dicts are keyed by (output, phenotype) name — a duplicate name
         # would silently collapse two traits' columns onto one key
@@ -747,7 +752,7 @@ def _prepare_role_arrays(roles, lower, upper):
 
 def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
                          K_pop=None, use_mixture=False, c2=None, m2=None,
-                         mixture_require_pair=True, *, bounds_prepared=False):
+                         mixture_require_pair=True, *, bounds_prepared=False, cache=None):
     """PA estimates for one or more targets on same-structure role arrays.
 
     ``roles`` labels the columns of ``lower``/``upper`` (no ``g`` -- the
@@ -757,9 +762,12 @@ def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
     legitimately contain no mixture pair of its own (e.g. every family in the
     group is all-cases), so re-requiring one per group would reject a call the
     global gate accepts. Per-entry validation still runs here.
-    ``bounds_prepared`` is for slices already checked by `_prepare_role_arrays`."""
+    ``bounds_prepared`` is for slices already checked by `_prepare_role_arrays`.
+    ``cache`` belongs to one fixed role set, target and covariance within
+    a chunked or streaming call."""
     if not bounds_prepared:
         roles, lower, upper = _prepare_role_arrays(roles, lower, upper)
+    reject_masked(h2, c2, m2, context="PA model")
     # det(cov[g,o])/trace(cov[g,o]) bounds its smallest eigenvalue. Stay well
     # above the legacy repair threshold; boundary requests retain that path.
     if (roles == ["o"] and not use_mixture and c2 in (None, 0) and m2 in (None, 0)
@@ -771,8 +779,13 @@ def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
             est[coord] = h2 * mean if coord == 0 else mean
             var[coord] = h2 * (1 - h2) + h2**2 * variance if coord == 0 else variance
         return est, var
-    cov_obj, cov = _single_trait_cov(
-        roles, h2, c2, m2, "Pearson-Aitken estimation", canonical=True)
+    if cache is not None and "cov" in cache:
+        cov_obj, cov = cache["cov"]
+    else:
+        cov_obj, cov = _single_trait_cov(
+            roles, h2, c2, m2, "Pearson-Aitken estimation", canonical=True)
+        if cache is not None:
+            cache["cov"] = cov_obj, cov
     lo, hi = _align_to_cov(roles, cov_obj.roles, (lower, upper),
                            (-np.inf, np.inf))
     ki = kp = None
@@ -785,6 +798,23 @@ def _pa_from_role_arrays(roles, lower, upper, h2, out_coords, K_i=None,
         ki, kp = _align_to_cov(
             roles, cov_obj.roles, (_as_bounds(K_i), _as_bounds(K_pop)),
             (np.nan, np.nan))
+    # In canonical order g, o, relatives, the update for o already gives
+    # the full moments. Retain the joint reduction for ordinary pin rows.
+    if len(out_coords) == 2 and (not np.any(lo == hi) or
+                                 (ki is not None and np.all(np.any(~np.isnan(ki), axis=1)))):
+        n = len(lo)
+        est, var = {0: np.empty(n), 1: np.empty(n)}, {0: np.empty(n), 1: np.empty(n)}
+        _pa_kernel_mixture(cov, lo, hi, ki, kp, est[0], var[0], est[1], var[1])
+        return est, var
+    if cache is not None and not use_mixture:
+        # Slices have validated bounds and a per-call, strictly PD role
+        # covariance. For a full-only request g is always unobserved.
+        coord = out_coords[0]
+        if "pins" not in cache:
+            cache["pins"] = {}
+        e, v = _pa_reduced_nomix(cov[coord:, coord:], lo[:, coord:], hi[:, coord:],
+                                 certified=True, cache=cache["pins"])
+        return {coord: e}, {coord: v}
     est, var = {}, {}
     for coord in out_coords:
         e, v = pa_estimate_batched(
@@ -889,9 +919,10 @@ def estimate_liability_pa_arrays(roles: Sequence[str], lower: ArrayLike,
 
     ``lower`` and ``upper`` have shape ``(n_families, len(roles))``; ``g`` is
     added internally. Returns ``(est, posterior_var)``. ``out`` selects
-    ``"genetic"`` or ``"full"``. C/M components and the PA-only ``K_i``/
-    ``K_pop`` mixture are optional. Float32 bounds halve input storage while
-    accumulators remain float64.
+    ``"genetic"`` or ``"full"``. Supply liability-scale heritability ``h2``
+    and optional sibling and couple components ``c2`` and ``m2``. Set
+    ``use_mixture=True`` for the ``K_i``/``K_pop`` censoring mixture.
+    Float32 bounds halve input storage while accumulators remain float64.
     """
     coord = _single_out(out)
     est, var = _pa_from_role_arrays(
@@ -912,12 +943,15 @@ def estimate_liability_gibbs_arrays(roles: Sequence[str], lower: ArrayLike,
                                     ) -> tuple[np.ndarray, ...]:
     """Gibbs inference for same-structure bound arrays.
 
-    Inputs match `estimate_liability_pa_arrays`. Returns ``(est, se)``, plus
+    ``roles`` labels the columns of ``lower`` and ``upper``. Supply liability-scale
+    heritability ``h2`` and optional sibling and couple components ``c2`` and
+    ``m2``. For genetic or full ``out``, returns ``(est, se)``, plus
     posterior variance when ``return_var=True``. Fresh chains of ``n_sim``
     retained draws (after ``burn_in``) are pooled until the batch-means SE is
-    at most ``tol`` or ``max_rounds`` is reached; exhaustion warns. Seeds are
-    uint32 integers or ``None`` and depend on global row index, making chunking
-    and thread scheduling irrelevant.
+    at most ``tol`` or ``max_rounds`` is reached. Exhaustion warns. Short runs
+    can understate Monte Carlo error. For inference start with at least
+    1,000 draws and check longer runs. An integer ``seed`` in the uint32
+    range fixes streams by global row index across chunks and threads.
     """
     coord = _single_out(out)
     seeds = _base_seeds(seed, len(lower), max_rounds)
@@ -953,9 +987,12 @@ def estimate_liability_from_kinship(A: ArrayLike, lower: ArrayLike, upper: Array
     added internally. Inbred liabilities are standardised to unit marginal
     variance. Returns ``(est, se, posterior_var)``.
 
-    PA is the default; Gibbs is optional. ``out`` selects genetic or full
-    liability. The PA-only censoring mixture uses aligned ``K_i``/``K_pop``.
-    C/M proportions require aligned PSD, unit-diagonal ``c_kernel``/
+    Supply liability-scale heritability ``h2``. ``method`` defaults to PA.
+    With Gibbs, ``seed`` sets the random stream and each round retains
+    ``n_sim`` draws after ``burn_in``, until the Monte Carlo SE meets ``tol``
+    or ``max_rounds`` is reached. ``out`` selects genetic or full liability.
+    The PA-only ``use_mixture=True`` requires aligned ``K_i``/``K_pop``.
+    Proportions ``c2`` and ``m2`` require aligned PSD, unit-diagonal ``c_kernel``/
     ``m_kernel`` matrices because relatedness alone cannot identify those
     environmental relationships.
 
@@ -963,10 +1000,11 @@ def estimate_liability_from_kinship(A: ArrayLike, lower: ArrayLike, upper: Array
     to skip redundant matrix validation only when construction guarantees the
     required PSD/PD properties.
     """
+    reject_masked(A, h2, c2, m2, c_kernel, m_kernel, context="kinship model")
     A = np.ascontiguousarray(A, dtype=np.float64)
-    n = A.shape[0]
-    if A.shape != (n, n):
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
         raise ValueError("A must be a square (n, n) relationship matrix")
+    n = A.shape[0]
     lower = np.atleast_2d(_as_bounds(lower))
     upper = np.atleast_2d(_as_bounds(upper))
     validate_bounds(lower, upper, context="kinship estimator bounds")
@@ -1090,18 +1128,22 @@ def estimate_liability(families: Sequence, h2: ArrayLike, *,
     and member ``K_i``/``K_pop`` values.
 
     ``out`` accepts ``"genetic"``, ``"full"`` or both; multi-trait columns are
-    suffixed by ``phen_names``. Single-trait C/M components use ``c2``/``m2``
-    with ``h2 + c2 + m2 <= 1``. Float32 bounds halve storage without reducing
-    accumulator precision.
+    suffixed by distinct strings in ``phen_names``. Single-trait C/M components
+    use ``c2``/``m2`` with ``h2 + c2 + m2 <= 1``. Setting ``dtype=np.float32``
+    halves bound storage without reducing accumulator precision.
 
     Gibbs controls are ``tol``, ``n_sim``, ``burn_in``, ``seed`` and
-    ``max_rounds``. Deterministic engines warn if those controls are changed.
+    ``max_rounds``. With very few batches, the estimated Monte Carlo SE can
+    be too small. Start with ``n_sim >= 1000`` and check longer runs.
+    Deterministic engines warn if those controls are changed.
     Quadrature supports only additive, noninbred nuclear families with
-    ``0 <= h2 < 1`` and no C/M or mixture; its two controls limit refinement
-    change and nodes per dimension. Results contain summaries, not draws; use
+    ``0 <= h2 < 1`` and no C/M or mixture. ``quadrature_atol`` sets the
+    refinement tolerance and ``quadrature_max_nodes`` caps nodes per dimension.
+    For draws instead of summaries, use
     `ltpred.gibbs.rtmvnorm_gibbs` for draws. See ``docs/estimation.md`` for
     observation models, examples and uncertainty semantics.
     """
+    reject_masked(h2, c2, m2, genetic_corrmat, full_corrmat, context="liability model")
     if h2 is None:
         raise ValueError("h2 must be numeric: supply the liability-scale heritability for this disease")
     if (np.ndim(h2) > 0 and np.size(h2) == 1 and genetic_corrmat is None

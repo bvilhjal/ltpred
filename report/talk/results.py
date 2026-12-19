@@ -13,18 +13,21 @@ def add_results(d):
         link="How much does the approximation in the default solver cost? For these nuclear families we can "
              "check the scores against quadrature.",
         source="Report Figure 5a · report/evidence/overview_demo.json · run " + n["Ndemorun"],
-        key_points=["Each point is one family: solver minus quadrature.",
+        key_points=["The plot shows 1,500 families. RMSE uses all 2,000.",
                     "Pearson–Aitken had lower RMSE than Gibbs at its default settings in this simulation."],
         notes="The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in "
               "thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on "
               "the line. Its deviations are in the upper tail, where a family has several affected or bounded members "
-              "and the two-moment approximation is applied more than once. Across a separate grid of 27 designs, the "
+              "and the two-moment approximation is applied more than once. In a separate stress check of 400 "
+              "families we assigned each status independently with 25% affected, using thresholds for 5% "
+              "prevalence. PA’s RMSE reached 0.0084 and its largest error was 0.0368. "
+              "Across a separate grid of 27 designs, the "
               f"mean correlation between PA and Gibbs never fell below {n['Naccmin']}.\n\nElapsed time 11:10.",
     )
     figure_and_numbers(d, s, "agreement", "a", [
         (n["Nengineparmse"], "RMSE of Pearson–Aitken against quadrature"),
         (n["Nenginegbrmse"], "RMSE of Gibbs at default settings"),
-    ], f"The largest PA deviation was {n['Nenginepasamplemax']}, in rare families where several bounds interact.",
+    ], f"Among plotted families the largest PA error was {n['Nenginepasamplemax']}. Case-enriched families can have larger errors.",
        alt="Residuals of Pearson–Aitken and Gibbs scores against nuclear-family quadrature.")
 
     s = d.content(
@@ -53,8 +56,8 @@ def add_results(d):
     ], col_w=[3.3, 3.5, 3.7, d.cw - 10.5], size=19, row_h=0.66, align={1: "r", 2: "r", 3: "r"})
 
     s = d.content(
-        f"LTpred ran PA {n['Nfoldpa']} times faster than LTFGRS",
-        sub=f"Report Figure 4a: identical bounds, one thread, {n['Nlockfamilies']} nuclear families, {n['Nlockreps']} replicates",
+        f"After warm-up, PA ran {n['Nfoldpa']}× faster in LTpred",
+        sub=f"Report Figure 4a · {n['Nlockfamilies']} nuclear families · One M2 Pro thread · {n['Nlockreps']} replicates",
         beat="result", evidence="timing",
         link="How long do the Python and R implementations take to score the same families?",
         source="Report Figure 4a · benchmarks/bench_ltfhplus_compare_1thread_20261206.csv · LTpred v0.8.4, "
@@ -69,7 +72,7 @@ def add_results(d):
               "ourselves.\n\nElapsed time 12:50.",
     )
     figure_and_numbers(d, s, "speed", "a", [
-        (n["Nfoldpa"] + "×", "Pearson–Aitken against LTFGRS in R"),
+        (n["Nfoldpa"] + "×", f"Pearson–Aitken against LTFGRS in R (SE {n['Nfoldpase']}×)"),
         (n["Nfoldgibbs"] + "–" + n["Nfoldgibbsltfgrs"] + "×", "Gibbs against the two R Gibbs implementations"),
     ], f"Scores agree with the R packages to RMSE {n['Nlockpa']} (PA) and {n['Nlockgibbs']} (Gibbs).",
        alt="Time per family for Pearson–Aitken and Gibbs in LTpred and in the R packages.")
@@ -78,30 +81,25 @@ def add_results(d):
         "A rerun found a fault in how we timed",
         sub="The same 200 families on one thread · Two warm-up sizes for LTpred v0.8.4",
         beat="result", evidence="timing",
-        link=f"That {n['Nfoldpa']}× is new. It comes from rerunning the comparison against the current R release, and the "
-             "rerun also showed that the script behind the old number no longer reproduces it.",
+        link=f"That {n['Nfoldpa']}× depends on how many families we give LTpred during warm-up.",
         band="Warming up on just eight families gave 117× for LTpred v0.8.4.",
         source="benchmarks/bench_ltfhplus_compare_1thread_20261206{,_oldcontract}.csv · LTpred v0.8.4, "
                "LTFGRS 1.2.0 · Apple M2 Pro",
         key_points=["The warm-up has to reach the kernel the timed call uses.",
                     "The archived 1,425× stands: its tree had no 128-family switch."],
-        notes="LTpred’s Pearson–Aitken switches from a serial to a parallel kernel at 128 families. The old benchmark "
-              "warmed up on eight families, so it compiled the serial kernel, and the first call on 200 families paid "
-              f"for loading the parallel one: about {n['Nlockwarmltpredpa']} milliseconds, against 0.95 for the call that follows. On the tree "
-              "that produced the archived number there was no such switch, so its eight-family warm-up was enough "
-              "and 1,425× stands. On v0.8.4 the same script gives 117×, a sixteen-fold artefact of the contract "
-              f"that would have been quoted as a result. With the corrected contract the fold is {n['Nfoldpa']}×, 30% above the "
-              "archived one because both sides moved: LTpred’s warm PA is 35% faster per family than at v0.4.1, and "
-              "LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added the Gibbs implementation shown "
-              "on the previous slide. Another benchmark was using one core of this machine for the last "
-              "three minutes of the rerun, so read the timings as descriptive.\n\nElapsed time 14:00.",
+        notes="The old warm-up used eight families. At 128 families LTpred v0.8.4 switches to the parallel "
+              f"kernel, so the first timed call on 200 families included start-up and took {n['Nlockmsltpredpaoldcontracttotal']} ms. "
+              f"That is {n['Nlockoldexcessms']} ms longer than the warm call. In a separate run, we warmed up on all "
+              f"200 families. That warm-up took {n['Nlockwarmltpredpams']} ms and the timed call took "
+              f"{n['Nlockwarmcallms']} ms. The archived release had no kernel switch. Another benchmark occupied "
+              "one core for the last three minutes of the rerun, so these timings describe this workload.\n\nElapsed time 14:00.",
     )
     top, _ = d.body_box(sub=True, band=True)
     d.table(s, d.mx, top + 0.55, d.cw, [
         ["Tree", "R release", "Warm-up", "LTpred PA, timed call", "LTFGRS PA / LTpred PA"],
         ["v0.4.1", "LTFGRS 1.0.1", "8 families", "1.28 ± 0.02 ms", "1,425 ± 22×"],
         ["v0.8.4", "LTFGRS 1.2.0", "8 families", "15.3 ± 0.7 ms", "117 ± 4×"],
-        ["v0.8.4", "LTFGRS 1.2.0", "200 families", "0.95 ± 0.01 ms", f"{n['Nfoldpa']} ± 25×"],
+        ["v0.8.4", "LTFGRS 1.2.0", "200 families", "0.95 ± 0.01 ms", f"{n['Nfoldpa']} ± {n['Nfoldpase']}×"],
     ], col_w=[1.1, 2.1, 1.75, 3.0, d.cw - 7.95], size=19, row_h=0.66, align={2: "c", 3: "r", 4: "r"})
 
     s = d.content(
@@ -111,14 +109,14 @@ def add_results(d):
         link="But a register analysis also has to find the relatives and build their bounds, so we timed the "
              "whole path from register rows to scores.",
         source="Report Figure 4c · benchmarks/bench_population_scale.csv (v0.7.4) · overview_demo.json (v0.8.2) · "
-               "Apple M2 Pro, four threads",
+               "Apple M2 Pro, serial register loop",
         key_points=["Time grows in proportion to the number of probands over this range.",
                     "The orange point is a deeper pedigree: fewer probands, more relatives each."],
         notes=f"The blue line is a two-generation register of up to {n['Npoppeople']} people, scoring every child from "
               f"parent links and ages: {n['Npopsecs']} seconds and {n['Npoprss']} MiB at the largest size, or about {n['Npoprate']} probands "
               "per second. Each size was timed once after warm-up, so there is no interval on these points. The orange "
               "diamond is the four-generation example from the report, where each proband has a median of "
-              f"{n['Ndemorel']} relatives within three degrees.\n\nElapsed time 15:00.",
+              f"{n['Ndemorel']} relatives within three degrees. The process had four threads available, but the proband loop ran serially.\n\nElapsed time 15:00.",
     )
     figure_and_numbers(d, s, "speed", "c", [
         (n["Npopsecs"] + " s", f"for {n['Npopn']} probands from {n['Npoppeople']} register rows"),

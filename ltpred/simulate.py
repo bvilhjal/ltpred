@@ -22,8 +22,9 @@ from .covariance import construct_covmat_single, kinship_from_pedigree, _parent_
 from .family import Family, Member, families_from_columns
 from .fit import _component_matrix
 from ._mathfun import norm_cdf, norm_ppf
+from ._validation import reject_masked
 from .thresholds import (liability_threshold, convert_liability_to_aoo,
-                         convert_age_to_thresh, prevalence_thresholds,
+                         prevalence_thresholds, _logistic_cir, _validate_age_curve,
                          _convert_cir_to_age, _validate_cip_curve,
                          _validate_pop_prev)
 
@@ -121,8 +122,7 @@ def _threshold_crossing_case_bounds(aoo, current_age, onset_resolution,
     conservative lower edge, preserving its one-sided semantics.
     """
     if onset_resolution is None:
-        thr = float(convert_age_to_thresh(
-            aoo, pop_prev=pop_prev, mid_point=mid_point, slope=slope))
+        thr = float(-norm_ppf(_logistic_cir(np.float64(aoo), pop_prev, mid_point, slope)))
         # The inverse CIP clamps every earlier crossing to birth; even an
         # exactly recorded zero therefore identifies a tail, not a point.
         return (thr, np.inf) if case_encoding == "interval" or aoo <= 0.0 else (thr, thr)
@@ -131,16 +131,14 @@ def _threshold_crossing_case_bounds(aoo, current_age, onset_resolution,
     half_width = onset_resolution / 2.0
     # Observed case status also says onset preceded the current/censoring age.
     latest_onset = min(recorded + half_width, current_age)
-    lower = float(convert_age_to_thresh(
-        latest_onset, pop_prev=pop_prev, mid_point=mid_point, slope=slope))
+    lower = float(-norm_ppf(_logistic_cir(np.float64(latest_onset), pop_prev, mid_point, slope)))
     if case_encoding == "interval":
         return lower, np.inf
 
     earliest_onset = recorded - half_width
     if earliest_onset <= 0.0:
         return lower, np.inf
-    upper = float(convert_age_to_thresh(
-        earliest_onset, pop_prev=pop_prev, mid_point=mid_point, slope=slope))
+    upper = float(-norm_ppf(_logistic_cir(np.float64(earliest_onset), pop_prev, mid_point, slope)))
     return lower, upper
 
 
@@ -281,16 +279,6 @@ def _stable_factor(cov):
         "covariance could not be factored even after lifting its spectrum")
 
 
-def _validate_age_curve(mid_point, slope):
-    """The logistic incidence curve needs a finite midpoint and a finite,
-    positive slope: otherwise onsets and thresholds are NaN or run backwards."""
-    for name, value in (("mid_point", mid_point), ("slope", slope)):
-        if isinstance(value, (bool, np.bool_)) or not np.isfinite(float(value)):
-            raise ValueError(f"{name} must be a finite number; got {value!r}")
-    if float(slope) <= 0.0:
-        raise ValueError(f"slope must be positive (incidence rises with age); got {slope!r}")
-
-
 def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "mgm",
                                                               "mgf", "pgm", "pgf"),
                               add_ind: bool = True, h2: float = 0.5,
@@ -303,11 +291,14 @@ def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "
                               onset_rho: float | None = None) -> Simulation:
     """Simulate single-trait role families and their observed bounds.
 
-    ``n_sim`` counts families. ``h2`` and ``pop_prev`` are the generating
-    values; ``seed`` follows NumPy's `default_rng`. Without ages, all members
-    use classic LT-FH bounds. With ``use_age=True``, current ages are
-    generation-consistent and onset can be threshold-crossing, stochastic or
-    liability-dependent (Gaussian copula strength ``onset_rho``).
+    ``fam_vec`` supplies the family roles. Keep ``add_ind=True`` to include
+    the proband and its genetic liability. ``n_sim`` counts families.
+    ``h2`` and ``pop_prev`` are the generating heritability and prevalence,
+    and ``seed`` follows NumPy's `default_rng`. With ``use_age=False``, all
+    members use classic LT-FH bounds. With ages, current ages are
+    generation-consistent and ``onset_model`` can be ``"threshold_crossing"``
+    (the default), ``"stochastic"`` or ``"liability_dependent"`` (Gaussian copula
+    strength ``onset_rho``).
 
     ``case_encoding`` selects onset pins, age-specific intervals or lifetime
     intervals. ``onset_resolution`` is the register's recording grid (one year
@@ -319,11 +310,13 @@ def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "
     positive ``slope``. The returned `Simulation` retains true
     liabilities, onset, status and families for validation.
     """
+    reject_masked(n_sim, context="n_sim")
     onset_resolution = _validate_onset_resolution(onset_resolution)
     onset_model, case_encoding, onset_rho = _resolve_age_options(
         use_age, onset_model, case_encoding, onset_rho)
     if use_age:
         _validate_age_curve(mid_point, slope)
+        mid_point, slope = float(mid_point), float(slope)
     cov_obj = construct_covmat_single(fam_vec=fam_vec,
                                       add_ind=add_ind, h2=h2)
     roles = cov_obj.roles
@@ -337,6 +330,7 @@ def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "
     non_g = [r for r in roles if r != "g"]
 
     if use_age:
+        prevalence = float(pop_prev)
         ages = _draw_ages(non_g, n_sim, rng)
         onset = {
             r: _onset_times(liab[:, roles.index(r)], pop_prev, mid_point, slope,
@@ -345,8 +339,7 @@ def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "
             for r in non_g
         }
         status = {r: onset[r] <= ages[r] for r in non_g}
-        control_thr = {r: convert_age_to_thresh(ages[r], pop_prev=pop_prev,
-                                                mid_point=mid_point, slope=slope)
+        control_thr = {r: -norm_ppf(_logistic_cir(ages[r], prevalence, mid_point, slope))
                        for r in non_g}
     else:
         ages = onset = None
@@ -376,16 +369,14 @@ def simulate_under_LTM_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "
                     # hand-built onset array.
                     lower, upper = _threshold_crossing_case_bounds(
                         aoo if np.isfinite(aoo) else 0.0, ages[r][i],
-                        onset_resolution, case_encoding, pop_prev, mid_point,
+                        onset_resolution, case_encoding, prevalence, mid_point,
                         slope)
                 else:
                     # A pin under a non-crossing onset model is the deliberate
                     # misspecification these models exist to measure.
                     aoo_r = (0.0 if not np.isfinite(aoo)
                              else _record_onset(aoo, onset_resolution))
-                    thr = float(convert_age_to_thresh(
-                        aoo_r, pop_prev=pop_prev, mid_point=mid_point,
-                        slope=slope))
+                    thr = float(-norm_ppf(_logistic_cir(np.float64(aoo_r), prevalence, mid_point, slope)))
                     lower, upper = thr, thr
             else:
                 lower, upper = -np.inf, float(control_thr[r][i])
@@ -417,9 +408,13 @@ def simulate_pedigree(rng: np.random.Generator, n_founder_pairs: int = 150,
                       remarry: float = 0.10) -> tuple[list, list, list]:
     """Simulate trio columns ``(ids, father, mother)`` with phensim.
 
-    Builds ``gens`` descendant generations below unrelated founder couples,
-    with optional remarriage and no mating between recorded relatives. The
-    ``[sim]`` extra is required; ``rng`` follows NumPy's seed contract.
+    Builds up to ``gens`` descendant generations below ``n_founder_pairs`` unrelated
+    founder couples. With probability ``remarry`` per couple, the father
+    has another child with a new founder partner.
+    Pairs who share a recorded parent are excluded. More distant relatives,
+    including first cousins, may mate. The register liability draw uses the
+    resulting inbreeding. ``rng`` supplies the random stream and the ``[sim]``
+    extra supplies phensim.
     """
     return _phensim().simulate_pedigree(n_founder_pairs, gens, remarry, seed=rng)
 
@@ -429,11 +424,13 @@ def pedigree_birth_times(ids: Sequence, father: Sequence, mother: Sequence, *,
                          generation_years: float = 30.0) -> np.ndarray:
     """Assign generation-coherent calendar birth times to a pedigree.
 
+    ``ids``, ``father`` and ``mother`` are aligned pedigree columns.
     Co-parents are placed in the same generation (a union-find over couples) and
     every child at least one generation later than its recorded parents --
     exactly one unless a mating skips generations, as with an uncle and his
     niece, where the uncle moves down to his partner's generation -- so birth
-    times are ``base_birth_year + generation_years * generation``. Use this to
+    times are ``base_birth_year + generation_years * generation``. Both calendar
+    arguments must be finite and ``generation_years`` must be positive. Use this to
     obtain the ``birth_time`` column `ltpred.pipeline.estimate_liabilities`
     needs for ``use="prediction"`` calendar-time censoring when the pedigree
     itself carries no dates. (`phensim.pedigree_birth_times` gives the same
@@ -444,6 +441,12 @@ def pedigree_birth_times(ids: Sequence, father: Sequence, mother: Sequence, *,
     including a parent and child constrained to the same co-parent generation.
     Unlike `simulate_pedigree`, this consumes no randomness and is deterministic
     for a given pedigree."""
+    reject_masked(base_birth_year, context="base_birth_year")
+    reject_masked(generation_years, context="generation_years")
+    if not np.isfinite(base_birth_year):
+        raise ValueError("base_birth_year must be finite")
+    if not np.isfinite(generation_years) or generation_years <= 0:
+        raise ValueError("generation_years must be finite and positive")
     ids, _, sire, dam, _, _ = _parent_links(ids, father, mother)
     n = len(ids)
     representative = list(range(n))
@@ -533,16 +536,18 @@ def simulate_register_liabilities(rng: np.random.Generator, ids: Sequence,
                                   method: str = "dense") -> RegisterSimulation:
     """Simulate one coherent pedigree liability field and register records.
 
-    Draws ``G ~ N(0, h2 A)`` once for the population plus independent
-    residuals, then standardises genetic and full liabilities by each person's
+    With ``rng``, draw ``G ~ N(0, h2 A)`` once for the population plus independent
+    residuals, then standardise genetic and full liabilities by each person's
     raw full-liability SD. Shared relatives therefore have one status and one
-    genetic value across all probands.
+    genetic value across all probands. Supply aligned ``ids``, ``father`` and
+    ``mother`` pedigree columns.
 
     Onset is the supplied CIP's threshold crossing; observed status is onset
     by finite, nonnegative ``eval_age`` and age is onset for cases, ``eval_age``
-    otherwise. CIP ages must be finite, nonnegative and strictly increasing;
-    probabilities must lie in [0, 1), start at 0 and strictly increase, so
-    every onset age inverts exactly.
+    otherwise. ``cip_ages`` must be finite, nonnegative and strictly increasing.
+    The aligned ``cip_values`` must lie in [0, 1), start at zero and strictly
+    increase so the curve can be inverted by interpolation. Onsets below
+    ``1e-9`` years are recorded at that floor.
     ``method="dense"`` factors dense A; ``"mendelian"`` uses phensim's exact
     linear-storage recursion. They agree in distribution, not draw-for-draw.
     Returns register columns, true genetic values and residual variances.
@@ -550,8 +555,6 @@ def simulate_register_liabilities(rng: np.random.Generator, ids: Sequence,
     # Reuse scoring's curve checks without imposing a simulation clipping floor.
     cip_ages, cip_values, _ = _validate_cip_curve(
         cip_ages, cip_values, min_cip=np.nextafter(0.0, 1.0))
-    if np.any(cip_ages < 0.0):
-        raise ValueError("cip_ages must be nonnegative")
     if cip_values.size < 2 or np.any(np.diff(cip_values) <= 0.0):
         raise ValueError("cip_values must have at least two strictly increasing "
                          "entries to be invertible by interpolation")
@@ -636,16 +639,34 @@ def simulate_followup_records(rng: np.random.Generator, n: int, *,
                               ) -> FollowupSimulation:
     """Simulate follow-up records from a logistic incidence curve.
 
-    Birth years, delayed register entry and administrative censoring use the
-    supplied calendar arguments. Lifetime cases draw onset from the curve.
+    Draw ``n`` people using ``rng``. Birth years are uniform on the finite,
+    ordered ``birth_year_range``, which may specify a single year.
+    Follow-up starts at birth or ``register_start_year``, whichever comes later.
+    With ``register_start_year=None``, entry is at birth. ``admin_end`` is the
+    calendar end of follow-up. Supply finite calendar years.
+    Lifetime cases draw onset from the logistic curve defined by lifetime
+    probability ``pop_prev``, age ``mid_point`` and positive ``slope``.
     ``mortality=True`` adds independent Gompertz death as a competing event.
-    A zero ``gompertz_b`` gives constant mortality hazard. With a negative
-    slope, draws beyond the limiting cumulative hazard have infinite death age.
+    ``gompertz_log_a`` is the log hazard at birth and ``gompertz_b`` is its
+    age slope. A zero slope gives constant hazard. With a negative slope,
+    draws beyond the limiting cumulative hazard have infinite death age.
     Events use 0=censored, 1=diagnosis, 2=death. Records without positive
     follow-up are dropped and counted in ``n_dropped``.
     """
     pop_prev = float(_validate_pop_prev(pop_prev))
     _validate_age_curve(mid_point, slope)
+    mid_point, slope = float(mid_point), float(slope)
+    reject_masked(admin_end, context="admin_end")
+    reject_masked(register_start_year, context="register_start_year")
+    reject_masked(birth_year_range, context="birth_year_range")
+    if not np.isfinite(admin_end):
+        raise ValueError("admin_end must be finite")
+    if register_start_year is not None and not np.isfinite(register_start_year):
+        raise ValueError("register_start_year must be finite or None")
+    birth_year_range = np.asarray(birth_year_range, dtype=float)
+    if (birth_year_range.shape != (2,) or not np.all(np.isfinite(birth_year_range))
+            or birth_year_range[0] > birth_year_range[1]):
+        raise ValueError("birth_year_range must hold two finite years in ascending order")
     if mortality and not (np.isfinite(gompertz_log_a) and np.isfinite(gompertz_b)):
         raise ValueError("gompertz_log_a and gompertz_b must be finite")
     birth_year = rng.uniform(birth_year_range[0], birth_year_range[1], n)
@@ -732,16 +753,22 @@ def simulate_under_LTM_multi(n_families: int = 1000, *,
                              ) -> MultiTraitSimulation:
     """Simulate independent two-trait families under A/C/M/E components.
 
-    The trait-major covariance is ``kron(G,A) + kron(S,C) + kron(T,M) +
+    Draw ``n_families`` using NumPy's `default_rng` with ``seed``. The
+    trait-major covariance is ``kron(G,A) + kron(S,C) + kron(T,M) +
     kron(E,I)`` from the supplied genetic, sibship, couple and residual
-    parameters. Liabilities are thresholded per trait and returned with the
-    generating truth. ``roles`` must align to ``father`` and ``mother``, and
+    parameters. Threshold liabilities at the two ``pop_prev`` prevalences in
+    the order of ``phen_names`` and retain the generating truth. ``roles`` must
+    align to ``father`` and ``mother``, and
     the pedigree must imply the additive relationships the role grammar gives
     the fitters, so list every parent as a member.
     ``h2`` lies in (0, 1], ``rg`` and ``residual_re`` in [-1, 1], the shared
     matrices are symmetric PSD, and ``h2 + diag(sib_shared + couple_shared)``
     may not exceed one, so every residual variance is non-negative.
     """
+    for name, value in (("h2", h2), ("pop_prev", pop_prev), ("rg", rg),
+                        ("residual_re", residual_re), ("sib_shared", sib_shared),
+                        ("couple_shared", couple_shared)):
+        reject_masked(value, context=name)
     roles = list(roles)
     d = len(roles)
     h2 = np.asarray(h2, dtype=float)

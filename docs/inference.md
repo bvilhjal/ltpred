@@ -50,12 +50,11 @@ uncertainty when its design assumptions hold.
 | `fit_pairwise` | deterministic single-trait A/C/M | composite likelihood; interior cluster-sandwich SEs |
 | `fit_pairwise_multi` | joint trait h², genetic/residual correlations, optional C/M | multivariate composite likelihood; interior cluster/delta-method SEs |
 
-Personalised CIP/onset bounds are for scoring, not these fits. Identification
-requires jointly observed relationship contrasts. The stochastic fitters are
-one to two orders of magnitude slower at their defaults; shortening their Gibbs
-schedules requires separate Monte Carlo checks. See the
-[benchmark ledger](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md)
-for measured recovery and cost.
+Identification requires jointly observed relationship contrasts. Reserve
+personalised CIP or onset bounds for scoring. Each HE iteration revisits
+the families. Pairwise fits tabulate observed pairs once before optimising.
+The [benchmark ledger](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md)
+gives the designs used to assess recovery and cost.
 
 ## Fitting heritability from the family data
 
@@ -73,13 +72,31 @@ fit = fit_heritability(fitting_families, sampling="population")
 fit.h2, fit.h2_se       # estimate and within-fit MC diagnostic
 ```
 
-Relatives are required. `fit.h2_se` is not an inferential SE and understated
-across-dataset variability in benchmarks; use `bootstrap_fit` for that. The
-fitter requires one common threshold per trait and rejects personalised bounds,
-onset pins and two-sided intervals. That is the validated implementation scope,
-not evidence that heterogeneous thresholds invalidate the moment identity.
-`estimate_liability` still accepts personalised bounds because it conditions on
-`h2` rather than fitting it.
+**For rare traits, prefer `fit_pairwise`.** At prevalence 0.01 the default
+HE run can still depend on its starting value after 1,500 updates
+or settle near a boundary far from the generating value. Both HE
+fitters warn at an assumed case or control frequency of 1% or less.
+This precaution does not establish a safe prevalence cutoff.
+
+In [one simulated cohort](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/RESULTS.md#5-heritability-fitting-bench_fit_heritabilitypy)
+of 3,000 families at 1% prevalence, the generating h² was 0.20. Changing
+only the fit seed gave a mean of 0.963 over 25 HE fits. Their SD was
+0.026, three times the root mean square of `fit.h2_se`. The pairwise
+estimate on the same families was 0.233 (family-clustered SE 0.163).
+This last SE describes sampling uncertainty. Varying the seed measures
+only computational variability and cannot establish average bias across cohorts.
+
+Repeat this check with `python benchmarks/bench_fit_heritability.py --fixed-cohort`.
+For sampling uncertainty, resample independent families after checking
+that the estimator is stable.
+
+Both HE fitters estimate Monte Carlo error from successive batch means.
+With at least ten complete batches, they warn if the lag-one sample
+autocorrelation of those means exceeds 0.6 or the first and last quarters
+differ by more than four nominal SEs of the difference. We compute those
+SEs assuming independent batches. These checks are descriptive and apply
+to the full-data fit only. Compare longer runs, increase `burn_in`, change
+`seed` and, for `fit_heritability`, vary `h2_init` before using the fit.
 
 ### Family-cluster uncertainty: `bootstrap_fit`
 
@@ -190,7 +207,16 @@ by the delta method, conditional on thresholds and weights.
 `parameter_order` indexes free covariance entries and
 `parameter_covariance` their joint uncertainty. A
 boundary in any component withholds all normal SEs; the tolerance is
-`max(1e-7, 10*sqrt(tol))`. Correlations at or below that variance are `NaN`.
+`max(1e-7, 10*sqrt(tol))`. A correlation is `NaN` if either component
+variance is at or below this tolerance.
+
+Even at an interior fit, normal intervals for `rg` can miss the asymmetry
+of the ratio when either heritability is small relative to its SE. In 180
+simulations of 3,000 families (parents and two children, both prevalences
+0.10, h² = 0.01 and 0.60, genetic correlation −0.999, residual correlation
+0.10), 100 fits withheld SEs. Only 50 of the 80 nominal 95% intervals
+covered the genetic correlation. Check coverage in simulations matching
+the intended design.
 
 `benchmarks/bench_pairwise_multi.py` covers both correlation signs and nulls,
 A+C+M, MCAR, IPW and omitted shared environment. Its evidence is limited to
@@ -199,8 +225,9 @@ as `full_corrmat`: that would incorrectly treat shared covariance as residual E.
 
 ## Ascertained samples
 
-The HE dose-response (`bench_ascertainment.py`, nuclear families, true h² =
-0.5, K = 0.05, N = 2,000, two replicates) shows why selection matters:
+**Table 2. HE estimates under proband ascertainment.** The simulation
+(`bench_ascertainment.py`) used 2,000 nuclear families, true h² = 0.5,
+K = 0.05 and two replicates.
 
 | realised case share ÷ assumed K | 0.95× | 1.51× | 1.96× | ≥ 2× |
 |---|---:|---:|---:|---:|
@@ -262,12 +289,12 @@ scores = [estimate_liability(families, h2=h).est["genetic"] for h in grid]
 min_corr = np.corrcoef(scores)[np.triu_indices(len(grid), 1)].min()
 ```
 
-In the calibration benchmark, assumed `h²` 0.2–0.8 barely changed ranking
-(corr with true g 0.429–0.431) while the calibration slope moved from 2.24 to
-0.68: it acted mostly as a near-linear rescaling in that design, not as proof
-of rank invariance. Probe prevalence/CIP sensitivity by rebuilding the bounds
-and comparing scores. Low cross-setting correlation is a reason to seek a
-better external estimate or, only under the sampling contract, fit one.
+In the calibration benchmark, varying assumed h² from 0.2 to 0.8 barely
+changed the correlation with true genetic liability (0.429–0.431), while
+the calibration slope fell from 2.24 to 0.68. Some pairs of people can
+still change rank. If ranking determines selection, compare who crosses
+the intended cutoff. To assess sensitivity to the prevalence or incidence
+curve, rebuild the bounds and repeat the comparison.
 
 ## Variance components (A / C / M)
 

@@ -8,11 +8,37 @@ import numpy as np
 import pytest
 from scipy import stats
 
+from ltpred import estimate_liability_gibbs_arrays
+
 from ltpred._numba import HAVE_NUMBA
 from ltpred.gibbs import (rtmvnorm_gibbs, gibbs_params, _gibbs_advance_chain,
                           _seed_rng)
 
 from _helpers import imr
+
+
+@pytest.mark.parametrize("out", ["genetic", "full"])
+def test_gibbs_exact_pin_rows_return_conditional_moments(out):
+    h2 = .55
+    bounds = np.array([[.73, 1.3, -2.825, .625],
+                       [-np.inf, 100000.3, -np.inf, -np.inf],
+                       [-np.inf, -np.inf, -np.inf, -np.inf]])
+    est, se, var = estimate_liability_gibbs_arrays(
+        ["o", "m", "f", "s1"], bounds, np.where(np.isfinite(bounds), bounds, np.inf),
+        h2, out=out, n_sim=997, burn_in=10, seed=5714, return_var=True)
+    cov = np.array([[h2, h2, h2/2, h2/2, h2/2],
+                    [h2, 1, h2/2, h2/2, h2/2],
+                    [h2/2, h2/2, 1, 0, h2/2],
+                    [h2/2, h2/2, 0, 1, h2/2],
+                    [h2/2, h2/2, h2/2, h2/2, 1]])
+    target = 0 if out == "genetic" else 1
+    for row, limits in enumerate(bounds):
+        kept = np.flatnonzero(np.isfinite(limits)) + 1
+        beta = np.linalg.solve(cov[np.ix_(kept, kept)], cov[target, kept])
+        assert est[row] == pytest.approx(beta @ limits[kept - 1], abs=1e-11)
+        assert var[row] == pytest.approx(cov[target, target] - beta @ cov[kept, target],
+                                         abs=2e-15)
+        assert se[row] == 0.0
 
 gibbs_mod = importlib.import_module("ltpred.gibbs")
 

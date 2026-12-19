@@ -46,8 +46,10 @@ This is classic LT-FH: `use_age=False` uses one prevalence threshold.
 LT-FH++ uses personalised age/sex/cohort cumulative-incidence bounds with relatives;
 ADuLT uses those bounds for the proband alone. Supply disease-specific
 liability-scale `h2`. For prediction, retain role `o` and its personal `pid`
-with `(-inf, inf)` bounds. The [tutorial](docs/tutorial.md) covers calendar-censored
-prediction through the population-register driver.
+with `(-inf, inf)` bounds. The [tutorial](docs/tutorial.md) shows how to
+censor family records at the prediction date. If observation starts after
+birth, pass each person's `age_entry` to `estimate_liabilities`. A parent
+who enters the register next year supplies no disease information today.
 
 ## Documentation
 
@@ -79,8 +81,10 @@ register driver. Multi-trait scoring uses Gibbs with A+E covariance; fitting C/M
 components does not extend that scorer. Fitters require independent,
 non-overlapping families with common case/control thresholds and a population
 or positive-IPW sampling design (omitting `sampling` warns and assumes population
-sampling). LTpred constructs phenotypes; it does
-not build LD or run the downstream GWAS.
+sampling). For rare binary traits under these assumptions, start with
+[`fit_pairwise`](docs/inference.md#deterministic-pairwise-fitting).
+A stable trace from the moment fitter can still give a misleading estimate.
+LTpred constructs phenotypes. The downstream GWAS runs separately.
 
 Unsupported prototypes remain in the checkout-only [research package](research/README.md).
 They are not installed with the wheel. See the [changelog](CHANGELOG.md),

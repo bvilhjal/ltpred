@@ -321,8 +321,10 @@ def _family(roles, lower, upper, h2, out, atol, max_nodes):
             # satisfy atol while the pair does not; at max_nodes=64 only two
             # changes exist, so the coarse first refinement is then binding.
             error = max(changes[-2:]) if changes else np.inf
+            retry = (" Raise max_nodes (quadrature_max_nodes in estimate_liability), up to 512."
+                     if max_nodes < 512 else " Try method='gibbs' in estimate_liability.")
             raise RuntimeError(f"quadrature did not converge by {max_nodes} nodes per dimension "
-                               f"(largest of the last two changes {error:.3g}, atol {atol:.3g})")
+                               f"(largest of the last two changes {error:.3g}, atol {atol:.3g}).{retry}")
         previous = estimate, variance
         n = min(n * 2, max_nodes)
 
@@ -334,12 +336,14 @@ def estimate_liability_quadrature_arrays(roles: Sequence[str], lower: ArrayLike,
     """Compute posterior moments for aligned nuclear-family bound arrays.
 
     ``roles`` contains unique ``o``, ``m``, ``f`` and/or numbered full sibs;
-    bounds have shape ``(n_families, len(roles))``. The target is the proband's
+    ``lower`` and ``upper`` have shape ``(n_families, len(roles))``.
+    The target is the proband's
     genetic or full liability selected by ``out``. Parents are unrelated and
     noninbred, with ``0 <= h2 < 1``; C/M and mixtures are unsupported.
 
     ``atol`` applies to the last two refinement changes, not a certified error
-    bound. ``max_nodes`` is 64–512 per active dimension. Nonconvergence raises
+    bound. ``max_nodes`` is 64–512 per active dimension and defaults to 128.
+    Some high-heritability families need 256–512. Nonconvergence raises
     `RuntimeError` with the family index. Identical rows share one solve.
     """
     roles = list(roles)

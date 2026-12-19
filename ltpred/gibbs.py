@@ -6,8 +6,9 @@ Each free coordinate is sampled from its truncated normal conditional;
 coordinates spanning less than ``1e-8`` are fixed. Strongly coupled blocks
 also receive joint Gaussian updates along whitened directions.
 
-Batched estimation integrates out each family's unbounded coordinates and
-streams Rao--Blackwellised sums and batch means without retaining draws.
+Batched estimation conditions directly on families with only exact pins
+and unbounded coordinates. Other families integrate out their unbounded
+coordinates and stream Rao--Blackwellised sums and batch means.
 Per-family seeds make results independent of scheduling and chunking.
 Persistent chains used by the fitters draw uniforms from a thread-local
 NumPy generator. See Algorithm G in ``docs/algorithm.md``.
@@ -270,6 +271,57 @@ def _blup_from_keep(cov, keep_idx, coll_idx):
     cond_var = np.maximum(np.diag(resid), 0.0)
     return (np.ascontiguousarray(W, dtype=np.float64),
             np.ascontiguousarray(cond_var, dtype=np.float64))
+
+
+@_jit
+def _exact_gibbs_mask(lowers, uppers):
+    exact = np.ones(lowers.shape[0], dtype=np.bool_)
+    for f in range(lowers.shape[0]):
+        for j in range(lowers.shape[1]):
+            lo, hi = lowers[f, j], uppers[f, j]
+            if lo != hi and (lo != -np.inf or hi != np.inf):
+                exact[f] = False
+                break
+    return exact
+
+
+def _exact_gibbs_rows(cov, out_idx, lowers, uppers, est, se, var):
+    """Fill Gaussian conditional moments for rows with only pins and no intervals.
+
+    Return the original indices of rows that still need sampling. A nonzero
+    interval, even one below the Gibbs fixed tolerance, stays on the sampler.
+    """
+    exact = _exact_gibbs_mask(lowers, uppers)
+    if not exact.any():
+        return np.arange(len(exact))
+    rows = np.flatnonzero(exact)
+    patterns = (_unbounded_patterns(lowers, uppers) if rows.size == len(exact)
+                else _unbounded_patterns(lowers[rows], uppers[rows]))
+    for unbounded, slots in patterns:
+        family_rows = rows[slots]
+        keep = np.flatnonzero(~unbounded)
+        pinned = ~unbounded[out_idx]
+        pinned_cols = np.flatnonzero(pinned)
+        free_cols = np.flatnonzero(~pinned)
+
+        se[family_rows] = 0.0
+        if pinned_cols.size:
+            dest = np.ix_(family_rows, pinned_cols)
+            est[dest] = lowers[np.ix_(family_rows, out_idx[pinned_cols])]
+            var[dest] = 0.0
+        if free_cols.size:
+            dest = np.ix_(family_rows, free_cols)
+            targets = out_idx[free_cols]
+            if keep.size:
+                weights, variance = _blup_from_keep(cov, keep, targets)
+                # The row reduction must be independent of the chunk size.
+                pins = lowers[np.ix_(family_rows, keep)]
+                est[dest] = np.einsum("ij,kj->ik", pins, weights, optimize=False)
+                var[dest] = variance
+            else:
+                est[dest] = 0.0
+                var[dest] = cov[targets, targets]
+    return np.flatnonzero(~exact)
 
 
 @_jit

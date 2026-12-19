@@ -147,3 +147,28 @@ class TestKinshipIntegration:
         full_index = {pid: i for i, pid in enumerate(IDS)}
         rows = [full_index[pid] for pid in ped.ids]
         np.testing.assert_allclose(subset, full[np.ix_(rows, rows)], rtol=0, atol=1e-12)
+
+
+def test_pedigree_guard_distinguishes_unresolved_records_and_links():
+    g = build_parent_graph(["o", "m", "u"], ["x", None, "a"], ["m", "0", "b"])
+    assert g.n_unresolved_parents == 3
+    assert g.n_unresolved_records == 2
+
+
+def test_pedigree_guard_swapped_parent_columns_still_share_a_sib_edge():
+    with pytest.warns(UserWarning, match="both father and mother"):
+        g = build_parent_graph(["a", "b", "m", "f"], ["f", "m", None, None],
+                               ["m", "f", None, None])
+    assert g.sibs[:2] == [[1], [0]]
+
+
+def test_pedigree_guard_many_children_warns_about_placeholder():
+    with pytest.warns(UserWarning, match="placeholder.*100"):
+        build_parent_graph(["placeholder", *range(100)], [None] + ["placeholder"] * 100,
+                           [None] * 101)
+
+
+def test_pedigree_guard_cycle_at_extraction():
+    g = build_parent_graph(["o", "a", "b"], ["a", "b", "a"], [None]*3)
+    with pytest.raises(ValueError, match="cycle"):
+        extract_pedigree(g, "o", max_degree=1)

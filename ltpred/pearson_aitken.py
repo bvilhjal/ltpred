@@ -3,12 +3,13 @@
 Conditioning coordinate ``i`` updates the remaining means by
 ``Sigma_ji (m* - m_i) / v_i`` and covariances by a rank-one update. The
 no-mixture path marginalises absent rows, conditions pins jointly by
-observation mask, then folds intervals last-to-first and the target last.
+pin set, then folds intervals last-to-first and the target last.
 Pins plus at most one interval are exact; multiple intervals use a sequential
 two-moment approximation and can depend on fold order.
 
-The PA-only censoring mixture splits each eligible control at its lifetime
-threshold, with weights from ``K_i``/``K_pop``. Stable truncated moments use
+The PA-only censoring mixture conditions on pins before splitting each
+eligible control at its lifetime threshold, with weights from
+``K_i``/``K_pop``. Stable truncated moments use
 log-CDF differences and local Gauss--Legendre quadrature for narrow or extreme
 intervals. See Algorithms P and M in ``docs/algorithm.md``.
 """
@@ -25,7 +26,7 @@ from ._numba import _jit, _jit_parallel, prange
 from ._mathfun import _norm_cdf, _norm_ppf, norm_ppf
 from .covariance import _PD_CERTIFIED
 from .gibbs import _as_bounds
-from ._validation import reject_non_real, validate_bounds, validate_mixture_inputs
+from ._validation import reject_masked, reject_non_real, validate_bounds, validate_mixture_inputs
 
 __all__ = ["pa_algorithm", "pa_estimate_batched"]
 
@@ -249,6 +250,8 @@ def _tnorm_mixture(mu, var, lower, upper, K_i, K_pop):
         # mixture algebra below would compute a second component on
         # (upper, inf) only to multiply it by zero.
         return _tnorm_moments_loc(mu, sd, lower, upper)
+    if K_i == 0.0 and lower == -math.inf:
+        return mu, var
     split = -_norm_ppf(K_pop)               # lifetime threshold thr_pop
     if lower != upper and lower >= split:
         return _tnorm_moments_loc(mu, sd, lower, math.inf)
@@ -318,26 +321,63 @@ def _pa_update(cov, mu, i, nm, nv):
 
 
 @_jit
-def _pa_family(cov, lower, upper, K_i, K_pop):
-    """Run the sequential mixture fold for one family, target first."""
+def _pa_family(cov, lower, upper, K_i, K_pop, both):
+    """Fold one mixture family, or both role targets when g and o lead."""
     d = cov.shape[0]
     mu = np.zeros(d)
-    # Pins can determine a row exactly; their support is checked before this
-    # kernel (`_check_pin_support`). A small positive variance still carries
-    # information and must not suppress the row's observation.
+    if K_i is not None:
+        # A pin is exact Gaussian conditioning. An interval first would
+        # project away information needed for that conditioning, even if a
+        # control with zero incidence merely switched on the mixture path.
+        # Every unpinned coordinate is still active, on either side of i.
+        for i in range(d - 1, 0, -1):
+            if lower[i] != upper[i] or cov[i, i] <= 0.0:
+                continue
+            delta = lower[i] - mu[i]
+            for j in range(d):
+                if j == i:
+                    continue
+                weight = cov[j, i] / cov[i, i]
+                mu[j] += weight * delta
+                for k in range(d):
+                    cov[j, k] -= weight * cov[i, k]
+
+    own_mean, own_var = 0.0, 0.0
     for i in range(d - 1, 0, -1):
-        if lower[i] == -math.inf and upper[i] == math.inf:
-            # An absent row carries no bound and no mixture pair, so its
-            # infinite interval has unchanged moments; folding it would only
-            # add rounding noise.
+        if lower[i] == upper[i]:
+            if both and i == 1:
+                own_mean = lower[i]
             continue
+        if lower[i] == -math.inf and (upper[i] == math.inf or
+                                       (K_i is not None and K_i[i] == 0.0)):
+            if both and i == 1:
+                own_mean = mu[i]
+                if upper[i] == math.inf:
+                    sd = math.sqrt(cov[i, i])
+                    own_var = sd * sd
+                else:
+                    own_var = cov[i, i]
+            continue
+        # A direct call has already checked deterministic rows against their
+        # effective bounds. A positive variance, however small, still matters.
         if cov[i, i] <= 0.0:
             continue
-        nm, nv = _tnorm_mixture(mu[i], cov[i, i], lower[i], upper[i], K_i[i], K_pop[i])
+        if K_i is None:
+            nm, nv = _tnorm_moments_loc(mu[i], math.sqrt(cov[i, i]), lower[i], upper[i])
+        else:
+            nm, nv = _tnorm_mixture(mu[i], cov[i, i], lower[i], upper[i], K_i[i], K_pop[i])
+        if both and i == 1:
+            own_mean, own_var = nm, nv
         _pa_update(cov, mu, i, nm, nv)
+    if lower[0] == upper[0]:
+        return lower[0], 0.0, own_mean, own_var
     if cov[0, 0] <= 0.0:
-        return mu[0], 0.0
-    return _tnorm_mixture(mu[0], cov[0, 0], lower[0], upper[0], K_i[0], K_pop[0])
+        return mu[0], 0.0, own_mean, own_var
+    if K_i is None:
+        mean, var = _tnorm_moments_loc(mu[0], math.sqrt(cov[0, 0]), lower[0], upper[0])
+    else:
+        mean, var = _tnorm_mixture(mu[0], cov[0, 0], lower[0], upper[0], K_i[0], K_pop[0])
+    return mean, var, own_mean, own_var
 
 
 @_jit
@@ -368,14 +408,17 @@ def _pa_family_nomix(cov, lower, upper):
 
 
 @_jit_parallel
-def _pa_batched(cov, lowers, uppers, K_is, K_pops, est, var):
+def _pa_batched(cov, lowers, uppers, K_is, K_pops, est, var, full_est=None, full_var=None):
     """Mixture PA over many same-structure families in parallel."""
     F = lowers.shape[0]
     for f in prange(F):
         c = cov.copy()
-        e, v = _pa_family(c, lowers[f], uppers[f], K_is[f], K_pops[f])
-        est[f] = e
-        var[f] = v
+        e, v, own, own_var = _pa_family(
+            c, lowers[f], uppers[f], None if K_is is None else K_is[f],
+            None if K_pops is None else K_pops[f], full_est is not None)
+        est[f], var[f] = e, v
+        if full_est is not None:
+            full_est[f], full_var[f] = own, own_var
 
 
 @_jit_parallel
@@ -403,15 +446,18 @@ def _pa_batched_nomix_serial(cov, lowers, uppers, est, var):
 
 
 @_jit
-def _pa_batched_serial(cov, lowers, uppers, K_is, K_pops, est, var):
+def _pa_batched_serial(cov, lowers, uppers, K_is, K_pops, est, var, full_est=None, full_var=None):
     """Serial twin of `_pa_batched` for small batches (see
     `_PARALLEL_MIN_FAMILIES`)."""
     F = lowers.shape[0]
     for f in range(F):
         c = cov.copy()
-        e, v = _pa_family(c, lowers[f], uppers[f], K_is[f], K_pops[f])
-        est[f] = e
-        var[f] = v
+        e, v, own, own_var = _pa_family(
+            c, lowers[f], uppers[f], None if K_is is None else K_is[f],
+            None if K_pops is None else K_pops[f], full_est is not None)
+        est[f], var[f] = e, v
+        if full_est is not None:
+            full_est[f], full_var[f] = own, own_var
 
 
 #: Batches below this many families run the serial kernel twins. Launching a
@@ -421,6 +467,7 @@ def _pa_batched_serial(cov, lowers, uppers, K_is, K_pops, est, var):
 #: The crossover was measured near 128 families (2026-09-28, ltpred314,
 #: four Numba threads); both kernels return identical values.
 _PARALLEL_MIN_FAMILIES = 128
+_PA_TILE_SIZE = 256
 
 
 def _pa_kernel_nomix(cov, lowers, uppers, est, var):
@@ -431,12 +478,12 @@ def _pa_kernel_nomix(cov, lowers, uppers, est, var):
         _pa_batched_nomix(cov, lowers, uppers, est, var)
 
 
-def _pa_kernel_mixture(cov, lowers, uppers, K_is, K_pops, est, var):
+def _pa_kernel_mixture(cov, lowers, uppers, K_is, K_pops, est, var, full_est=None, full_var=None):
     """`_pa_batched`, serial below `_PARALLEL_MIN_FAMILIES` families."""
     if lowers.shape[0] < _PARALLEL_MIN_FAMILIES:
-        _pa_batched_serial(cov, lowers, uppers, K_is, K_pops, est, var)
+        _pa_batched_serial(cov, lowers, uppers, K_is, K_pops, est, var, full_est, full_var)
     else:
-        _pa_batched(cov, lowers, uppers, K_is, K_pops, est, var)
+        _pa_batched(cov, lowers, uppers, K_is, K_pops, est, var, full_est, full_var)
 
 
 def _pin_tolerance(lowers, values, n):
@@ -451,8 +498,8 @@ def _pin_tolerance(lowers, values, n):
 def _check_pin_support(cov, lowers, uppers, K_is, K_pops):
     """Apply Algorithm P's step-P2 compatibility checks on the mixture path.
 
-    Algorithm M folds pins sequentially instead of conditioning on them
-    jointly, so it would otherwise accept pins that contradict each other or
+    Algorithm M eliminates pins one at a time. On singular support it could
+    otherwise accept pins that contradict each other or
     the bounds of a row they determine. Group families by pin mask, condition
     on the pins with `_condition_pins` (which rejects pins outside the
     covariance support) and require every row the pins determine to lie within
@@ -499,7 +546,7 @@ def _check_pin_support(cov, lowers, uppers, K_is, K_pops):
             raise ValueError("observation excludes a deterministic liability after pin conditioning")
 
 
-def _condition_pins(cov, retained, pinned, values):
+def _condition_pins(cov, retained, pinned, values, cache=None):
     """Condition one observation-mask group on its exact pins.
 
     Uses Cholesky solves for ordinary blocks and spectral support for singular
@@ -507,6 +554,14 @@ def _condition_pins(cov, retained, pinned, values):
     per-family means and the shared conditional covariance, preserving genuine
     small positive variances while removing numerical determinism.
     """
+    # A cache belongs to one fixed covariance and target. Never cache a
+    # singular reduction, whose projection has to check every pin vector.
+    if cache is not None:
+        key = retained.tobytes(), pinned.tobytes()
+        if key in cache:
+            scale, weights, conditional = cache[key]
+            return (values / scale) @ weights.T, conditional
+    singular = False
     cov_diagonal = np.diag(cov)
     scale = np.sqrt(cov_diagonal[pinned])
     standardized = values / scale
@@ -595,11 +650,15 @@ def _condition_pins(cov, retained, pinned, values):
             conditional[j, :] = conditional[:, j] = 0.0
         else:
             conditional[j, j] = original_var * joint_chol[-1, -1] ** 2
+    # Bound stored arrays by 1 MiB and cap Python bookkeeping for small d.
+    if (cache is not None and not singular
+            and len(cache) < min(64, (1 << 20) // (8 * len(cov)**2))):
+        cache[key] = scale, weights, conditional
     return means, conditional
 
 
-def _pa_reduced_nomix(cov, lowers, uppers):
-    """Marginalise absent rows and share pin conditioning by observation mask.
+def _pa_reduced_nomix(cov, lowers, uppers, *, certified=False, cache=None):
+    """Marginalise absent rows and share pin conditioning by pin set.
 
     Reduced families then use the no-mixture fold. Deterministic targets return
     immediately; pin-free, fully observed batches skip grouping altogether.
@@ -610,13 +669,24 @@ def _pa_reduced_nomix(cov, lowers, uppers):
         return est, var
     pins = lowers == uppers
     absent = (lowers == -np.inf) & (uppers == np.inf)
+    # Marginalising an absent coordinate commutes with conditioning on
+    # the pins. Keep the union of observed roles when masks vary, then
+    # skip each family's absent intervals in the kernel. A common subset
+    # is still compacted, as are very sparse wide designs. Direct calls
+    # keep the original mask-specific singular support checks.
+    pooled = (certified and F > 1 and np.any(absent[:, 1:])
+              and not np.all(absent == absent[0])
+              and (d <= 32 or np.count_nonzero(absent) <= .75 * absent.size))
+    if pooled:
+        absent = np.all(absent, axis=0, keepdims=True)
     if not np.any(pins) and not np.any(absent[:, 1:]):
         if F == 1:
             est[0], var[0] = _pa_family_nomix(cov.copy(), lowers[0], uppers[0])
         else:
             _pa_kernel_nomix(cov, lowers, uppers, est, var)
         return est, var
-    state = (~absent).astype(np.uint8) + pins.astype(np.uint8)
+    state = pins.astype(np.uint8)
+    state += ~absent
     if F == 1 or np.all(state == state[0]):
         groups = [(state[0], np.arange(F))]
     else:
@@ -629,6 +699,13 @@ def _pa_reduced_nomix(cov, lowers, uppers):
         boundaries = np.r_[0, np.cumsum(np.bincount(inverse))]
         groups = ((mask, order[boundaries[k]:boundaries[k + 1]])
                   for k, mask in enumerate(masks))
+    if pooled:
+        # Keep centring and gather buffers bounded when many small groups
+        # merge. Reuse the same factors for successive tiles.
+        if cache is None and F > _PA_TILE_SIZE:
+            cache = {}
+        groups = ((mask, rows[start:start + _PA_TILE_SIZE]) for mask, rows in groups
+                  for start in range(0, len(rows), _PA_TILE_SIZE))
     for mask, rows in groups:
         pinned = np.flatnonzero(mask == 2)
         keep = mask == 1
@@ -641,7 +718,7 @@ def _pa_reduced_nomix(cov, lowers, uppers):
         hi = np.asarray(uppers[row_index, retained], dtype=np.float64, order="C")
         if len(pinned):
             means, conditional = _condition_pins(
-                cov, retained, pinned, lowers[row_index, pinned])
+                cov, retained, pinned, lowers[row_index, pinned], cache)
             deterministic = np.diag(conditional) == 0.0
             has_deterministic = np.any(deterministic)
             if has_deterministic:
@@ -667,6 +744,9 @@ def _pa_reduced_nomix(cov, lowers, uppers):
             means = None
             conditional = cov[retained[:, None], retained]
         if len(rows) == 1:
+            # A singleton kernel modifies its covariance in place.
+            if cache is not None and len(pinned):
+                conditional = conditional.copy()
             e, v = _pa_family_nomix(conditional, lo[0], hi[0])
             est[rows[0]], var[rows[0]] = (e if means is None else means[0, 0] + e), v
         else:
@@ -682,6 +762,7 @@ def _validate_pa_covmat(covmat, _pd_certified=None):
     Singular support is checked during conditioning; strict PD is not required.
     The private strict-PD certificate skips the redundant eigenvalue check.
     """
+    reject_masked(covmat, context="covmat")
     cov = np.asarray(covmat, dtype=np.float64)
     if cov.ndim != 2 or cov.shape[0] != cov.shape[1]:
         raise ValueError("covmat must be square")
@@ -766,12 +847,12 @@ def pa_algorithm(covmat: ArrayLike, lower: ArrayLike, upper: ArrayLike,
                  K_pop: ArrayLike | None = None) -> tuple[float, float]:
     """Return PA posterior mean and variance for one family.
 
-    ``target`` selects the covariance row to estimate. Without a mixture, pins
-    are conditioned jointly and absent non-target rows marginalised; active
-    ``K_i``/``K_pop`` pairs select the censoring mixture. All-NaN pairs leave
-    the plain path unchanged. Without a mixture, the result is exact after
-    pins with at most one remaining interval. Singular support with dependent
-    interval observations is rejected.
+    ``target`` indexes the row of ``covmat`` to estimate. Supply one
+    ``lower`` and ``upper`` bound per row. Both paths condition on exact
+    pins before folding intervals. Active ``K_i``/``K_pop`` pairs select
+    the censoring mixture. All-NaN pairs leave the plain path unchanged.
+    With at most one interval after conditioning, the moments are exact.
+    Singular support with dependent interval observations is rejected.
     """
     cov = _validate_pa_covmat(covmat)
     d = cov.shape[0]
@@ -805,7 +886,7 @@ def pa_algorithm(covmat: ArrayLike, lower: ArrayLike, upper: ArrayLike,
     K_pop = _as_bounds(K_pop)
     _check_pin_support(cov, lo[None, :], hi[None, :], K_i[order][None, :],
                        K_pop[order][None, :])
-    return _pa_family(cov, lo, hi, K_i[order], K_pop[order])
+    return _pa_family(cov, lo, hi, K_i[order], K_pop[order], False)[:2]
 
 
 def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
@@ -817,11 +898,14 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
 
     ``lowers``/``uppers`` are ``(F, d)`` per-family bounds; ``covmat`` is shared.
     Reorders once so the target is row 0. Without ``K_is``/``K_pops`` it runs
-    Algorithm P, sharing the pin reduction by observation mask and never
+    Algorithm P, sharing the pin reduction across families and never
     allocating the ``(F, d)`` mixture arrays. With arrays, only families with
     active pairs use Algorithm M; all-NaN families still use Algorithm P.
     Returns the PA sequential-moment approximations ``(est, var)`` of length
-    ``F``."""
+    ``F``. Multiple intervals can give order-dependent variances, especially
+    for highly heritable traits. For multi-trait data use Gibbs through
+    `estimate_liability`. The internal ``_pd_certified`` sentinel is reserved
+    for callers that have checked strict positive definiteness."""
     # A strictly positive-definite covariance has full support: no pin can
     # contradict another or determine a remaining row, so callers that
     # construct one skip the spectrum, rank and pin-support scans.
@@ -853,13 +937,13 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
     if not certified:
         _check_interval_rank(cov, lo, hi)
     if K_is is None and K_pops is None:        # no-mixture fast path (no K arrays)
-        return _pa_reduced_nomix(cov, lo, hi)
+        return _pa_reduced_nomix(cov, lo, hi, certified=certified)
     K_is, K_pops = validate_mixture_inputs(
         K_is, K_pops, expected_shape=(F, d), lower=lowers, upper=uppers,
         context="batched PA mixture inputs")
     active = np.any(~np.isnan(K_is), axis=1)
     if not np.any(active):
-        return _pa_reduced_nomix(cov, lo, hi)
+        return _pa_reduced_nomix(cov, lo, hi, certified=certified)
     K_is = _as_bounds(K_is)
     K_pops = _as_bounds(K_pops)
     ki = K_is if target == 0 else np.ascontiguousarray(K_is[:, order])
@@ -873,7 +957,7 @@ def pa_estimate_batched(covmat: ArrayLike, lowers: ArrayLike, uppers: ArrayLike,
     # Mixture participation belongs to each family, not the enclosing cohort.
     # Inactive rows retain joint pin conditioning and its exact special cases.
     est, var = np.empty(F), np.empty(F)
-    est[~active], var[~active] = _pa_reduced_nomix(cov, lo[~active], hi[~active])
+    est[~active], var[~active] = _pa_reduced_nomix(cov, lo[~active], hi[~active], certified=certified)
     mix_lo, mix_hi, mix_ki = lo[active], hi[active], ki[active]
     mix_est, mix_var = np.empty(np.count_nonzero(active)), np.empty(np.count_nonzero(active))
     if not certified:

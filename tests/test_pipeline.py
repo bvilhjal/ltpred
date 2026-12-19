@@ -647,3 +647,103 @@ def test_certified_reduction_matches_the_repair_path_bit_for_bit(h2, monkeypatch
     repaired = estimate_liabilities(ids, father, mother, **kwargs)
     np.testing.assert_array_equal(skipped.est, repaired.est)
     np.testing.assert_array_equal(skipped.var, repaired.var)
+
+
+@pytest.mark.parametrize("column", ["ids", "father", "mother", "probands"])
+@pytest.mark.parametrize("value", ["12", b"12", np.array(12), np.ma.array(["1", "2"], mask=[1, 0])])
+def test_id_column_is_a_vector(column, value):
+    inputs = dict(ids=["1", "2"], probands=["1"], father=[None]*2, mother=[None]*2)
+    inputs[column] = value
+    with pytest.raises((TypeError, ValueError), match=rf"^{column} (must|contains)"):
+        _register(**inputs)
+
+
+@pytest.mark.parametrize("column", ["ids", "father", "mother", "probands"])
+def test_id_column_keys_must_be_hashable(column):
+    with pytest.raises(ValueError, match="hashable"):
+        _register(**{column: [["o"], "m"]})
+
+
+def test_pedigree_guard_parent_younger_than_child():
+    with pytest.raises(ValueError, match="ancestor.*before"):
+        _register(use="prediction", birth_time=[1980, 1990], index_time=[2015])
+
+
+@pytest.mark.parametrize("stratified", [False, True])
+def test_register_incidence_floor_reaches_bounds_and_validation(stratified):
+    from scipy.special import ndtri
+
+    grid, values = [0, 10, 20], [0, 1e-8, 1e-6]
+    curve = (dict(strata=["a", "a"], cip_by_stratum={"a": (grid, values, None)})
+             if stratified else dict(cip_ages=grid, cip_values=values))
+    scores = estimate_liabilities(
+        ["a", "b"], [None]*2, [None]*2, probands=["a", "b"], status=[1, 1],
+        age=[10, 20], use="gwas", h2=.5, min_cip=1e-9, **curve)
+    np.testing.assert_allclose(scores.est, -.5 * ndtri(values[1:]), rtol=1e-14)
+
+
+def test_landmark_entry_excludes_only_unobserved_histories():
+    # The mother is retained in kinship even before observation begins.
+    kwargs = dict(ids=["o", "m"], father=[None, None], mother=["m", None],
+                  probands=["o"], status=[0, 1], age=[45, 80], use="prediction",
+                  birth_time=[1980, 1950], index_time=[2015],
+                  cip_ages=[0, 40, 65, 80], cip_values=[0, .05, .15, .25], h2=.5)
+    prior = estimate_liabilities(**kwargs, age_entry=[40, 70])
+    assert prior.n_relatives[0] == 1 and prior.n_conditioned[0] == 0
+    assert prior.est[0] == 0 and prior.var[0] == pytest.approx(.5)
+    assert prior.proband_state[0] == "not_yet_entered"
+    observed = estimate_liabilities(**kwargs, age_entry=[35, 65])
+    assert observed.n_conditioned[0] == 1 and observed.est[0] < 0
+    assert observed.proband_state[0] == "disease_free_and_followed"
+    np.testing.assert_array_equal(observed.est, estimate_liabilities(**kwargs).est)
+
+
+def test_landmark_entry_varies_by_proband_and_overrides_condition_closure():
+    # Both siblings were born but only one was followed by 2015.
+    kwargs = pipeline_kwargs(
+        use="prediction", probands=["s", "o"], index_time=[2021, 2015],
+        ids=[*IDS, "s"], father=[*FATHER, "f"], mother=[*MOTHER, "m"],
+        birth_time=[*BIRTH, 1982], status=[0]*8, age=[80, 90, 90, 110, 110, 110, 110, 70],
+        age_entry=[0, 70, 70, 95, 95, 95, 95, 38], condition_closure=True)
+    scores = estimate_liabilities(**kwargs)
+    np.testing.assert_array_equal(scores.n_conditioned, [7, 0])
+    np.testing.assert_array_equal(scores.n_relatives, [3, 3])
+    np.testing.assert_array_equal(scores.n_closure_only, [4, 4])
+
+
+@pytest.mark.parametrize("entry", [[0], [-1, 0], [0, 71], [0, np.nan],
+                                   np.ma.array([1, 2], mask=[0, 1])])
+def test_landmark_entry_must_describe_followup(entry):
+    with pytest.raises(ValueError, match="age_entry"):
+        _register(use="prediction", birth_time=[1980, 1950], index_time=[2015],
+                  age_entry=entry)
+    with pytest.raises(ValueError, match="age_entry"):
+        _register(age_entry=[0, 0])
+
+
+def test_deep_register_dense_path_matches_pedigree_oracle(monkeypatch):
+    # Six generations, cousins sharing ancestors, record order reversed.
+    # Only the proband, parents and grandparents contribute observations.
+    import ltpred.pipeline as pipeline
+
+    ids = list(range(63))[::-1]
+    father = [2*i + 1 if i < 31 else None for i in ids]
+    mother = [2*i + 2 if i < 31 else None for i in ids]
+    mother[ids.index(29)] = 62  # two relatives share a mother
+    kwargs = pipeline_kwargs(ids=ids, father=father, mother=mother, probands=[0],
+                             status=[int(i in (2, 5)) for i in ids], age=[40.]*63,
+                             max_degree=2)
+    ped = extract_pedigree(build_parent_graph(ids, father, mother), 0, max_degree=2)
+    _, expected = kinship_from_pedigree(ped.ids, ped.father, ped.mother)
+    dense = pipeline._dense_relationships
+    calls = []
+
+    def check(*args):
+        observed = dense(*args)
+        np.testing.assert_array_equal(observed, expected)
+        calls.append(True)
+        return observed
+
+    monkeypatch.setattr(pipeline, "_dense_relationships", check)
+    estimate_liabilities(**kwargs)
+    assert calls == [True]

@@ -230,6 +230,25 @@ def test_high_heritability_rare_family_fails_at_insufficient_resolution():
                  [[np.inf, np.inf, np.inf, -1.0]], h2=0.9999, max_nodes=128)
 
 
+def test_high_heritability_cap_refusal_gives_a_verified_retry():
+    # A2 fixture 604, checked with 300- and 600-node Gauss–Legendre integration
+    # over the parental breeding values, independent of the Hermite rule.
+    roles = ["o", "m", "f"]
+    lo = [[-0.25225990236559737, -1.0328458471994089, -0.6180458856305074]]
+    hi = [[-0.010192322936980108, 0.13574680041902465, 0.6781945373021949]]
+    with pytest.raises(RuntimeError, match=r"family 0.*128.*max_nodes.*quadrature_max_nodes.*512"):
+        estimate(roles, lo, hi, h2=.95)
+    family = Family("high-h2", [Member(role, low, high)
+                                 for role, low, high in zip(roles, lo[0], hi[0])])
+    with pytest.raises(RuntimeError, match=r"quadrature_max_nodes.*512"):
+        estimate_liability([family], h2=.95, method="quadrature")
+    result = estimate(roles, lo, hi, h2=.95, max_nodes=512)
+    assert 128 < result.n_nodes[0] <= 512
+    assert result.error[0] <= 1e-8
+    assert result.est[0] == pytest.approx(-0.1353610375774015, abs=1e-11)
+    assert result.var[0] == pytest.approx(0.04995756545927004, abs=1e-11)
+
+
 @pytest.mark.parametrize("lower, upper, out, est, var", [
     # The Newton step can stop shrinking above the step tolerance while the
     # objective is already stationary, because _moments sets the accuracy of

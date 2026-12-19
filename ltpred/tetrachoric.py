@@ -2,7 +2,7 @@
 
 Marginal case proportions set the thresholds. With those margins fixed, the
 saturated 2x2 model gives a unique root ``p_both(rho) = a/n``, solved by
-Brent's method using the pairwise fitters' Plackett probabilities. The
+Brent's method on the angle scale of the Plackett integral. The
 reported Wald SE comes from observed information conditional on the
 thresholds. Pairwise estimates need not form a PSD matrix.
 """
@@ -14,17 +14,14 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
+from scipy.integrate import quad
 from scipy.optimize import brentq
 from scipy.special import ndtr, ndtri
-from scipy.stats import multivariate_normal
 
 from ._validation import validate_binary
-from .pairwise_multi import _bivariate_probabilities
 
 __all__ = ["TetrachoricResult", "tetrachoric", "tetrachoric_table",
            "tetrachoric_matrix"]
-
-_RHO_EPS = 1e-9
 
 
 @dataclass
@@ -45,50 +42,36 @@ class TetrachoricResult:
     corrected: bool
 
 
-def _plackett(t1, t2, rho):
-    """Plackett cell probabilities, or ``None`` where that engine objects.
+def _angle_density(theta, s, d):
+    """Plackett density times sin(theta), stable at small angles."""
+    return math.exp(-s / math.cos(theta / 2)**2
+                    -d / math.sin(theta / 2)**2) / (2 * math.pi)
 
-    The pairwise engine raises when a cell underflows to exactly zero and
-    its quadrature warns when it cannot certify its tolerance (both happen
-    at extreme thresholds/correlations the root bracket visits). Either way
-    the caller falls back to SciPy's Genz CDF for that evaluation."""
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        try:
-            result = _bivariate_probabilities(float(t1), float(t2), float(rho))
-        except (FloatingPointError, ZeroDivisionError):
-            # ZeroDivisionError: the Plackett integrand divides by 1 -/+ sin(theta),
-            # which rounds to zero when the quadrature samples next to +/-pi/2.
-            return None
-    if any(w.category.__name__ == "IntegrationWarning" for w in caught):
-        return None
-    for w in caught:                       # unrelated warnings still surface
-        warnings.showwarning(w.message, w.category, w.filename, w.lineno)
-    return result
+
+def _discordance(theta, s, d):
+    """Smaller discordant cell at correlation cos(theta), zero at theta=0."""
+    if not theta:
+        return 0.
+    # Near-equal margins give a narrow transition at theta ~ sqrt(d).
+    # Cluster nodes near zero to resolve it even on a wide interval.
+    if 0 < d < 1e-4 * theta**2:
+        return quad(lambda u: 4 * theta * u**3 * _angle_density(theta * u**4, s, d),
+                    0, 1, epsabs=0., epsrel=2e-12)[0]
+    return quad(_angle_density, 0, theta, args=(s, d), epsabs=0., epsrel=2e-12)[0]
 
 
 def _bvn_cdf(a, b, rho):
-    """P(X < a, Y < b) for standard bivariate normal with correlation rho.
-
-    The ``neither`` cell of the Plackett probabilities in
-    `ltpred.pairwise_multi`; the rho -> +-1 limits and infinite bounds are
-    handled here (the Plackett engine needs finite thresholds, ``|rho| < 1``)."""
+    """P(X < a, Y < b) for standard bivariate normal with correlation rho."""
     if a == -math.inf or b == -math.inf:
-        return 0.0
+        return 0.
     if a == math.inf:
         return float(ndtr(b))
     if b == math.inf:
         return float(ndtr(a))
-    if rho >= 1.0 - 1e-12:
-        return float(ndtr(min(a, b)))
-    if rho <= -1.0 + 1e-12:
-        return max(0.0, float(ndtr(a) - ndtr(-b)))
-    cells = _plackett(a, b, rho)
-    if cells is not None:
-        return float(cells[0][3])
-    return float(multivariate_normal.cdf(
-        [a, b], mean=[0.0, 0.0], cov=[[1.0, rho], [rho, 1.0]],
-        maxpts=1_000_000, abseps=1e-10, releps=1e-10))
+    s, d = (a + b)**2 / 8, (a - b)**2 / 8
+    if rho >= 0:
+        return float(ndtr(min(a, b))) - _discordance(math.acos(rho), s, d)
+    return max(0., float(ndtr(a) - ndtr(-b))) + _discordance(math.acos(-rho), d, s)
 
 
 def tetrachoric_table(a: float, b: float, c: float, d: float, *,
@@ -98,12 +81,11 @@ def tetrachoric_table(a: float, b: float, c: float, d: float, *,
     The table reads ``a`` = both cases, ``b`` = first case only, ``c`` =
     second case only, ``d`` = neither. Cell counts must be finite,
     nonnegative integers; fractional or non-finite counts are rejected. A
-    zero cell gets a 0.5 continuity correction added to all four cells when
-    ``continuity_correction`` (the standard handling; the estimate is then
-    boundary-avoiding rather than exactly +/-1); with
-    ``continuity_correction=False`` a zero cell raises. Monomorphic margins (one
-    variable all-one-level) are rejected: there is no correlation information.
-    ``se`` is NaN when the numeric curvature at the optimum is not positive.
+    zero cell adds 0.5 to all four counts by default. With
+    ``continuity_correction=False`` a zero cell raises. Monomorphic margins
+    (one variable all-one-level) are rejected before correction.
+    ``se`` conditions on the fitted thresholds. If the estimate rounds to
+    exactly ±1, the function warns and withholds the Wald SE (NaN).
     """
     a, b, c, d = float(a), float(b), float(c), float(d)
     if min(a, b, c, d) < 0:
@@ -117,13 +99,13 @@ def tetrachoric_table(a: float, b: float, c: float, d: float, *,
     if any(v != math.floor(v) for v in (a, b, c, d)):
         raise ValueError("cell counts must be nonnegative integers")
     n_raw = a + b + c + d
+    if not math.isfinite(n_raw):
+        raise ValueError("the table total must be finite")
     if n_raw == 0:
         raise ValueError("empty 2x2 table")
     # monomorphism is structural (no correlation information); it is checked
     # on the raw table -- the continuity correction must not mask it
-    p1_raw = (a + b) / n_raw
-    p2_raw = (a + c) / n_raw
-    if not (0.0 < p1_raw < 1.0) or not (0.0 < p2_raw < 1.0):
+    if min(a + b, a + c, b + d, c + d) == 0:
         raise ValueError("monomorphic variable: a tetrachoric correlation "
                          "needs both levels of both variables present")
     n_pairs = int(round(n_raw))
@@ -135,50 +117,35 @@ def tetrachoric_table(a: float, b: float, c: float, d: float, *,
         a, b, c, d = a + 0.5, b + 0.5, c + 0.5, d + 0.5
         corrected = True
     n = a + b + c + d
-    p1 = (a + b) / n
-    p2 = (a + c) / n
+    # Use the smaller marginal tail, including when a phenotype is reversed.
+    t1 = float(-ndtri((a+b)/n) if a+b <= c+d else ndtri((c+d)/n))
+    t2 = float(-ndtri((a+c)/n) if a+c <= b+d else ndtri((b+d)/n))
 
-    t1 = float(-ndtri(p1))   # Phi^-1(1-p) == -Phi^-1(p), no 1-p cancellation
-    t2 = float(-ndtri(p2))
+    # Flip the second trait for negative association. The smaller discordant
+    # cell grows from zero at theta=0 to its independent mass at pi/2. Solve
+    # for the angle itself, since rho=cos(theta) can round to one.
+    determinant = (a/n)*(d/n) - (b/n)*(c/n)
+    sign = 1 if determinant >= 0 else -1
+    target = (min(b, c) if sign > 0 else min(a, d)) / n
+    s, delta = (t1 + sign*t2)**2 / 8, (t1 - sign*t2)**2 / 8
 
-    # Saturated model: the MLE matches the one free cell. p_both is strictly
-    # increasing in rho (derivative = bivariate density > 0) and the valid
-    # table puts a/n between its Frechet endpoints, so the root is bracketed;
-    # the endpoint fallbacks only cover last-bit bracket failures.
-    target = a / n
-    lo, hi = -1.0 + _RHO_EPS, 1.0 - _RHO_EPS
-    k1, c2 = float(ndtr(-t1)), float(ndtr(t2))
+    def gap(theta):
+        if theta == math.pi/2:
+            return abs(determinant)
+        return _discordance(theta, s, delta) - target
 
-    def gap(rho):
-        # p_both = P(X > t1) - P(X > t1, Y < t2) = k1 - (c2 - below); routed
-        # through _bvn_cdf so the +-1 bracket ends use its limit handling.
-        return k1 - c2 + _bvn_cdf(t1, t2, rho) - target
+    angle = brentq(gap, 0., math.pi/2, xtol=1e-24, rtol=2e-14)
+    rho = sign * math.cos(angle) if determinant else 0.
 
-    if gap(lo) >= 0.0:
-        rho = lo
-    elif gap(hi) <= 0.0:
-        rho = hi
+    # At the saturated MLE p_i = count_i/n. The second derivatives sum to
+    # zero, leaving n^2 * phi2^2 * sum(1/count_i) as observed information.
+    if abs(rho) == 1:
+        warnings.warn("tetrachoric correlation rounds to ±1. Wald SE unavailable.",
+                      RuntimeWarning, stacklevel=2)
+        se = math.nan
     else:
-        rho = brentq(gap, lo, hi, xtol=1e-13, rtol=1e-13)
-
-    # Closed-form observed information: -ll'' = -sum n (p''/p - (p'/p)^2).
-    counts = np.array([a, b, c, d])
-    cells = _plackett(t1, t2, float(rho))
-    if cells is not None:
-        prob, first, second = cells
-        info = -float(np.sum(counts * (second / prob - (first / prob) ** 2)))
-    else:
-        # Extreme corner (see _plackett): numeric Hessian of the log-likelihood.
-        def nll(r):
-            below = _bvn_cdf(t1, t2, r)
-            cells = (k1 - c2 + below, c2 - below,
-                     float(ndtr(t1)) - below, below)
-            return -sum(nij * math.log(max(pij, 1e-300))
-                        for nij, pij in zip(counts, cells) if nij)
-        delta = 1e-4
-        info = (nll(rho + delta) - 2.0 * nll(rho)
-                + nll(rho - delta)) / (delta * delta)
-    se = math.sqrt(1.0 / info) if info > 0 else math.nan
+        density = _angle_density(angle, s, delta) / math.sin(angle)
+        se = 1 / (n * math.sqrt(1/a + 1/b + 1/c + 1/d) * density)
     return TetrachoricResult(rho=float(rho), se=float(se),
                              thresholds=(t1, t2), n=n_pairs, corrected=corrected)
 
@@ -211,7 +178,8 @@ def tetrachoric_matrix(X: ArrayLike, *, continuity_correction: bool = True,
                        check_psd: bool = True) -> np.ndarray:
     """Return pairwise tetrachoric correlations among columns of binary ``X``.
 
-    Each pair uses `tetrachoric_table`. Independent estimates need not be PSD;
+    Each pair uses `tetrachoric_table` with the supplied ``continuity_correction``.
+    Independent estimates need not be PSD.
     ``check_psd=True`` warns on a materially negative eigenvalue.
     """
     if not isinstance(check_psd, (bool, np.bool_)):

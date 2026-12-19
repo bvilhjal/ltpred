@@ -7,6 +7,7 @@ import pytest
 from scipy.integrate import quad
 from scipy.stats import norm
 
+from ltpred import pairwise
 from ltpred.family import Family, Member
 from ltpred.pairwise_multi import (fit_pairwise_multi, _bivariate_probabilities,
                                    _covariance_basis, _derived_se, _multi_criterion)
@@ -100,6 +101,30 @@ def test_three_trait_decomposition_is_coherent():
         assert result.components[key] == pytest.approx(truth, abs=4e-6)
         assert np.linalg.eigvalsh(result.components[key]).min() > 0
     assert result.rp == pytest.approx(components["A"]+components["E"], abs=4e-6)
+
+
+def test_multi_sandwich_accumulates_only_active_columns(monkeypatch):
+    families, weights = exact_pair_tables(
+        {"A": np.array([[.4, .12], [.12, .3]]),
+         "E": np.array([[.6, -.15], [-.15, .7]])})
+    dense_scores = pairwise._family_scores
+
+    class CellScores(np.ndarray):
+        def __getitem__(self, key):
+            if isinstance(key, tuple) and len(key) == 2 and isinstance(key[1], np.ndarray):
+                raise AssertionError("each pair should gather only its active score columns")
+            return super().__getitem__(key)
+
+    def compare_scores(groups, cell_scores, weights, *, design=None):
+        assert design is not None
+        assert np.all(np.count_nonzero(design, axis=1) < design.shape[1])
+        sparse = dense_scores(groups, cell_scores.view(CellScores), weights, design=design)
+        np.testing.assert_array_equal(sparse, dense_scores(groups, cell_scores, weights))
+        return sparse
+
+    monkeypatch.setattr(pairwise, "_family_scores", compare_scores)
+    result = fit_pairwise_multi(families, sampling="ipw", weights=weights, tol=1e-14)
+    assert result.inference_status == "interior_cluster_sandwich"
 
 
 def test_trait_and_role_permutations_preserve_estimates():

@@ -282,7 +282,7 @@ def _assert_population_case_rate(families, n_pheno, *, context, weights=None,
 
 
 def _assert_common_thresholds(families, n_pheno, *, context, member_bounds=None):
-    """Require one common one-sided case/control threshold per trait.
+    """Return one common one-sided threshold per trait, NaN if unobserved.
 
     Personalised bounds, pins and two-sided intervals are rejected by these
     moment fitters, not by liability scoring. The restriction is this
@@ -291,7 +291,7 @@ def _assert_common_thresholds(families, n_pheno, *, context, member_bounds=None)
     lo_all, hi_all, _roles, _fam_index = (member_bounds if member_bounds is not None
                                           else _member_bounds(families, n_pheno))
     if not lo_all.size:
-        return
+        return (math.nan,) * n_pheno
     # Structural bounds validation runs first so a NaN or reversed interval gets
     # its own precise error rather than being miscounted as a pin/interval below.
     validate_bounds(lo_all, hi_all, context=context)
@@ -309,7 +309,7 @@ def _assert_common_thresholds(families, n_pheno, *, context, member_bounds=None)
     varying = any(v.size and not np.allclose(v, v[0], rtol=1e-6, atol=1e-9)
                   for v in thresholds)
     if not (pinned or interval or varying):
-        return
+        return tuple(v[0] if v.size else math.nan for v in thresholds)
     seen = []
     if pinned:
         seen.append(f"{pinned} onset-pinned bound(s)")
@@ -336,10 +336,20 @@ def _validate_moment_families(families, *, weights, context):
     _assert_nonempty_families(families)
     _assert_nonoverlapping_pids(families, context)
     member_bounds = _member_bounds(families, 1)
-    _assert_common_thresholds(families, 1, context=context,
-                              member_bounds=member_bounds)
+    threshold, = _assert_common_thresholds(families, 1, context=context,
+                                           member_bounds=member_bounds)
     _assert_population_case_rate(families, 1, context=context,
                                  weights=weights, member_bounds=member_bounds)
+    if not _BOOTSTRAP_RESAMPLE.get():
+        # The K=.01 stress design can settle at a misleading fixed point.
+        # Include the reversed phenotype and float32 threshold rounding.
+        tail = float(norm_cdf(-abs(threshold)))
+        if tail < .01 or math.isclose(tail, .01, rel_tol=1e-6):
+            warnings.warn(
+                f"{context}: the threshold implies rare cases or controls (at most 1%). "
+                "HE updates can be slow or settle near a misleading boundary. "
+                "Prefer fit_pairwise even if the trace looks stable.",
+                RuntimeWarning, stacklevel=3)
 
 
 def _validate_eps(eps):
@@ -470,9 +480,12 @@ def _validate_h2_init(h2_init):
 class FitResult:
     """Heritability estimate and its fixed-point traces.
 
-    ``h2_se`` is batch-means Monte-Carlo error in this fit, not a sampling SE
-    or a confidence interval. ``samples`` is post-burn-in and ``trace`` full;
-    neither is a posterior chain. Use `bootstrap_fit` for sampling uncertainty.
+    ``h2`` is the mean of the retained updates. Its batch-means diagnostic
+    ``h2_se`` can understate Monte Carlo error if the fit still drifts or
+    successive batches are dependent.
+    ``trace`` holds all ``n_iter`` updates. ``samples`` omits the first
+    ``burn_in`` updates. Neither is a posterior chain. Use `bootstrap_fit`
+    for sampling uncertainty.
     """
     h2: float
     h2_se: float
@@ -492,20 +505,24 @@ def fit_heritability(families: Sequence, *, h2_init: float = 0.5,
 
     The stochastic fixed point alternates truncated-MVN augmentation with a
     damped Haseman--Elston update. ``n_iter`` and ``burn_in`` count outer
-    iterations, ``inner_sweeps`` sets Gibbs work per iteration, and ``damp``
-    controls the update. ``h2_init`` lies in [0, 1]; at least four retained
-    iterates are required. Related pairs are necessary for identification.
+    iterations and ``inner_sweeps`` sets Gibbs work per iteration. We clip
+    the proposed heritability to [``eps``, 1 − ``eps``], then give it
+    weight ``damp`` in the update.
+    ``seed`` controls the Gibbs stream. ``h2_init`` lies in [0, 1]. At least
+    four retained iterates and observed related pairs are required.
 
-    Families must be independent and non-overlapping. Use
+    Supply independent, non-overlapping ``families``. Use
     ``sampling="population"`` for an unascertained sample, or
-    ``sampling="ipw"`` with one reciprocal inclusion probability per family
+    ``sampling="ipw"`` with reciprocal inclusion probabilities in ``weights``
     for a known, strictly positive selection design. Omitting ``sampling``
     warns and assumes population sampling. Personalised bounds, onset pins and
     two-sided intervals are outside this fitter's scope. The marginal case-rate
     screen catches gross inconsistency but does not certify the design.
 
-    Returns a `FitResult`. ``h2_se`` measures Monte-Carlo noise in this fit,
-    not sampling uncertainty; use `bootstrap_fit` for the latter.
+    Returns a `FitResult`. Strong dependence or drift in the retained
+    batches triggers a warning. A quiet trace does not establish convergence.
+    At ≤1% cases or controls the fit can settle near a misleading boundary
+    and warns even on a quiet trace. For rare traits prefer `fit_pairwise`.
     """
     n_iter, burn_in, inner_sweeps = _validate_iteration_controls(
         n_iter, burn_in, inner_sweeps, min_retained=_MIN_RETAINED)
@@ -671,6 +688,33 @@ def _assert_observed_identification(groups, comps, n_pheno=1, *, context):
                     "and independent relationship contrasts (rank-deficient design)")
 
 
+def _check_fit_batches(samples, comps, se):
+    """Screen the complete batches used for the HE Monte Carlo diagnostic."""
+    size = math.isqrt(len(samples))
+    count = len(samples) // size
+    if count < 10:
+        return
+    means = samples[:count * size].reshape(count, size, len(comps)).mean(axis=1)
+    window = count // 4
+    shift = means[-window:].mean(axis=0) - means[:window].mean(axis=0)
+    means -= means.mean(axis=0)
+    for i, component in enumerate(comps):
+        x = means[:, i]
+        # A lag-one correlation of 0.6 would double the SE for AR(1) batches.
+        # Both checks are heuristics. Neither estimates a corrected SE.
+        if x[:-1] @ x[1:] > .6 * (x @ x):
+            problem = "strong dependence between adjacent batches"
+        elif abs(shift[i]) > 4 * se[i] * math.sqrt(2 * count / window):
+            problem = "drift between the first and last quarters of batches"
+        else:
+            continue
+        warnings.warn(
+            f"HE component {component} shows {problem}. The estimate may still "
+            "depend on its start and the Monte Carlo SE may be too small. "
+            "Compare longer fits across seeds or use fit_pairwise for rare traits.",
+            RuntimeWarning, stacklevel=4)
+
+
 def _fit_component_engine(families, comps, initial, *, n_iter, burn_in,
                           inner_sweeps, damp, seed, eps, weights, context,
                           identification_error=None):
@@ -747,6 +791,8 @@ def _fit_component_engine(families, comps, initial, *, n_iter, burn_in,
 
     samples = trace[burn_in:].copy()
     fitted, se = _batch_means(samples)
+    if not _BOOTSTRAP_RESAMPLE.get():
+        _check_fit_batches(samples, comps, se)
     return trace, samples, fitted, se
 
 
@@ -760,12 +806,16 @@ def fit_variance_components(families: Sequence, components: Sequence[str] = ("A"
 
     ``components`` selects additive genetic (A), full-sibship environment (C)
     and/or couple environment (M). Identifying relationship contrasts must be
-    observed; dominance is unsupported. The algorithm, controls and sampling
-    contract match `fit_heritability`. Component proportions sum to at most
-    one and ``residual`` is the remainder.
+    observed in independent ``families``. Dominance is unsupported. Use
+    ``sampling="population"`` or ``sampling="ipw"`` with inverse-probability
+    ``weights`` as in `fit_heritability`. Each of ``n_iter`` updates uses
+    ``inner_sweeps`` Gibbs sweeps (stream set by ``seed``). We clip the
+    proposal to [``eps``, 1 − ``eps``], rescale if its sum exceeds 1 − ``eps``,
+    then give it weight ``damp``. We discard the first ``burn_in`` updates.
 
-    Returns a `VarCompResult`. Its ``se`` values are within-fit Monte-Carlo
-    diagnostics, not sampling SEs; use family resampling for uncertainty.
+    Returns a `VarCompResult`. Its ``se`` values have the same Monte Carlo
+    limitations and warnings as `fit_heritability`. Use family resampling
+    for sampling uncertainty.
     """
     comps = _validate_components(components)
     n_iter, burn_in, inner_sweeps = _validate_iteration_controls(
@@ -820,9 +870,10 @@ def bootstrap_fit(families: Sequence, estimator: Callable, *,
     so bootstrap spread reflects family resampling rather than sampler noise.
     The resampling ``seed`` is passed to ``numpy.random.default_rng``; unlike
     sampler seeds, it is not restricted to uint32.
-    Returns the full-data estimate, refit SD, percentile interval and samples.
-    The fitters' population case-rate screen runs on the full data only: a
-    resample redraws the same cohort, so a resample crossing it is noise.
+    Returns the full-data estimate, SD of ``n_boot`` refits, central percentile
+    interval at ``ci_level`` and the refit estimates.
+    The population case-rate screen and HE diagnostics run on the full
+    data only. Check stability before resampling.
     Independent, non-overlapping clusters and a valid sampling design remain
     necessary; boundary intervals are not automatically calibrated.
     """

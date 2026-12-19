@@ -22,8 +22,15 @@ try:
 
     HAVE_NUMBA = True
 
-    def _jit(func):
-        return _njit(cache=True)(func)
+    def _jit(func, *, parallel=False):
+        try:
+            return _njit(cache=True, parallel=parallel)(func)
+        except RuntimeError as error:
+            # A read-only installation can have no writable cache locator.
+            # Keep the JIT in memory and propagate any other compiler error.
+            if "no locator available for file" not in str(error):
+                raise
+            return _njit(cache=False, parallel=parallel)(func)
 
     _launch_lock = threading.Lock()
     _layer = []
@@ -40,7 +47,7 @@ try:
         return _layer[0] == "workqueue"
 
     def _jit_parallel(func):
-        kernel = _njit(cache=True, parallel=True)(func)
+        kernel = _jit(func, parallel=True)
 
         @functools.wraps(func)
         def launch(*args, **kwargs):

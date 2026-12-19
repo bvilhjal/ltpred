@@ -522,10 +522,12 @@ def test_kinship_a_from_indices_matches_kinship_from_pedigree():
     # Independent draws can name one person as both parents, which the
     # pedigree parser rejects; leave that mother unknown (same RNG stream).
     mother = [None if m is not None and m == f else m for f, m in zip(father, mother)]
-    graph = build_parent_graph(ids, father, mother)
+    with pytest.warns(UserWarning, match="both father and mother"):
+        graph = build_parent_graph(ids, father, mother)
     for proband in ("p50", "p89"):
         ped = extract_pedigree(graph, proband, max_degree=2)
-        _, by_ids = kinship_from_pedigree(ped.ids, ped.father, ped.mother)
+        with pytest.warns(UserWarning, match="both father and mother"):
+            _, by_ids = kinship_from_pedigree(ped.ids, ped.father, ped.mother)
         by_indices = _kinship_A(ped.sire_index, ped.dam_index)
         np.testing.assert_array_equal(by_ids, by_indices)
 
@@ -534,7 +536,7 @@ def test_certified_psd_construct_covmat_is_bit_identical():
     from ltpred.covariance import (construct_covmat_from_kinship,
                                    kinship_from_pedigree, _PSD_CERTIFIED)
     _, A = kinship_from_pedigree(
-        ["c", "f", "m", "mgm"], ["f", "mgm", None, None], ["m", None, "mgm", None])
+        ["c", "f", "m", "mgm"], ["f", None, None, None], ["m", "mgm", "mgm", None])
     plain = construct_covmat_from_kinship(A, h2=.5, target=0)
     certified = construct_covmat_from_kinship(A, h2=.5, target=0,
                                               _certified_psd=_PSD_CERTIFIED)
@@ -683,3 +685,49 @@ def test_components_summing_to_one_in_decimals_are_accepted(h2, c2, m2):
                                   m2=m2, m_kernel=np.eye(2))
     with pytest.raises(ValueError, match="must not exceed 1"):
         construct_covmat_single(["m", "f", "s1"], h2=h2, c2=c2 + 1e-9, m2=m2)
+
+
+@pytest.mark.parametrize("name,value", [
+    ("eps", np.nan), ("eps", -1e-8), ("eps", True),
+    ("correction_val", np.nan), ("correction_val", False),
+    ("correction_val", -0.5), ("correction_val", 1.0),
+    ("correction_limit", -1), ("correction_limit", 1.5),
+    ("correction_limit", True),
+])
+def test_repair_control_contract(name, value):
+    with pytest.raises(ValueError, match=f"^{name} must"):
+        correct_positive_definite(np.ones((2, 2)), **{name: value})
+
+
+def test_repair_control_rejects_empty_matrix():
+    with pytest.raises(ValueError, match="non-empty"):
+        correct_positive_definite(np.empty((0, 0)))
+
+
+@pytest.mark.parametrize("field", ["A", "c_kernel", "m_kernel"])
+def test_masked_covariance_kinship(field):
+    inputs = dict(A=np.eye(2), h2=.5, c2=.1, m2=.1, c_kernel=np.eye(2), m_kernel=np.eye(2))
+    inputs[field] = np.ma.array(inputs[field], mask=[[False, True], [True, False]])
+    with pytest.raises(ValueError, match="masked"):
+        construct_covmat_from_kinship(**inputs)
+
+
+@pytest.mark.parametrize("field", ["genetic_corrmat", "full_corrmat", "h2_vec"])
+def test_masked_covariance_multi(field):
+    inputs = dict(genetic_corrmat=np.eye(2), full_corrmat=np.eye(2), h2_vec=[.5, .5])
+    inputs[field] = np.ma.array(inputs[field], mask=True)
+    with pytest.raises(ValueError, match="masked"):
+        construct_covmat_multi(**inputs)
+
+
+def test_masked_covariance_repair():
+    with pytest.raises(ValueError, match="masked"):
+        correct_positive_definite(np.ma.array(np.eye(2), mask=True))
+
+
+@pytest.mark.parametrize("name", ["c2", "m2"])
+def test_masked_covariance_role_components(name):
+    with pytest.raises(ValueError, match="masked"):
+        construct_covmat_single(h2=.5, **{name: np.ma.masked})
+    with pytest.raises(ValueError, match="finite"):
+        construct_covmat_single(h2=.5, **{name: np.nan})

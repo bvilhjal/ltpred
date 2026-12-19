@@ -101,9 +101,10 @@ def estimate_liability_pa_chunked(roles: Sequence[str], lower: ArrayLike,
                                   ) -> tuple[np.ndarray, np.ndarray]:
     """PA over slices of one role set; returns ``(est, var)``.
 
-    Inputs match `estimate_liability_pa_arrays`. Role columns and input bounds
-    are checked once before slicing into chunks of ``chunk_size``. Use the
-    batch API to avoid holding all bounds in memory.
+    ``roles`` labels the columns of ``lower`` and ``upper``. Supply ``h2``, optional
+    ``c2`` and ``m2``, and genetic or full ``out`` as in `estimate_liability_pa_arrays`.
+    With ``use_mixture=True``, the ``K_i``/``K_pop`` pair requirement applies
+    across all slices of ``chunk_size`` families.
     """
     chunk_size = _validate_chunk_size(chunk_size)
     coord = _single_out(out)
@@ -114,13 +115,14 @@ def estimate_liability_pa_chunked(roles: Sequence[str], lower: ArrayLike,
             lower=lower, upper=upper,
             context="array estimator mixture inputs")
     est, var = np.empty(lower.shape[0]), np.empty(lower.shape[0])
+    cache = {} if lower.shape[0] > chunk_size else None
     for sl in _row_slices(lower.shape[0], chunk_size):
         e, v = _pa_from_role_arrays(
             roles, lower[sl], upper[sl], h2, [coord],
             K_i=None if K_i is None else K_i[sl],
             K_pop=None if K_pop is None else K_pop[sl],
             use_mixture=use_mixture, c2=c2, m2=m2,
-            mixture_require_pair=False, bounds_prepared=True)
+            mixture_require_pair=False, bounds_prepared=True, cache=cache)
         est[sl], var[sl] = e[coord], v[coord]
     return est, var
 
@@ -136,7 +138,12 @@ def estimate_liability_gibbs_chunked(roles: Sequence[str], lower: ArrayLike,
                                      chunk_size: int = 4096,
                                      return_var: bool = False
                                      ) -> tuple[np.ndarray, ...]:
-    """Gibbs over slices with global-row seeds and unchunked bit identity."""
+    """Gibbs over slices of ``chunk_size`` families with global-row seeds.
+
+    The ``roles``, ``lower`` and ``upper`` arrays, model parameters ``h2``, ``c2``
+    and ``m2``, outputs ``out`` and ``return_var``, and sampler controls ``tol``,
+    ``n_sim``, ``burn_in``, ``seed`` and ``max_rounds`` match `estimate_liability_gibbs_arrays`.
+    """
     chunk_size = _validate_chunk_size(chunk_size)
     coord = _single_out(out)
     roles, lower, upper = _prepare_role_arrays(roles, lower, upper)
@@ -166,19 +173,22 @@ def estimate_liability_pa_batches(roles: Sequence[str],
                                   ) -> tuple[np.ndarray, np.ndarray]:
     """PA over an iterator of bound batches, concatenated in input order.
 
-    Items are 2-/4-tuples or mappings with the same keys. Unlike the chunked
-    API, mixture validation requires an active K pair in every batch.
+    Each item in ``batches`` gives ``(lower, upper)``, optionally followed by
+    ``K_i, K_pop``, or a mapping with those keys. Keep ``roles``, ``h2``,
+    ``c2``, ``m2`` and ``out`` fixed as in `estimate_liability_pa_arrays`.
+    With ``use_mixture=True``, every batch must contain an active K pair.
     """
     coord = _single_out(out)
     roles = list(roles)
     _check_unique_role_labels(roles)
     est_parts, var_parts = [], []
+    cache = {}
     for item in batches:
         lower, upper, K_i, K_pop = _unpack_batch(item)
         e, v = _pa_from_role_arrays(
             roles, lower, upper, h2, [coord],
             K_i=K_i, K_pop=K_pop, use_mixture=use_mixture,
-            c2=c2, m2=m2)
+            c2=c2, m2=m2, cache=cache)
         est_parts.append(e[coord])
         var_parts.append(v[coord])
     if not est_parts:
@@ -204,9 +214,11 @@ def estimate_liability_gibbs_batches(roles: Sequence[str],
                                      ) -> tuple[np.ndarray, ...]:
     """Gibbs over consecutive bound batches with global-row seeds.
 
-    Items are 2-tuples or mappings; K columns are rejected because Gibbs has
-    no censoring mixture. Any partition is bit-identical to one array call at
-    the same seed.
+    Each item in ``batches`` gives ``(lower, upper)`` or a mapping with those
+    keys, in the same ``roles`` order. Model parameters ``h2``, ``c2`` and ``m2``,
+    outputs ``out`` and ``return_var``, and sampler controls ``tol``, ``n_sim``,
+    ``burn_in``, ``seed`` and ``max_rounds`` match `estimate_liability_gibbs_arrays`.
+    Gibbs has no censoring mixture.
     """
     coord = _single_out(out)
     roles = list(roles)

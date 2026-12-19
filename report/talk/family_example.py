@@ -200,13 +200,13 @@ def add_takehome(d):
         beat="takehome",
         link="So, back to the two women who were both a 1 in the case–control analysis.",
         band="The use decides whose records enter the score, and up to which date.",
-        source="LTpred v0.8.4 · docs/quickstart.md · docs/tutorial.md · github.com/bvilhjal/ltpred",
+        source="LTpred v0.8.5 · docs/quickstart.md · docs/tutorial.md · github.com/bvilhjal/ltpred",
         key_points=["For a GWAS the proband’s own diagnosis belongs in the score.",
                     "For prediction it does not, and no relative’s record may come from the future."],
         notes=f"With their mothers’ ages in the model, Anna scores {family[0]:.2f} and Liv {family[1]:.2f}. Those are GWAS "
               "phenotypes: they use each woman’s own diagnosis. If we instead want to rank people for future risk, we "
               "withhold the person’s own status and censor every relative at the prediction date, so that a mother’s "
-              "later diagnosis cannot leak into an earlier prediction. A risk in percent needs a further step, which is "
+              "later diagnosis cannot leak into an earlier prediction. If her records only start next year, pass her entry age. She then supplies no phenotype today. A risk in percent needs a further step, which is "
               "calibration against observed outcomes. The package and the method papers are cited in CITATION.cff.\n\nElapsed time 22:10.",
     )
     top, bottom = d.body_box(sub=True, band=True)

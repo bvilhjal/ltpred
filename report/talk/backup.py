@@ -67,7 +67,8 @@ def add_backup(d):
          "Report Figure 7b · benchmarks/bench_pafgrs_mixture.csv · LTpred v0.6.2",
          f"When onset follows threshold crossing, pinned onsets are calibrated ({n['Nmixcrosspin']}) and lifetime intervals "
          f"are not ({n['Nmixcrossbase']}). When onset timing is independent of liability among cases, the PA-FGRS mixture is "
-         f"calibrated ({n['Nmixstochmix']}). In between, with onset only partly tracking liability, pinning gives {n['Nmixdeppin']}.",
+         f"calibrated ({n['Nmixstochmix']}). In between, with onset only partly tracking liability, pinning gives {n['Nmixdeppin']} "
+         f"and lifetime intervals give {n['Nmixdepbase']}. Both depart from one, in opposite directions.",
          "Calibration slopes of four case and control encodings under three onset models."),
         ("Backup: cohort trends inflate one threshold", "power", "b",
          "Report Figure 6b: genomic inflation on cohort-stratified null markers",
@@ -81,7 +82,10 @@ def add_backup(d):
          "Report Figure 8b · benchmarks/bench_ascertainment.csv · LTpred v0.4.0",
          f"A population sample gives {n['Nipwpop']}. When families are selected on the phenotype, the unweighted fit runs "
          f"to its upper bound. With known inclusion probabilities, inverse-probability weights give {n['Nipwen']} and "
-         f"{n['Nipwcc']}. If only affected probands are sampled the weights are undefined.",
+         f"{n['Nipwcc']}. If only affected probands are sampled the weights are undefined. "
+         f"Even with population sampling, the moment fit can fail for a rare trait. In a separate check at 1% prevalence, "
+         f"the mean over 25 seeds was {n['Nhemean']} for a true h² of 0.20. The pairwise estimate was {n['Nhepw']} "
+         f"(sampling SE {n['Nhepwse']}). This is one fixed cohort, described in benchmark Table 5.2.",
          "Fitted heritability with and without inverse-probability weights for five sampling designs."),
     ]
     for title, name, letter, sub, source, notes, alt in panels:
@@ -104,7 +108,7 @@ def add_backup(d):
     top, _ = d.body_box(sub=True)
     d.table(s, d.mx, top + 0.15, d.cw, [
         ["Arm", "Warm-up s", "Warm s", "ms per family", "Peak RSS MiB"],
-        ["LTFHPlus 2.2.0 Gibbs", "9.854 ± 0.106", "9.878 ± 0.072", "49.39 ± 0.36", "440.5 ± 0.9"],
+        ["LTFHPlus 2.2.0 Gibbs", "9.854 ± 0.105", "9.878 ± 0.072", "49.39 ± 0.36", "440.5 ± 0.9"],
         ["LTFGRS 1.2.0 Gibbs", "9.907 ± 0.070", "9.997 ± 0.074", "49.98 ± 0.37", "435.1 ± 0.8"],
         ["LTFGRS 1.2.0 PA", "1.791 ± 0.013", "1.763 ± 0.010", "8.81 ± 0.05", "367.1 ± 1.3"],
         ["LTpred Gibbs", "6.011 ± 0.025", "5.900 ± 0.034", "29.50 ± 0.17", "179.8 ± 0.1"],

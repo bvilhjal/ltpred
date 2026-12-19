@@ -13,6 +13,44 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
+## 0.8.5 — 2026-12-20
+
+- Pearson–Aitken now conditions on exact onsets before folding intervals
+  when the censoring mixture is active. Previously, adding a control with
+  no information could change a pinned family's score. The order among
+  intervals is unchanged.
+- Gibbs scoring returns analytic conditional moments and zero Monte Carlo
+  error when all informative observations are exact pins. Families with
+  intervals keep their original random streams. For nuclear families at
+  high h², a quadrature failure now explains how to retry with more nodes.
+- `estimate_liabilities` accepts per-person `age_entry` for prediction.
+  At a landmark before entry, relatives contribute no phenotype and the
+  proband state is `not_yet_entered`. The default assumes coverage from
+  birth. Set `min_cip` to change the incidence floor (default 1e-5).
+- Fix tetrachoric estimates and standard errors near perfect association
+  and avoid overflow in the liability-scale conversion at very low
+  prevalence. The moment fitter now warns about rare outcomes, drift and
+  dependent batches. Its reported Monte Carlo error can be too small even
+  for a stable trace. Prefer pairwise fitting for rare traits when the
+  threshold and sampling assumptions hold. See [the fixed-cohort check](benchmarks/RESULTS.md#5-heritability-fitting-bench_fit_heritabilitypy).
+- Reject hidden covariance and liability inputs, ambiguous IDs and output
+  names, invalid repair controls, cyclic ancestry, negative observation
+  ages, invalid simulation dates and non-increasing logistic curves. Allow
+  for lower-precision rounding when a CIP endpoint equals `k_pop`. Warn
+  about conflicting parent roles and parents with more than 50 children.
+- Reuse PA pin solves across missingness patterns and chunks, share folds
+  between output targets where possible, and reduce pairwise data copies.
+  Register scoring uses a compiled dense kinship fill when available and
+  accounts for ancestry depth when choosing a route. Numba can compile
+  in memory on installations without a writable cache. The [paired timings](benchmarks/RESULTS.md#38-which-changes-saved-time)
+  show where these changes saved time.
+- The calibration driver now seeds the fitter separately from bootstrap
+  resampling and can save each replicate and its seeds with `--out`.
+  Static multi-trait benchmark data and research null resamples
+  now use Cholesky factors. This changes seeded draws. The prior SVD
+  produced different case labels across two NumPy builds.
+- The methods report, overview (revision 11) and seminar (revision 5)
+  give the scope of the timing comparisons and limits on PA accuracy.
 - Fix `fit_pairwise_multi` stopping near its starting value for rare traits.
   At prevalence 0.0002, all 60 simulated cohorts admitted a likelihood
   improvement with a change in h² larger than 0.1. None did after scaling
@@ -45,8 +83,10 @@ itemised; the full per-release notes up to v0.7.4 are in git history
   proband's score moved from -0.144 to +0.177. String-id lists also group about
   20% faster.
 - Reject masked entries in diagnoses, event codes, ages, birth and index
-  times, incidence curves, bounds, family columns and weights. Reading a
-  hidden diagnosis changed Kaplan–Meier incidence from 0.50 to 0.67.
+  times, incidence curves, bounds, family columns, weights, tetrachoric data,
+  Gibbs fixed values, mixture inputs (`K_i`, `K_pop`), prevalence and
+  liabilities passed to onset conversion. Reading a hidden diagnosis
+  changed Kaplan–Meier incidence from 0.50 to 0.67.
 - `pa_algorithm` and `pa_estimate_batched` check symmetry and positive
   semidefiniteness in correlation units. Previously `[[1, 2], [2, 1]]`
   scaled by 1e-12 passed and returned a posterior with zero variance.
@@ -59,7 +99,10 @@ itemised; the full per-release notes up to v0.7.4 are in git history
   faster at 65,536 families).
 - The GWAS sketch adjusts phenotype and genotypes on the same design.
   The methods report describes the exact-binomial case-rate screen and
-  the Gibbs sampler's numerical conventions.
+  the Gibbs sampler's numerical conventions. The 14 December overview and
+  seminar rebuild clarified the four-generation design. Across the tested
+  settings the PA–Gibbs gap in 1 − correlation was 56–59% of the gap
+  between two Gibbs runs.
 - The recovery benchmark uses separate streams per size and replicate
   and reports the coverage denominator. We recovered all 11,364 historical
   fits and recalculated uncertainty across sizes accounting for shared seeds.
@@ -67,11 +110,10 @@ itemised; the full per-release notes up to v0.7.4 are in git history
   Both scripts can save individual results with `--save-replicates`.
   The worked register spans four generations. The ten-replicate GWAS and
   LTFGRS 1.2.0 data are archived beside their scripts.
-- Reports and seminar deck revised: the seven report figures are redrawn at
-  print size, the methods report gains an introduction, a worked example and
+- In the 5 December revision the seven report figures were redrawn at
+  print size, the methods report gained an introduction, a worked example and
   figure-led evidence with its tables in an appendix, and the deck (revision 3)
-  is rebuilt around the report figures. No plotted value or quoted number
-  changed.
+  was rebuilt around the report figures.
 - Benchmark revision of 6 December 2026, with no package change: the one-thread
   comparison with the R packages was rerun against LTFGRS 1.2.0 under a
   corrected warm-up contract (every arm warmed up on the full family set), so

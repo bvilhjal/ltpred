@@ -115,7 +115,7 @@ fitting, and factor models remain under `research/`
 | 6 | PyPI release | Register the trusted publisher, create a GitHub Release and verify the uploaded wheel and sdist ([§1 of this file](#1-releasing)). |
 | 7 | Multi-trait PA | Promote only if a benchmark shows adequate accuracy for rare traits, asymmetric truncation and larger pedigrees; otherwise Gibbs stays the multi-trait engine. |
 
-Open review findings are Table 2 in §3 below.
+Open review findings are in Table 3 in §3 below.
 
 ### 2.3 Deliberate boundaries
 
@@ -133,7 +133,7 @@ Open review findings are Table 2 in §3 below.
   raises; a supported extension must accept and validate those inputs.
 - **Measured non-improvements stay out.** Review 09e measured several
   plausible optimisations that do not pay, PA bound-row deduplication among
-  them; see Table 3 in §3 below.
+  them. See Table 4 in §3 below.
 
 ### 2.4 Graduation rule
 
@@ -156,7 +156,7 @@ Gibbs are inference engines, not disease models; LT-FH++, ADuLT and PA-FGRS
 differ by their observation data. Onset-age decay, genetic nurture, sex
 limitation and the factor model are follow-up work in `research/`.
 
-**Table 3. Each paper claim has one canonical benchmark source.**
+**Table 2. Each paper claim has one canonical benchmark source.**
 
 | Paper claim | Benchmark source | Remaining work |
 |---|---|---|
@@ -166,7 +166,7 @@ limitation and the factor model are follow-up work in `research/`.
 | Censoring and onset assumptions | PA-FGRS mixture, age of onset | Re-run after observation-model changes |
 | Prospective register prediction | register pipeline, pedigree inference | Retain the familywise censoring contrast |
 | Heritability and A/C/M | heritability, variance components, ascertainment | Separate population, IPW and unsupported designs |
-| Inference calibration | inference calibration | State finite-replicate uncertainty |
+| Inference calibration | inference calibration | Rerun all four panels with separate fit and resampling seeds and the new Cholesky draws. Save individual replicates and report binomial uncertainty. |
 | Misspecification | misspecification, CIP estimation | Keep assumptions next to conclusions |
 
 Rules: never transcribe numbers by hand — `paper/tables/` are static snapshots
@@ -187,38 +187,40 @@ deposit after the final evidence freeze.
 
 ## 3. Review findings
 
-*Table 2. Open findings from reviews 08–09f, most consequential first. Checked against the tree on 2026-11-16; anchors are symbols, not line numbers. Finding F8 of 09f (tetrachoric via multivariate_normal.cdf) was fixed after that pass by the Plackett root solve and is dropped here. Resolved findings are in the CHANGELOG; full review texts are in git history (reviews 08–09e at `dc5336c`, 09f in history at the deletion commit).*
+*Table 3. Remaining work from reviews 08–09f.* The 19 December 2026
+follow-up closed two items. Ordinary PA now reuses recurrent pin
+factorisations across chunks (F2), and single-trait pairwise fitting
+uses the bounds already stacked for validation (F7). See the CHANGELOG
+for resolved findings and `dc5336c` for the text of reviews 08–09e.
 
 | ID | Review | Finding | Sev | Where | Next step |
 |---|---|---|---|---|---|
 | T2-3 (residual) | 09e | No driver capsule (`bench_time_memory.py`) spans v0.7.1 → v0.7.4, so the v0.7.2–v0.7.4 performance changes have no end-to-end time/memory measurement. | T2 | `benchmarks/README.md` | Run one `bench_time_memory.py` capsule from v0.7.1 to the current release (the driver writes its own capsule; it does not use `run_benchmark.py`). |
 | T2-2 (residual) | 09e | The two 2026-09-16 joint-pairwise capsules now have artifact hashes checked alongside the three `results.json` capsules. The 2026-09-24 capsule remains outside the check. Older performance capsules have incomplete thread provenance. | T2 | `scripts/check_evidence.py` capsule checks | Require machine-readable provenance in new performance capsules. |
 | T2-4 | 09e | `bootstrap_fit` runs strictly serially, although its replicates are independent. A probe measured 3.9× at 10 threads with max\|diff\| 0, under contention. | T2 | `ltpred/fit.py` `bootstrap_fit` | Parallelise, after re-establishing bit-identity on a quiet machine. |
-| T3-4 | 09e | The v0.7.3 capsule JSONs record `threads: 1` but not the BLAS/OMP/MKL variables or a load average. Its README states them in prose only. | T3 | `benchmarks/results/2026-09-24-review/*.json` | Add machine-readable `thread_variables` and a `load_average` field to future probe capsules. |
-| F1 (residual) | 09f | Pid normalization is cached on the member (0.7.5). `_stack_object_members` still rebuilds the row arrays on every call. | T2 | `ltpred/family.py` `_member_pid_key`; `ltpred/estimate.py` `_stack_object_members` | Vectorize the stacking, and keep the bit-identity test. |
-| F2 (residual) | 09f | PA groups under 128 families use the serial kernel (0.7.5). Pin conditioning is still recomputed per chunk. | T2 | `ltpred/pearson_aitken.py` `_PARALLEL_MIN_FAMILIES` | Share pin reductions across chunks of one call. |
-| F3 (residual) | 09f | The register loop reuses `Pedigree.member_index` (0.7.5) and still scores one proband per call. The single-family PA reduction now skips some of the per-mask routing and copying. | T2 | `ltpred/pipeline.py` | Measure how often probands share a structure and mask before batching them. |
+| T3-4 | 09e | The v0.7.3 probes describe thread and load settings in prose. The CSV wrapper now records the Accelerate cap and Slurm allocation alongside the other thread variables. | T3 | `benchmarks/results/2026-09-24-review/*.json` | Record those settings and host load in new standalone probes as well. |
+| F1 (residual) | 09f | Only IDs needing conversion use the member cache. Object inputs still require stacking on each call. | T2 | `ltpred/estimate.py` `_stack_object_members` | Measure the cost against the role-array API before changing the layout. |
+| F3 (residual) | 09f | The register loop scores probands serially. Among 2,000 sampled probands in a synthetic 100,000-person register, 96% of structure and observation keys were distinct. In trio registers 8–9% were distinct. | T2 | `ltpred/pipeline.py` | Test reuse for full siblings or trios before considering general batching. |
 | F4 (residual) | 09f | Gibbs collapse invariants are computed once per group (0.7.5). `_validate_covmat` still factors with `eigvalsh` on every `gibbs_params` call. | T2 | `ltpred/gibbs.py` `_validate_covmat` | Keep the relative eigenvalue cutoff. A Cholesky factor alone also accepts matrices that fail this cutoff. |
-| F5 | 09f | Two `out` targets call `pa_estimate_batched` once each. | T2 | `ltpred/estimate.py` `_pa_from_role_arrays` | One fold that returns both targets, checked against both current orderings. |
-| F7 | 09f | `_prepare_pairs` still scans each family's members in Python. | T2 | `ltpred/pairwise.py` `_prepare_pairs` | The same ingestion treatment as F1. |
+| F5 (residual) | 09f | PA shares the fold across both targets for pin-free batches and batches where every family uses the mixture. Ordinary pinned rows still use separate joint reductions. | T2 | `ltpred/estimate.py` `_pa_from_role_arrays` | Preserve both target orderings in any further optimisation. |
 | F9 | 09f | `_estimate_group` updates its accumulators in Python once per round. | T3 | `ltpred/estimate.py` `_estimate_group` | Leave it until a profile shows it. |
 | F10 (residual) | 09f | Kinship subsetting still builds index arrays with `np.ix_`. The mating-loop half is N7, released in 0.7.5. | T3 | `ltpred/covariance.py` kinship extraction, and the other `np.ix_` sites | No change unless a profile shows it. |
 | B1 (residual) | 09f | Personalised Gibbs and the censoring mixture are locked in RESULTS §34 (0.7.5, `d0e5102`). ADuLT and the Broad LT-FH scripts are not. | T2 | `benchmarks/RESULTS.md` §34 | Add those two arms. |
 | B2 (residual) | 09f | §36 records register and array-PA throughput. It is not the workload matrix, and it does not time LTFHPlus at 350 000. | T2 | `benchmarks/RESULTS.md` §36 | Those cells, on a quiet host. |
 | B3 | 09f | No comparison with PCGC, GREML, OpenMx or MCMCglmm. | T2 | `benchmarks/` | An external column on the existing fitter cohorts. |
 | B4 | 09f | The suite does not report Z-based effective N, a locus count with a jackknife SE, Lee R² with a jackknife SE, or an S-LDSC attenuation ratio. | T2 | `benchmarks/RESULTS.md` | Add them beside the NCP ratio. The locus count needs B7. |
-| B5 (residual) | 09f | Quadrature has RESULTS §35 (0.7.5). Multi-trait scoring still has no accuracy benchmark. | T2 | §2.2 priority 7 | That benchmark, before promoting multi-trait PA. |
+| B5 (residual) | 09f | Experimental two-trait PA can misestimate variances at high heritability. The public multi-trait estimator uses Gibbs. | T2 | §2.2 priority 7 | Benchmark posterior moments against independent integration before promoting multi-trait PA. |
 | B6 | 09f | No FamEvent triangulation. | T3 | `benchmarks/` | An independent ascertained age-at-onset draw. |
 | B7 | 09f | The HAPNEST real-LD arm has no artifact. | T2 | RESULTS limitations | One committed run. |
 | B8 | 09f | The missing driver capsule is 09e T2-3. The case list still has no Gibbs, quadrature, fitter, or large-register case. | T2 | `benchmarks/bench_time_memory.py` | See T2-3, then extend the case list. |
 
-*Table 3. Declined, by design, or deliberate boundaries — findings closed without the recommended change. Several are measured non-improvements; do not re-implement without new measurements.*
+*Table 4. Findings closed without the recommended change.* Several proposed optimisations did not improve performance in the measured workloads.
 
 | ID | Review | Finding | Decision, and where it is recorded |
 |---|---|---|---|
-| F9 | 08 | Four CSVs had no manifest row, and schema-2 source states were unrecoverable. | A disclosed limit in the `benchmarks/RESULTS.md` preamble and its remaining limitations. The register and pedigree CSVs were rerun under the wrapper (`8219ce7`). `bench_pgs_comparison.csv` and `bench_ascertainment_h2null.csv` still have no manifest row. The h2null CSV was reproduced to 1.5e-14 (RESULTS §29). |
+| F9 | 08 | The legacy run records are incomplete. | The [file inventory](https://github.com/bvilhjal/ltpred/blob/main/benchmarks/MANIFEST.md) lists ten clean records and eight other matches, including two recovered from Git history. Nineteen files still lack matching commands and environments. A historical checkout with local edits cannot be identified from its base revision alone. |
 | T3-3 | 09 | Seeding `rtmvnorm_gibbs` reseeds the calling thread's Numba RNG (NumPy's global RNG without Numba). | Documented in the `rtmvnorm_gibbs` and `_seed_rng` docstrings (`ltpred/gibbs.py`). The high-level estimators seed per family. |
-| T3-4 | 09 | Per-family seed blocks wrap mod 2³², so streams can collide beyond about 43M families per call. | Documented in `_base_seeds` (`ltpred/estimate.py`). |
+| T3-4 | 09 | With a fixed seed, per-family seed blocks wrap modulo 2³². A block width of 100 rounds permits about 43 million families before wraparound. | See `_base_seeds` in `ltpred/estimate.py`. |
 | T3-7 | 09 | The collapsed-kernel Gibbs MC SE is about 10× below `batch_means` on raw draws. | By design: the kernel streams E[g\|y], which is Rao–Blackwellised. See methods report step G2 and the `ltpred/gibbs.py` module docstring. |
 | T3-2 (rest) | 09c | The docs should call quadrature a cross-check, not a cohort workhorse. | The measured part was fixed. The positioning was left to the maintainer. The `docs/estimation.md` method table already calls quadrature a "numerical cross-check of the same posterior". |
 | T2-4 (rest) | 09d | De-duplicate the 28 "own status" restatements. | Declined by the review's own correction: only 6 are enumerations, and about 22 are distinct warnings. The fix was a separate tutorial page. |

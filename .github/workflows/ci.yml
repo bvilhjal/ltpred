@@ -17,13 +17,17 @@ env:
   # values. It is on PyPI since 1.0.0, but pinned to this exact revision so
   # every job that runs ltpred's code installs the same simulator.
   PHENSIM: "phensim @ git+https://github.com/bvilhjal/phensim.git@c98aa2b386610e50c7092d1cc7f5b1e17b805f18"
-  # The kernel-exercising files that the two pure-Python-fallback jobs run.
+  # Kernel tests shared by the two pure-Python-fallback jobs. For quadrature,
+  # cover the node moments and both analytic and integrated posteriors.
   KERNEL_TESTS: >-
     tests/test_mathfun.py tests/test_thresholds.py tests/test_covariance.py
     tests/test_public_api.py tests/test_liability_scale.py
     tests/test_tetrachoric.py tests/test_numba.py tests/test_pedigree.py
     tests/test_pipeline.py tests/test_cip.py tests/test_gibbs.py
     tests/test_pearson_aitken.py tests/test_batched.py
+    tests/test_quadrature.py::test_compiled_moments_match_scalar_oracle_including_tail_guards
+    tests/test_quadrature.py::test_adult_is_analytic
+    tests/test_quadrature.py::test_two_intervals_match_direct_liability_integration
 
 jobs:
   test:
@@ -57,10 +61,9 @@ jobs:
         run: pytest -q -m "not slow" tests
 
   test-slow:
-    # The slow tier (sampling-heavy recovery/bootstrap/subprocess tests):
-    # run once here instead of on all seven `test` matrix legs. One
-    # interpreter is enough -- the fast tier carries the platform-sensitive
-    # kernel and lock coverage on every leg, macOS included.
+    # Run the slow JIT tier on one Linux OpenBLAS leg. Core kernels and the
+    # fast R locks run on every leg, including macOS and free-threaded Python.
+    # The research and example jobs below also run only on Linux.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,13 +76,14 @@ jobs:
       - name: Slow-tier tests
         run: pytest -q -m "slow" tests
       # pandas is optional, so these skip on every other leg: the DataFrame
-      # export and the pd.NA/pd.NaT missing-id handling run here only.
+      # export, missing-id handling and Boolean-column validation run here.
       - name: pandas-dependent tests
         run: |
           pytest -q \
             tests/test_pipeline.py::test_pandas_missing_ids_across_entry_points \
             tests/test_pipeline.py::test_score_table_exports_copy_arrays_and_retain_repeated_pids \
-            tests/test_pipeline.py::test_population_export_preserves_tuple_person_ids
+            tests/test_pipeline.py::test_population_export_preserves_tuple_person_ids \
+            tests/test_estimate.py::test_families_from_columns_rejects_boolean_series
 
   research-tests:
     # research/ is unsupported, checkout-only code, but five benchmark scripts
@@ -112,13 +116,9 @@ jobs:
 
   test-no-numba:
     # Numba is an OPTIONAL extra, so a plain `pip install ltpred` runs the pure
-    # Python fallback in ltpred/_numba.py -- the path most users get, and the
-    # one that promises identical numbers. It is ~100x slower than the JIT, so
-    # run the files that exercise the compiled kernels themselves (truncated
-    # moments and quantiles, the PA sweep, the batched accumulators, the Gibbs
-    # sweep) rather than the sampling-dominated statistical suite, and deselect
-    # the handful of large-n_sim comparisons inside them. That is ~470 tests in
-    # under a minute; the JIT-marked ones are covered by the `test` job.
+    # Python fallback in ltpred/_numba.py. The slowdown depends on the kernel
+    # and workload. Run the direct kernel oracles here and leave large-n_sim
+    # comparisons to the JIT jobs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -136,7 +136,7 @@ jobs:
       # The kernel files above do not exercise the simulation entry point,
       # fitter entry point, or the deterministic R lock.
       # Keep these node IDs deliberately small: collecting their full files on
-      # the ~100x slower fallback would also collect sampling-heavy tests.
+      # the pure-Python fallback would also collect sampling-heavy tests.
       - name: Public workflow smokes on the pure-Python fallback
         run: |
           pytest -q \
@@ -151,8 +151,7 @@ jobs:
     # The floors declared in pyproject are a promise; resolve to them so they
     # are tested rather than assumed. The default `test` job always installs the
     # newest NumPy/SciPy. numba>=0.59 needs numpy>=1.22, so this job runs the
-    # pure-Python fallback -- use the same kernel-file selection as
-    # test-no-numba, because the full sampling suite takes hours without the JIT.
+    # pure-Python fallback with the same kernel selection as test-no-numba.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

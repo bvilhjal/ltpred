@@ -11,11 +11,15 @@ needed. See ``docs/algorithm.md`` for equations and model restrictions.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+import warnings
+from numbers import Real
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
+
+from ._validation import reject_masked
 
 __all__ = ["Covmat", "get_relatedness", "construct_covmat_single",
            "construct_covmat_multi", "kinship_from_pedigree",
@@ -129,7 +133,7 @@ _SHARED_DNA = {
 
 
 def get_relatedness(s1: str, s2: str, h2: float) -> float:
-    """Return shared-DNA fraction times ``h2`` for two role labels.
+    """Return shared-DNA fraction times ``h2`` for role labels ``s1`` and ``s2``.
 
     Roles cover the proband (``o``), genetic target (``g``), parents,
     siblings, grandparents, half-sibs, avuncular relatives and children
@@ -141,6 +145,8 @@ def get_relatedness(s1: str, s2: str, h2: float) -> float:
     convention; more complex pedigrees need `construct_covmat_from_kinship`.
     Roles are lowercase; any other spelling raises.
     """
+    if isinstance(h2, np.ma.MaskedArray):
+        reject_masked(h2, context="h2")
     if isinstance(h2, (bool, np.bool_)) or not np.isfinite(h2):
         raise ValueError(f"h2 must be a finite number; got {h2!r}")
     # Roles are case-sensitive: the sibship and mate kernels match raw names,
@@ -277,8 +283,8 @@ def _apply_env_components(cov, fam_roles, c2, m2, h2):
     """
     c2 = 0.0 if c2 is None else float(c2)
     m2 = 0.0 if m2 is None else float(m2)
-    if c2 < 0 or m2 < 0:
-        raise ValueError("c2 and m2 must be nonnegative")
+    if not np.isfinite(c2) or not np.isfinite(m2) or c2 < 0 or m2 < 0:
+        raise ValueError("c2 and m2 must be nonnegative and finite")
     if h2 + c2 + m2 > 1.0 + _SUM_TOL:
         raise ValueError(
             "h2 + c2 + m2 must not exceed 1 (the residual environmental "
@@ -334,11 +340,12 @@ def construct_covmat_single(fam_vec: Sequence[str] | None = ("m", "f", "s1", "mg
                             m2: float | None = None) -> Covmat:
     """Construct a single-trait role covariance.
 
-    Rows are ``g``, ``o`` and the supplied relative roles when ``add_ind``.
+    Rows are ``g``, ``o`` and the roles in ``fam_vec`` when ``add_ind``.
     ``h2`` must exceed ``1e-8`` and be at most one. Optional C/M components
     alter full-liability off-diagonals only and require
     ``h2 + c2 + m2 <= 1``. Returns a `Covmat` containing its row labels.
     """
+    reject_masked(h2, c2, m2, fam_vec, context="single-trait covariance")
     roles = _expand_family(list(fam_vec) if fam_vec is not None else None,
                            add_ind)
     _validate_h2(h2)
@@ -364,12 +371,15 @@ def construct_covmat_multi(fam_vec: Sequence[str] | None = ("m", "f", "s1", "mgm
                            phen_names: Sequence[str] | None = None) -> Covmat:
     """Construct a phenotype-major multi-trait role covariance.
 
-    Supply one heritability per trait and symmetric, unit-diagonal genetic and
-    full-liability correlation matrices. With ``D = diag(sqrt(h2_vec))``, both
+    Use ``fam_vec`` for the relative roles and ``add_ind`` to prepend ``g`` and ``o``.
+    Supply one heritability per trait, optional trait labels ``phen_names`` and
+    symmetric, unit-diagonal genetic and full-liability correlation matrices. With ``D = diag(sqrt(h2_vec))``, both
     ``G = D @ genetic_corrmat @ D`` and ``full_corrmat - G`` must be PSD.
     Same-person cross-trait entries use genetic covariance for ``g`` and full
     correlation otherwise.
     """
+    reject_masked(genetic_corrmat, full_corrmat, h2_vec, fam_vec, phen_names,
+                  context="multi-trait covariance")
     h2_vec = np.asarray(h2_vec, dtype=float)
     genetic_corrmat = np.asarray(genetic_corrmat, dtype=float)
     full_corrmat = np.asarray(full_corrmat, dtype=float)
@@ -460,28 +470,38 @@ def construct_covmat_multi(fam_vec: Sequence[str] | None = ("m", "f", "s1", "mgm
     return Covmat(cov, roles, phen_names=list(phen_names))
 
 
-def _parent_links(ids, father, mother):
-    """Index a pedigree: ``(ids, index, sire, dam, children, n_unresolved)``.
+def _id_column(values, name):
+    """Preserve tuple keys without interpreting a bare text ID as a column."""
+    reject_masked(values, context=name)
+    if isinstance(values, (str, bytes, Mapping)) or getattr(values, "ndim", 1) != 1:
+        raise ValueError(f"{name} must be a one-dimensional sequence of IDs")
+    try:
+        return list(values)
+    except TypeError:
+        raise TypeError(f"{name} must be a sequence of IDs") from None
 
-    Missing-id markers map to -1, as does any value not
-    among ``ids``; the latter are counted in ``n_unresolved``. Raises on a
-    length mismatch, a missing or duplicate id, a person recorded as their
-    own parent, and one person recorded as both parents.
-    """
-    ids, father, mother = list(ids), list(father), list(mother)
+
+def _parent_links(ids, father, mother):
+    """Index the parents and count both unlisted links and affected records."""
+    ids = _id_column(ids, "ids")
+    father = _id_column(father, "father")
+    mother = _id_column(mother, "mother")
     n = len(ids)
     if not (len(father) == len(mother) == n):
         raise ValueError("ids, father and mother must share length")
     from .family import _is_missing_id, _is_missing_parent
     if any(_is_missing_id(pid) for pid in ids):
         raise ValueError("ids must not contain missing values")
-    if len(set(ids)) != n:
+    try:
+        index = {pid: i for i, pid in enumerate(ids)}
+    except TypeError:
+        raise ValueError("ids must be hashable") from None
+    if len(index) != n:
         raise ValueError("ids must be unique")
-    index = {pid: i for i, pid in enumerate(ids)}
-    unresolved = 0
+    unresolved = records = 0
 
     def _idx(p):
-        """Index of parent ``p``, ``-1`` if missing or unlisted (counted)."""
+        """Index of parent p or -1 if missing or unlisted."""
         nonlocal unresolved
         if _is_missing_parent(p, index):
             return -1
@@ -489,10 +509,16 @@ def _parent_links(ids, father, mother):
         unresolved += j == -1
         return j
 
-    sire = [_idx(p) for p in father]
-    dam = [_idx(p) for p in mother]
+    sire, dam = [0] * n, [0] * n
     children = [[] for _ in range(n)]
+    roles = bytearray(n)
     for i in range(n):
+        before = unresolved
+        try:
+            sire[i], dam[i] = _idx(father[i]), _idx(mother[i])
+        except TypeError:
+            raise ValueError("father and mother IDs must be hashable") from None
+        records += unresolved != before
         if sire[i] == i or dam[i] == i:
             raise ValueError(f"individual {ids[i]!r} is its own parent")
         if sire[i] != -1 and sire[i] == dam[i]:
@@ -504,19 +530,18 @@ def _parent_links(ids, father, mother):
                 "father and mother")
         if sire[i] != -1:
             children[sire[i]].append(i)
+            roles[sire[i]] |= 1
         if dam[i] != -1:
             children[dam[i]].append(i)
-    return ids, index, sire, dam, children, unresolved
+            roles[dam[i]] |= 2
+    if 3 in roles:
+        warnings.warn(f"{ids[roles.index(3)]!r} is listed as both father and mother "
+                      "across children. Check the parent columns.", UserWarning, stacklevel=3)
+    return ids, index, sire, dam, children, (unresolved, records)
 
 
-def _kinship_A(sire, dam, children=None):
-    """Fill dense ``A = 2 * kinship`` from indexed parents.
-
-    Kahn ordering puts parents first. Each row is the average of its parents'
-    preceding rows, with ``A[k,k] = 1 + A[s,d]/2``. Unknown parents use a zero
-    sentinel row. This indexed fast path shares phensim's arithmetic but keeps
-    estimation independent of that optional dependency. O(n²) time and memory.
-    """
+def _pedigree_order(sire, dam, children=None):
+    """Order indexed parents before their children and reject cycles."""
     n = len(sire)
     if children is None:
         children = [[] for _ in range(n)]
@@ -546,6 +571,13 @@ def _kinship_A(sire, dam, children=None):
     if len(order) < n:
         raise ValueError("pedigree has a cycle (an individual is its own ancestor)")
 
+    return order
+
+
+def _kinship_A(sire, dam, children=None):
+    """Fill dense A = twice kinship in O(n²), matching phensim's arithmetic."""
+    n = len(sire)
+    order = _pedigree_order(sire, dam, children)
     # Fill in topological order, one vectorised row per individual. Row/column
     # ``n`` is an all-zero stand-in for an unknown parent, so the tabular
     # recursion needs no founder branches.
@@ -570,7 +602,8 @@ def kinship_from_pedigree(ids: Sequence, father: Sequence,
     parents are founders; a zero id is a parent only when explicitly listed.
     The tabular recursion handles inbreeding and arbitrary depth, returning
     ``A[i,i] = 1 + F_i``. Missing/duplicate ids, self-parenting and cycles
-    raise. Feed ``A`` to `construct_covmat_from_kinship`.
+    raise. Listing a person as both father and mother across children warns.
+    Feed ``A`` to `construct_covmat_from_kinship`.
     """
     ids, _index, sire, dam, children, _unresolved = _parent_links(
         ids, father, mother)
@@ -644,15 +677,18 @@ def construct_covmat_from_kinship(A: ArrayLike, h2: float, target: int = 0,
 
     Forms ``V = h2 A + c2 C + m2 M + e2 I`` and scales full liabilities to
     unit variance. With ``add_ind``, prepends the target genetic coordinate on
-    the same scale; rows are ``g, o_0, ..., o_{n-1}``. Environmental kernels
-    must be supplied explicitly, symmetric PSD with unit diagonal, because
-    they cannot be inferred from ``A``. Requires ``h2 + c2 + m2 <= 1``.
+    the same scale, indexed by ``target``. Rows are ``g, o_0, ..., o_{n-1}``.
+    Nonzero environmental components require explicit symmetric PSD matrices
+    ``c_kernel`` and ``m_kernel``, respectively, with unit diagonals.
+    The register driver reserves ``_certified_psd`` for matrices it builds.
+    Requires ``h2 + c2 + m2 <= 1``.
 
     ``A`` is validated as finite, symmetric and PSD unless an internal
     certificate is supplied. The role grammar's same-side half-sib convention
     is the only standard-pedigree case where role and pedigree covariances can
     legitimately differ.
     """
+    reject_masked(A, h2, c2, c_kernel, m2, m_kernel, context="kinship covariance")
     A = np.ascontiguousarray(A, dtype=np.float64)
     n = A.shape[0]
     if A.shape != (n, n):
@@ -717,12 +753,23 @@ def correct_positive_definite(covmat: ArrayLike, correction_val: float = 0.99,
     Each iteration multiplies off-diagonals by ``correction_val`` and preserves
     the diagonal. Returns ``(corrected_copy, n_iterations)``; already-PD input
     needs zero iterations. Raises after ``correction_limit`` unsuccessful
-    steps, and for non-finite, non-square or asymmetric input. This changes
-    the model and callers warn when it was necessary.
+    steps, and for non-finite, empty, non-square or asymmetric input.
+    The smallest eigenvalue must exceed ``eps``. The default factor changes
+    every off-diagonal by 1% even when ``covmat`` is exactly singular. This
+    preserves the variances and can exceed the minimum perturbation needed.
     """
+    reject_masked(covmat, correction_val, correction_limit, eps, context="covariance repair")
+    if (isinstance(eps, bool) or not isinstance(eps, Real)
+            or not np.isfinite(eps) or eps < 0):
+        raise ValueError("eps must be finite and nonnegative")
+    if not isinstance(correction_val, Real) or not 0 < correction_val < 1:
+        raise ValueError("correction_val must lie in (0, 1)")
+    if (isinstance(correction_limit, bool)
+            or not isinstance(correction_limit, (int, np.integer)) or correction_limit < 0):
+        raise ValueError("correction_limit must be a nonnegative integer")
     cov = np.array(covmat, dtype=np.float64, copy=True)
-    if cov.ndim != 2 or cov.shape[0] != cov.shape[1]:
-        raise ValueError(f"covmat must be a square matrix; got shape {cov.shape}")
+    if cov.ndim != 2 or not cov.size or cov.shape[0] != cov.shape[1]:
+        raise ValueError(f"covmat must be a non-empty square matrix; got shape {cov.shape}")
     if not np.all(np.isfinite(cov)):
         raise ValueError("covmat must contain only finite values")
     # eigvalsh reads one triangle, so an asymmetric input would be certified
@@ -734,7 +781,7 @@ def correct_positive_definite(covmat: ArrayLike, correction_val: float = 0.99,
     # Cache the smallest eigenvalue: exactly one eigvalsh per shrink step
     # (the loop condition and the final check reuse the same value).
     min_eig = np.min(np.linalg.eigvalsh(cov))
-    if min_eig > eps:
+    if np.isfinite(min_eig) and min_eig > eps:
         return cov, 0
     diag = np.diag(cov).copy()
     n = 0
@@ -743,7 +790,7 @@ def correct_positive_definite(covmat: ArrayLike, correction_val: float = 0.99,
         np.fill_diagonal(cov, diag)
         n += 1
         min_eig = np.min(np.linalg.eigvalsh(cov))
-    if min_eig <= eps:
+    if not np.isfinite(min_eig) or min_eig <= eps:
         raise ValueError(
             "unable to enforce a positive-definite covariance matrix: after "
             f"{correction_limit} shrink steps the smallest eigenvalue is still "

@@ -166,7 +166,10 @@ def simulate_families_multi(fam_vec, h2_vec, rg, rp, n_fam, prev, seed,
         k = len(roles) // P
         fam_roles = roles[:k]
         Sig, _ = correct_positive_definite(cov.matrix)
-        liab = rng.multivariate_normal(np.zeros(len(roles)), Sig, size=n_fam)
+        # The repaired matrix is positive definite. A Cholesky factor fixes
+        # the draw order even when repeated eigenvalues allow many SVD bases.
+        liab = rng.multivariate_normal(np.zeros(len(roles)), Sig, size=n_fam,
+                                       method="cholesky")
         obs = [r for r in fam_roles if r != "g"]
         fams = []
         for i in range(n_fam):

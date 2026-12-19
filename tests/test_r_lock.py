@@ -75,6 +75,7 @@ def test_pa_matches_locked_ltfgrs_scores():
 
 
 @pytest.mark.jit_required
+@pytest.mark.slow
 def test_gibbs_matches_locked_ltfhplus_scores():
     from ltpred import estimate_liability
     families = _fixture_families()

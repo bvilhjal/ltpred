@@ -119,13 +119,15 @@ def aalen_johansen_cip(age_entry: ArrayLike, age_exit: ArrayLike,
                        event_type: ArrayLike, cause: int = 1) -> CipCurve:
     """Estimate cause-specific cumulative incidence by Aalen--Johansen.
 
-    ``event_type`` uses 0 for censoring, ``cause`` for the event of interest
-    and other positive codes for competing events. Follow-up arrays match
+    ``event_type`` uses 0 for censoring, the positive integer ``cause`` for
+    the event of interest and other positive codes for competing events.
+    ``age_entry`` and ``age_exit`` are aligned follow-up ages, as in
     `kaplan_meier_cip`. Returns every event age with
     ``sum S(t-) * d_cause / Y`` and finite-risk-set, tie-correct Aalen SEs.
     The variance recurrence remains defined when the final risk set is
     exhausted.
     """
+    reject_masked(cause, context="cause")
     age_entry, age_exit = _validate_followup(age_entry, age_exit)
     reject_masked(event_type, context="event_type")
     event_type = np.asarray(event_type)

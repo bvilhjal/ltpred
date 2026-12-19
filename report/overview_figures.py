@@ -343,7 +343,9 @@ def fig_demo(num, demo):
             bci.append(1.96 * truth[mask].std(ddof=1) / np.sqrt(mask.sum()))
     b.errorbar(bx, by, yerr=bci, fmt="o", ms=2.6, lw=0.9, capsize=1.5,
                color=ORANGE, mec="white", mew=0.35, label="Bin mean, 95% CI", zorder=5)
-    b.text(0.04, 0.96, f"$r = {gwas['corr_truth']:.2f}$\nSlope = {gwas['slope_truth_on_score']:.3f}",
+    b.text(0.04, 0.96,
+           f"All {gwas['probands']:,} people\n"
+           f"$r = {gwas['corr_truth']:.2f}$\nSlope = {gwas['slope_truth_on_score']:.3f}",
            transform=b.transAxes, va="top", ha="left", fontsize=6.8,
            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=GRID, lw=0.6))
     b.set(xlabel="LTpred GWAS score", ylabel="True genetic liability")
@@ -386,6 +388,7 @@ def fig_demo(num, demo):
         "demofitn": fmt_int(fit["families"]), "demofith": f"{fit['h2_est']:.2f}",
         "democommit": p["git_commit"][:7], "demorun": p["run_id"], "demoseed": str(p["seed"]),
         "demoload": f"{p['load_avg_1min']:.1f}",
+        "demothreads": str(p["numba_threads"]),
         "demosoft": (f"Python {p['python']}, NumPy {p['numpy']}, SciPy {p['scipy']}, "
                      f"Numba {p['numba']} and phensim {p['phensim']}"),
     })
@@ -415,23 +418,27 @@ def fig_speed(num, demo):
     for key, _, color, y in arms:
         ms = np.array([float(r[f"ms_per_fam_{key}"]) for r in one])
         means[key] = ms.mean()
-        a.hlines(y, ms.min(), ms.max(), color=color, lw=1.0)
+        # Draw the capped range on its own line. On the shared log scale
+        # the full span can be narrower than the mean marker.
+        a.hlines(y - 0.20, ms.min(), ms.max(), color=color, lw=0.7, zorder=4)
+        a.vlines([ms.min(), ms.max()], y - 0.25, y - 0.15, color=color, lw=0.45, zorder=4)
         a.plot(ms.mean(), y, "o", ms=3.6, color=color, mec="white", mew=0.4, zorder=3)
         a.annotate(np.format_float_positional(ms.mean(), precision=3, unique=False,
                                               fractional=False, trim="k"),
                    (ms.max(), y), xytext=(4, 0), textcoords="offset points", va="center",
                    fontsize=6.9, color=TEXT)
 
-    def fold(table, numerator, denominator):
-        return np.mean([float(r[f"seconds_{numerator}"]) / float(r[f"seconds_{denominator}"])
-                        for r in table])
+    def ratios(table, numerator, denominator):
+        return np.array([float(r[f"seconds_{numerator}"]) / float(r[f"seconds_{denominator}"])
+                         for r in table])
 
     def mean_col(table, key):
         return np.mean([float(r[key]) for r in table])
 
-    fold_pa = fold(one, "ltfgrs_pa", "ltpred_pa")
-    fold_gb = fold(one, "ltfhplus", "ltpred_gibbs")
-    fold_gb_grs = fold(one, "ltfgrs_gibbs", "ltpred_gibbs")
+    pa_ratios = ratios(one, "ltfgrs_pa", "ltpred_pa")
+    gb_ratios = ratios(one, "ltfhplus", "ltpred_gibbs")
+    gb_grs_ratios = ratios(one, "ltfgrs_gibbs", "ltpred_gibbs")
+    fold_pa, fold_gb, fold_gb_grs = (r.mean() for r in (pa_ratios, gb_ratios, gb_grs_ratios))
     a.annotate("", xy=(means["ltpred_pa"], 3.7), xytext=(means["ltfgrs_pa"], 3.7),
                arrowprops=dict(arrowstyle="<->", color=ORANGE, lw=0.85, mutation_scale=7))
     a.text(np.sqrt(means["ltpred_pa"] * means["ltfgrs_pa"]), 3.77, f"{int(round(fold_pa)):,}× faster",
@@ -450,17 +457,21 @@ def fig_speed(num, demo):
     a.xaxis.set_major_locator(FixedLocator([0.01, 0.1, 1, 10, 100]))
     a.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
     a.xaxis.set_minor_locator(FixedLocator([]))
-    panel(a, "a", "Matched R runs (1 thread)")
+    panel(a, "a", f"Matched R runs ({one[0]['n_fam']} families, 1 thread)")
 
     num["foldpa"] = fmt_int(fold_pa)
     num["foldgibbs"] = f"{fold_gb:.2f}"
     num["foldgibbsltfgrs"] = f"{fold_gb_grs:.2f}"
+    for name, r, digits in (("foldpa", pa_ratios, 0), ("foldgibbs", gb_ratios, 3),
+                            ("foldgibbsltfgrs", gb_grs_ratios, 3)):
+        num[f"{name}se"] = f"{r.std(ddof=1) / np.sqrt(r.size):.{digits}f}"
     num["lockpa"] = f"{mean_col(one, 'rmse_pa_ltfgrs'):.5f}"
     num["lockgibbs"] = f"{mean_col(one, 'rmse_gibbs_ltfhplus'):.4f}"
     num["lockgibbsltfgrs"] = f"{mean_col(one, 'rmse_gibbs_ltfgrs_gibbs'):.4f}"
     num["lockrssltfgrs"] = fmt_int(mean_col(one, "peak_rss_bytes_ltfgrs_pa") / 1048576.0)
     num["lockreps"] = fmt_int(len(one))
     num["lockfamilies"] = fmt_int(float(one[0]["n_fam"]))
+    num["lockload"] = f"{float(one[0]['load_1min_start']):.2f}"
     num["lockmsltfgrspa"] = f"{means['ltfgrs_pa']:.2f}"
     num["lockmsltpredpa"] = f"{means['ltpred_pa']:.4f}"
     num["lockmsltfhplus"] = f"{means['ltfhplus']:.1f}"
@@ -468,18 +479,22 @@ def fig_speed(num, demo):
     num["lockmsltpredgibbs"] = f"{means['ltpred_gibbs']:.1f}"
     num["lockwarmltpredpa"] = fmt_int(1000.0 * mean_col(one, "seconds_ltpred_pa_warmup_full"))
     num["lockwarmltpredpams"] = f"{1000.0 * mean_col(one, 'seconds_ltpred_pa_warmup_full'):.1f}"
+    warm_pa_ms = 1000.0 * mean_col(one, "seconds_ltpred_pa")
+    old_contract_pa_ms = 1000.0 * mean_col(stale, "seconds_ltpred_pa")
+    num["lockwarmcallms"] = f"{warm_pa_ms:.3f}"
+    num["lockoldexcessms"] = f"{old_contract_pa_ms - warm_pa_ms:.1f}"
 
     # The archived lock (v0.4.1 tree, eight-family warm-up) and the same design
     # rerun on the current tree under that old contract: what the revision
     # corrected, kept as numbers for the report and the talk.
-    num["foldpacommit"] = fmt_int(fold(archived, "ltfgrs_pa", "ltpred_pa"))
-    num["foldgibbscommit"] = f"{fold(archived, 'ltfhplus', 'ltpred_gibbs'):.2f}"
+    num["foldpacommit"] = fmt_int(ratios(archived, "ltfgrs_pa", "ltpred_pa").mean())
+    num["foldgibbscommit"] = f"{ratios(archived, 'ltfhplus', 'ltpred_gibbs').mean():.2f}"
     num["lockmsltfgrspacommit"] = f"{mean_col(archived, 'ms_per_fam_ltfgrs_pa'):.2f}"
     num["lockmsltpredpacommit"] = f"{mean_col(archived, 'ms_per_fam_ltpred_pa'):.4f}"
     num["lockrssltfgrscommit"] = fmt_int(mean_col(archived, "peak_rss_bytes_ltfgrs_pa") / 1048576.0)
-    num["foldpaoldcontract"] = fmt_int(fold(stale, "ltfgrs_pa", "ltpred_pa"))
+    num["foldpaoldcontract"] = fmt_int(ratios(stale, "ltfgrs_pa", "ltpred_pa").mean())
     num["lockmsltpredpaoldcontract"] = f"{mean_col(stale, 'ms_per_fam_ltpred_pa'):.4f}"
-    num["lockmsltpredpaoldcontracttotal"] = f"{1000.0 * mean_col(stale, 'seconds_ltpred_pa'):.1f}"
+    num["lockmsltpredpaoldcontracttotal"] = f"{old_contract_pa_ms:.1f}"
 
     # Panel b: Scaling with pedigree size (2,000 families, 4 threads)
     nrel = np.array([int(r["n_relatives"]) for r in scale])
@@ -503,7 +518,7 @@ def fig_speed(num, demo):
     b.yaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
     b.yaxis.set_minor_locator(FixedLocator([]))
     b.grid(axis="y", color=GRID, lw=0.55)
-    panel(b, "b", "Pedigree size (4 threads)")
+    panel(b, "b", "Pedigree size (v0.4.0, 4 threads)")
 
     num["scalespeedlo"] = fmt_int(speedups.min())
     num["scalespeedhi"] = fmt_int(speedups.max())
@@ -818,7 +833,17 @@ def fig_calibration(num):
     num["mixcrosspin"] = f"{_mean_mix('crossing', 'pinned + no-mixture'):.3f}"
     num["mixcrossbase"] = f"{_mean_mix('crossing', 'base + no-mixture'):.2f}"
     num["mixcrossint"] = f"{_mean_mix('crossing', 'interval + mixture'):.2f}"
-    num["mixdeppin"] = f"{_mean_mix('dependent', 'pinned + no-mixture'):.2f}"
+    coupled = {(r["arm"], r["rep"]): float(r["slope_pa"])
+               for r in mix if r["onset_model"] == "dependent"}
+    pinned_errors = {rep: abs(slope - 1.0) for (arm, rep), slope in coupled.items()
+                     if arm == "pinned + no-mixture"}
+    num["mixdeppin"] = f"{_mean_mix('dependent', 'pinned + no-mixture'):.3f}"
+    for name, arm in (("mixdepbase", "base + no-mixture"), ("mixdepmix", "base + mixture")):
+        num[name] = f"{_mean_mix('dependent', arm):.3f}"
+        differences = np.array([abs(coupled[arm, rep] - 1.0) - err
+                                for rep, err in pinned_errors.items()])
+        hw = t.ppf(0.975, differences.size - 1) * differences.std(ddof=1) / np.sqrt(differences.size)
+        paired_interval(num, f"{name}delta", differences.mean(), hw)
     num["mixstochmix"] = f"{_mean_mix('stochastic', 'base + mixture'):.3f}"
     save(fig, "overview_calibration.pdf")
 
@@ -908,6 +933,22 @@ def fig_fitting(num):
 
 def extra_numbers(num):
     """Export additional verified summary numbers from retained CSVs."""
+    data = json.loads((EVID / "fixed_cohort.json").read_text())
+    rare, = [c for c in data["cohorts"] if c["prev"] == .01]
+    estimates = np.asarray(rare["estimate"])
+    num["hemean"] = f"{estimates.mean():.3f}"
+    num["hesd"] = f"{estimates.std(ddof=1):.4f}"
+    num["herms"] = f"{np.sqrt(np.mean(np.square(rare['reported_se']))):.4f}"
+    num["hepw"] = f"{rare['pairwise_A']:.3f}"
+    num["hepwse"] = f"{rare['pairwise_se']:.3f}"
+
+    probes = json.loads((EVID / "review_timings.json").read_text())["measurements"]
+    for key, name in (("pa_shared", "pinreuse"), ("register_6", "deepreg")):
+        run = probes[key]
+        ratios = np.divide(run["base"], run["revised"])
+        num[name] = f"{np.median(ratios):.2f}"
+        num[name + "lo"], num[name + "hi"] = (f"{v:.2f}" for v in np.percentile(ratios, [25, 75]))
+
     reg = rows("bench_register_pipeline.csv")
 
     def _reg_vals(metric):

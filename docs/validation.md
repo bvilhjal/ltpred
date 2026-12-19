@@ -38,7 +38,10 @@ model: one $K$, not a CIP.
 
 ## Heritability checks
 
-Prefer an external estimate. A first-degree check is Falconer's
+Prefer an external estimate. The tetrachoric fit treats the two binary
+statuses as thresholded normal variables and maximises the likelihood of
+their two-by-two table ([Olsson 1979](https://doi.org/10.1007/BF02296207)).
+A first-degree check is Falconer's
 $h^2 \approx 2\rho_{\mathrm{tet}}$ from the **parent–offspring**
 tetrachoric correlation
 ([Falconer 1965](https://doi.org/10.1111/j.1469-1809.1965.tb00500.x)).
@@ -87,11 +90,12 @@ close only because this simulator has no sibship kernel to inflate it.
 Family-data fitting has the [sampling and common-threshold contract](inference.md).
 Even when the contract holds, a few hundred families is not
 much data. On the 800 simulated families above, `fit_heritability`
-with a short schedule (`n_iter=250, burn_in=80`) returns
-$\hat h^2=0.469$ against a truth of $0.5$, with a within-dataset
-Monte-Carlo standard error of $0.011$ — that number is a fixed-point
-diagnostic, not a sampling interval. Use
-`bootstrap_fit` for a family-cluster interval.
+with its default schedule (`n_iter=1500, burn_in=500`) returns
+$\hat h^2=0.443$ against a truth of $0.5$, with a within-dataset
+Monte-Carlo standard error of $0.007$. A shorter run (250 iterations,
+80 discarded) triggers a warning about dependent batches on these data.
+Compare starts and seeds before interpreting the diagnostic. Use
+`bootstrap_fit` for a family-cluster interval once the fit is stable.
 
 ## Score and variance checks
 

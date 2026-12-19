@@ -12,10 +12,11 @@ then ``(degree, str(id))``, independent of record order.
 """
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .covariance import _parent_links
+from .covariance import _parent_links, _pedigree_order
 
 import numpy as np
 
@@ -35,6 +36,7 @@ class ParentGraph:
     relationship degree (Pedersen et al. 2025). ``n_unresolved_parents``
     counts non-null father/mother values that matched no id; declared-unknown
     parents (``None``, NaN, pandas NA/NaT or empty/NA strings) are not counted.
+    ``n_unresolved_records`` counts each affected child once.
     Zero/``"0"`` is unknown only when it is not an explicitly listed person id."""
     ids: list
     sire: list
@@ -43,6 +45,7 @@ class ParentGraph:
     sibs: list
     index: dict
     n_unresolved_parents: int
+    n_unresolved_records: int = 0
 
 
 @dataclass
@@ -90,46 +93,64 @@ def build_parent_graph(ids: Sequence, father: Sequence,
     ``ids`` contains a missing value (``None``, NaN, pandas NA/NaT or a
     missing-marker string such as ``""``/``"NA"``), on duplicate ids, on a
     person recorded as their own parent and on one person recorded as both
-    parents. Longer cycles (a person being their
-    own ancestor) are not checked here;
-    `ltpred.covariance.kinship_from_pedigree` raises on them.
+    parents. A parent listed in both columns across children or with more
+    than 50 children triggers a warning. Extraction and kinship construction
+    check longer cycles.
     """
-    ids, index, sire, dam, children, n_unresolved = _parent_links(
+    ids, index, sire, dam, children, (n_unresolved, records) = _parent_links(
         ids, father, mother)
     n = len(ids)
+    # Alert before expanding a placeholder into quadratic full-sibling lists.
+    for i, group in enumerate(children):
+        if len(group) > 50:
+            warnings.warn(f"Parent {ids[i]!r} has {len(group)} recorded children. "
+                          "Check for placeholder IDs before scoring large sibships.",
+                          UserWarning, stacklevel=2)
+            break
     # Each person belongs to at most one full-sibling group. Groups arrive in
     # row order, so their adjacency lists need neither sets nor sorting.
     sibs = [[] for _ in range(n)]
     by_parents = {}
     for i in range(n):
         if sire[i] != -1 and dam[i] != -1:
-            by_parents.setdefault((sire[i], dam[i]), []).append(i)
+            # A column swap changes neither parentage nor the full-sib edge.
+            pair = (sire[i], dam[i]) if sire[i] < dam[i] else (dam[i], sire[i])
+            by_parents.setdefault(pair, []).append(i)
     for group in by_parents.values():
         if len(group) > 1:
             for i in group:
                 sibs[i] = [j for j in group if j != i]
     return ParentGraph(ids=ids, sire=sire, dam=dam, children=children,
-                       sibs=sibs, index=index, n_unresolved_parents=n_unresolved)
+                       sibs=sibs, index=index, n_unresolved_parents=n_unresolved,
+                       n_unresolved_records=records)
 
 
 def extract_pedigree(graph: ParentGraph, proband: object,
                      max_degree: int = 2) -> Pedigree:
     """Extract one proband's relatives and complete ancestral closure.
 
-    BFS visits relatives through ``max_degree``; closure then adds every
-    recorded ancestor, making extracted kinship exact even with inbreeding.
+    A breadth-first search of ``graph`` visits relatives through ``max_degree``.
+    Closure adds every recorded ancestor so the kinship calculation
+    accounts for inbreeding through more distant relatives.
     ``closure_only`` identifies added ancestors. ``max_degree`` must be a
-    positive integer and ``proband`` must be present.
+    positive integer and ``proband`` must be present. An ancestral cycle in
+    the extracted pedigree raises ``ValueError``.
     """
     if isinstance(max_degree, bool) or not isinstance(max_degree,
                                                        (int, np.integer)):
         raise TypeError("max_degree must be an integer")
     if max_degree < 1:
         raise ValueError("max_degree must be at least 1")
-    start = graph.index.get(proband)
+    try:
+        start = graph.index.get(proband)
+    except TypeError:
+        raise ValueError("proband ID must be hashable") from None
     if start is None:
         raise ValueError(f"proband {proband!r} is not in the parent graph")
-    return _extract_pedigree(graph, proband, start, max_degree)
+    ped = _extract_pedigree(graph, proband, start, max_degree)
+    # The register driver already checks the whole graph once.
+    _pedigree_order(ped.sire_index, ped.dam_index)
+    return ped
 
 
 def _extract_pedigree(graph: ParentGraph, proband: object, start: int,
@@ -182,13 +203,13 @@ def _extract_pedigree(graph: ParentGraph, proband: object, start: int,
         i = queue.pop()
         step = degree[i] + 1
         for j in (graph.sire[i], graph.dam[i]):
-            if j != -1 and (j not in degree or step < degree[j]):
-                # Closure cannot drop a parent without changing the kinship
-                # of the retained people. A future ancestor is a data error.
-                if birth is not None and birth[j] >= landmark:
-                    raise ValueError(
-                        f"ancestor {graph.ids[j]!r} must be born before index_time "
-                        f"for proband {proband!r}. Check birth_time and parent links.")
+            if j == -1:
+                continue
+            if birth is not None and birth[j] >= birth[i]:
+                raise ValueError(
+                    f"ancestor {graph.ids[j]!r} must be born before index_time "
+                    f"and before child {graph.ids[i]!r}. Check birth_time and parent links.")
+            if j not in degree or step < degree[j]:
                 degree[j] = step
                 queue.append(j)
 

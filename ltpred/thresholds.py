@@ -44,7 +44,7 @@ def _validate_status(status):
 
 
 def liability_threshold(pop_prev: ArrayLike) -> np.ndarray | np.floating:
-    """Single-prevalence liability threshold ``T = Phi^-1(1 - K)``."""
+    """Return ``T = Phi^-1(1 - K)`` for each prevalence ``pop_prev`` in (0, 1)."""
     # -ppf(K), not ppf(1-K): the subtraction 1.0 - K discards the tail below
     # ~1e-16 and returns +inf for K <= 2**-54 (~5.6e-17), even though
     # _validate_pop_prev admits the whole open interval.
@@ -52,20 +52,38 @@ def liability_threshold(pop_prev: ArrayLike) -> np.ndarray | np.floating:
     return -norm_ppf(_validate_pop_prev(pop_prev))
 
 
+def _validate_age_curve(mid_point, slope):
+    """Require a finite midpoint and a positive, finite logistic slope."""
+    reject_masked(mid_point, context="mid_point")
+    reject_masked(slope, context="slope")
+    if isinstance(mid_point, (bool, np.bool_)) or not np.all(np.isfinite(mid_point)):
+        raise ValueError("mid_point must be finite")
+    slope = np.asarray(slope)
+    if slope.dtype.kind == "b" or np.any(~np.isfinite(slope) | (slope <= 0)):
+        raise ValueError("slope must be finite and positive")
+
+
+def _logistic_cir(age, pop_prev, mid_point, slope):
+    """Evaluate the logistic curve for prevalidated inputs."""
+    return pop_prev * expit((age - mid_point) * slope)
+
+
 def convert_age_to_cir(age: ArrayLike, pop_prev: ArrayLike,
                        mid_point: float = 60.0,
                        slope: float = 1.0 / 8.0) -> np.ndarray | np.floating:
     """Cumulative incidence rate at a given age (logistic curve).
 
-    ``cir(age) = pop_prev / (1 + exp((mid_point - age) * slope))`` -- incidence
-    climbs from ~0 at young ages toward ``pop_prev`` at old ages, passing half-way
-    at ``mid_point``. Vectorised over ``age``."""
+    ``pop_prev * expit((age - mid_point) * slope)`` rises from zero toward
+    ``pop_prev`` and reaches half its lifetime value at the finite ``mid_point``.
+    The ``slope`` must be finite and positive.
+    The standalone curve is vectorised over ``age`` and also evaluates before
+    age zero.
+    """
+    _validate_age_curve(mid_point, slope)
     pop_prev = _validate_pop_prev(pop_prev)
     reject_masked(age, context="age")
     age = np.asarray(age, dtype=float)
-    # K * expit(z) == K / (1 + exp(-z)) exactly, without overflowing exp
-    # (and warning) for very young ages.
-    return pop_prev * expit((age - mid_point) * slope)
+    return _logistic_cir(age, pop_prev, mid_point, slope)
 
 
 def _convert_cir_to_age(cir, pop_prev, mid_point=60.0, slope=1.0 / 8.0):
@@ -73,6 +91,7 @@ def _convert_cir_to_age(cir, pop_prev, mid_point=60.0, slope=1.0 / 8.0):
 
     ``mid_point - log(pop_prev/cir - 1) / slope``, clamped at 0. Returns ``nan``
     where ``cir >= pop_prev`` (that incidence is never reached). Vectorised."""
+    _validate_age_curve(mid_point, slope)
     pop_prev = _validate_pop_prev(pop_prev)
     cir = np.asarray(cir, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -89,6 +108,8 @@ def convert_age_to_thresh(age: ArrayLike, pop_prev: ArrayLike,
     The threshold is ``Phi^-1(1 - cir(age))`` where ``cir`` is
     `convert_age_to_cir`, so a younger onset (lower incidence) gives a
     higher threshold, i.e. a more extreme liability. Vectorised over ``age``.
+    ``pop_prev``, ``mid_point`` and ``slope`` define the curve in
+    `convert_age_to_cir`, which also evaluates before age zero.
     Port of LTFHPlus::convert_age_to_thresh (the logistic branch; the
     truncated-normal ``dist="normal"`` alternative is not ported)."""
     cir = convert_age_to_cir(age, pop_prev=pop_prev, mid_point=mid_point,
@@ -103,6 +124,8 @@ def convert_liability_to_aoo(liability: ArrayLike, pop_prev: ArrayLike,
 
     Higher liability -> earlier onset: the logistic curve of
     `convert_age_to_cir` inverted at the incidence ``1 - Phi(liability)``.
+    Supply ``pop_prev``, a finite ``mid_point`` and a positive finite ``slope``
+    for that curve.
     Returns ``nan`` where ``1 - Phi(liability) >= pop_prev`` (the liability
     never reaches the lifetime threshold, a non-case) and 0 where the implied
     age would be negative. Vectorised. Port of
@@ -132,7 +155,7 @@ def prevalence_thresholds(status: ArrayLike, pop_prev: ArrayLike
 
 
 def _status_age_prevalence(status, age, pop_prev):
-    """Aligned 1-D ``status`` and finite ``age`` (a scalar age applies to
+    """Aligned 1-D ``status`` and finite, nonnegative ``age`` (a scalar applies to
     everyone); a scalar or per-person ``pop_prev``. Broadcasting would
     otherwise turn a length mismatch or an ``(n, 1)`` column into a silently
     reshaped cohort."""
@@ -143,8 +166,8 @@ def _status_age_prevalence(status, age, pop_prev):
         raise ValueError(
             f"age must be a scalar or match status in length; got shapes "
             f"{status.shape} and {age.shape}")
-    if not np.all(np.isfinite(age)):
-        raise ValueError("age must contain only finite values")
+    if np.any(~np.isfinite(age) | (age < 0)):
+        raise ValueError("age must contain only finite, nonnegative values")
     prev_shape = np.shape(pop_prev)
     if prev_shape not in ((), status.shape):
         raise ValueError(
@@ -158,9 +181,12 @@ def age_thresholds(status: ArrayLike, age: ArrayLike, pop_prev: ArrayLike,
                    ) -> tuple[np.ndarray, np.ndarray]:
     """Return onset-pinned case bounds and age-censored control bounds.
 
-    ``age`` is onset for cases and last follow-up for controls. This logistic
-    demonstration is mainly for simulation; production register analyses use
-    `thresholds_from_cip` with appropriate stratum-specific curves.
+    Supply one-dimensional binary ``status`` and finite, nonnegative ``age``
+    at onset for cases and at last follow-up for controls. A scalar age applies
+    to everyone. ``pop_prev`` is lifetime prevalence, either scalar or one value
+    per person. ``mid_point`` and ``slope`` set the logistic curve as in
+    `convert_age_to_cir`. For stratum-specific empirical curves, use
+    `thresholds_from_cip`.
     """
     status, age = _status_age_prevalence(status, age, pop_prev)
     thr = convert_age_to_thresh(age, pop_prev=pop_prev,
@@ -186,7 +212,8 @@ def pa_thresholds(status: ArrayLike, age: ArrayLike, pop_prev: ArrayLike,
     This is an age-dependent PA-FGRS-style variant, not base PA-FGRS. For the
     latter, use lifetime bounds from `prevalence_thresholds` and add control
     ``K_i``/``K_pop`` values. ``pop_prev`` may be a scalar or a per-person
-    array, broadcasting with ``age`` and ``status``.
+    array, broadcasting with finite, nonnegative ``age`` and binary ``status``.
+    ``mid_point`` and ``slope`` define the curve as in `convert_age_to_cir`.
     """
     status, age = _status_age_prevalence(status, age, pop_prev)
     # One logistic evaluation: thr is -Phi^-1(cir) by definition
@@ -207,10 +234,14 @@ def thresholds_from_cip(status: ArrayLike, age: ArrayLike, cip_ages: ArrayLike,
                         ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Build liability bounds and mixture inputs from an empirical CIP.
 
-    CIP is linearly interpolated at each age, clipped to ``[min_cip, k_pop]``
-    and converted tail-safely to a threshold. Endpoint values are held constant
-    outside the age grid. ``k_pop`` defaults to the curve maximum and should
-    represent the intended lifetime horizon.
+    Supply aligned 1-D binary ``status`` and finite, nonnegative ``age``.
+    The strictly increasing ``cip_ages`` are finite and nonnegative.
+    ``cip_values`` align with those ages, are nondecreasing and lie in [0, 1).
+    CIP is linearly interpolated, with constant values beyond the grid, then
+    clipped to ``[min_cip, k_pop]`` before conversion to a threshold.
+    ``k_pop`` is the intended lifetime prevalence and defaults to the curve
+    maximum. If an endpoint rounds above ``k_pop`` at the supplied curve's
+    precision and both values agree at that precision, we use ``k_pop`` there.
 
     ``case_mode="pin"`` fixes cases at their onset threshold;
     ``"interval"`` bounds them below by it. Controls always use an upper bound
@@ -223,8 +254,8 @@ def thresholds_from_cip(status: ArrayLike, age: ArrayLike, cip_ages: ArrayLike,
     age = np.asarray(age, dtype=float)
     if status.ndim != 1 or age.ndim != 1 or status.shape != age.shape:
         raise ValueError("status and age must be one-dimensional arrays of equal length")
-    if not np.all(np.isfinite(age)):
-        raise ValueError("age and cip_ages must contain only finite values")
+    if np.any(~np.isfinite(age) | (age < 0)):
+        raise ValueError("age must contain only finite, nonnegative values")
     curve = _validate_cip_curve(cip_ages, cip_values, k_pop, min_cip)
     if case_mode not in ("pin", "interval"):
         raise ValueError("case_mode must be 'pin' or 'interval'")
@@ -238,13 +269,15 @@ def _validate_cip_curve(cip_ages, cip_values, k_pop=None, min_cip=1e-5):
     against one curve (the register driver) pays the O(curve) checks once."""
     reject_masked(cip_ages, cip_values, k_pop, context="CIP curve")
     cip_ages = np.asarray(cip_ages, dtype=float)
-    cip_values = np.asarray(cip_values, dtype=float)
+    cip_values = np.asarray(cip_values)
+    source_dtype = cip_values.dtype
+    cip_values = cip_values.astype(float, copy=False)
     if cip_ages.ndim != 1 or cip_values.ndim != 1 or cip_ages.size == 0:
         raise ValueError("cip_ages and cip_values must be non-empty one-dimensional arrays")
     if cip_ages.shape != cip_values.shape:
         raise ValueError("cip_ages and cip_values must have equal length")
-    if not np.all(np.isfinite(cip_ages)):
-        raise ValueError("age and cip_ages must contain only finite values")
+    if np.any(~np.isfinite(cip_ages) | (cip_ages < 0)):
+        raise ValueError("cip_ages must contain only finite, nonnegative values")
     if not np.all(np.isfinite(cip_values)):
         raise ValueError("cip_values must contain only finite values")
     if np.any(np.diff(cip_ages) <= 0):
@@ -255,16 +288,20 @@ def _validate_cip_curve(cip_ages, cip_values, k_pop=None, min_cip=1e-5):
         raise ValueError("cip_values must lie in [0, 1)")
     if not np.isfinite(min_cip) or not 0.0 < min_cip < 1.0:
         raise ValueError("min_cip must lie in (0, 1)")
-    cip_max = float(np.max(cip_values))
+    cip_max = float(cip_values[-1])
     kpop = cip_max if k_pop is None else float(k_pop)
     if not np.isfinite(kpop) or not 0.0 < kpop < 1.0:
         raise ValueError("k_pop must lie in (0, 1)")
     if min_cip > kpop:
         raise ValueError("min_cip must not exceed k_pop")
     if kpop < cip_max:
-        raise ValueError(
-            f"k_pop ({kpop}) is below max(cip_values) ({cip_max}); lifetime "
-            "prevalence must be at least the largest cumulative incidence")
+        if (source_dtype.kind == "f" and source_dtype.itemsize < cip_values.itemsize
+                and float(source_dtype.type(kpop)) == cip_max):
+            cip_values = np.minimum(cip_values, kpop)
+        else:
+            raise ValueError(
+                f"k_pop ({kpop}) is below max(cip_values) ({cip_max}); lifetime "
+                "prevalence must be at least the largest cumulative incidence")
     return cip_ages, cip_values, kpop
 
 

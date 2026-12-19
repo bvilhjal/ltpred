@@ -12,6 +12,7 @@ two-trait null (below) at the same R, n_fam, and fit settings.
 
   Part 1  C-component test Type-I error and null p-value summaries.
   Part 2  Family-bootstrap coverage and bootstrap-SE versus sampling SD.
+          Fix the fitter seed within each dataset, including its resamples.
   Part 3  MCEM OPG SE versus across-dataset SD (diagnostic, no gate).
   Part 4  Genetic-correlation test under r_g=0 but nonzero phenotypic
           correlation; checks it does not manufacture r_g.
@@ -32,6 +33,8 @@ import argparse
 import os
 import sys
 import time
+import tempfile
+from pathlib import Path
 
 import numpy as np
 from scipy.stats import beta
@@ -40,7 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from _common import simulate_families_multi  # noqa: E402
+from _common import simulate_families_multi, write_rows  # noqa: E402
 from ltpred.fit import bootstrap_fit, fit_heritability  # noqa: E402
 from research.advanced_fitting import (  # noqa: E402
     fit_variance_components_mcem, test_genetic_correlation,
@@ -62,8 +65,12 @@ H2_MULTI = [0.5, 0.4]
 RP_OFFDIAG = 0.2                     # phenotypic (full-liability) correlation
 
 
+def _data_seed(seed, rep):
+    return seed + 101 * rep
+
+
 def make_dataset(rep, seed=SEED, n_fam=N_FAM):
-    rng = np.random.default_rng(np.random.PCG64(seed + 101 * rep))
+    rng = np.random.default_rng(np.random.PCG64(_data_seed(seed, rep)))
     return simulate_under_LTM_single(fam_vec=FAM_VEC, h2=H2_TRUE,
                                      pop_prev=PREV, n_sim=n_fam,
                                      seed=rng).families
@@ -72,7 +79,7 @@ def make_dataset(rep, seed=SEED, n_fam=N_FAM):
 def make_dataset_rg(rep, seed=SEED, n_fam=N_FAM):
     """Two-trait r_g = 0 null with nonzero phenotypic correlation."""
     return simulate_families_multi(FAM_MULTI, H2_MULTI, 0.0, RP_OFFDIAG,
-                                   n_fam, (PREV, PREV), seed + 101 * rep)
+                                   n_fam, (PREV, PREV), _data_seed(seed, rep))
 
 
 def binom_ci(k, n, alpha=0.05):
@@ -85,15 +92,24 @@ def binom_ci(k, n, alpha=0.05):
     return p, lo, hi
 
 
+def _record(args, part, rep, fit_seed, **results):
+    if args.out:
+        args.rows.append(dict(part=part, rep=rep, data_seed=_data_seed(args.seed, rep),
+                              fit_seed=fit_seed, n_fam=args.n_fam, n_boot=args.n_boot if part != 3 else None,
+                              **args.fit_kw, **results))
+
+
 def part1(args):
     print("\nPart 1: test_variance_component('C') under the true null")
     pvals = []
     for rep in range(args.reps):
+        seed = 1000 + rep
         fams = make_dataset(rep, args.seed, args.n_fam)
         st = test_variance_component(fams, "C", n_boot=args.n_boot,
-                                     seed=1000 + rep,
+                                     seed=seed,
                                      sampling="population", **args.fit_kw)
         pvals.append(st.p_value)
+        _record(args, 1, rep, seed, p_value=st.p_value)
     report_pvals(pvals, args.reps)
 
 
@@ -101,14 +117,22 @@ def part2(args):
     print("\nPart 2: bootstrap_fit 95% CI coverage for fit_heritability")
     covers, ses, h2s = 0, [], []
     for rep in range(args.reps):
+        resample_seed = 2000 + rep
+        fit_seed = 5000 + rep
         fams = make_dataset(rep, args.seed, args.n_fam)
-        est = lambda f, seed=None: fit_heritability(
-            f, seed=seed, sampling="population", **args.fit_kw
-        ).h2
-        b = bootstrap_fit(fams, est, n_boot=args.n_boot, seed=2000 + rep)
+
+        # bootstrap_fit seeds only its index draws. Keep fitting noise
+        # reproducible without coupling those indices to the Gibbs stream.
+        def est(f):
+            return fit_heritability(
+                f, seed=fit_seed, sampling="population", **args.fit_kw).h2
+
+        b = bootstrap_fit(fams, est, n_boot=args.n_boot, seed=resample_seed)
         h2s.append(float(b.estimate))
         ses.append(float(b.se))
         covers += bool(b.ci_low <= H2_TRUE <= b.ci_high)
+        _record(args, 2, rep, fit_seed, resample_seed=resample_seed, estimate=b.estimate,
+                se=b.se, ci_low=b.ci_low, ci_high=b.ci_high)
     p, lo, hi = binom_ci(covers, args.reps)
     sd_across = float(np.std(h2s, ddof=1))
     print(f"  coverage of true h2: {covers}/{args.reps} = {p:.2f}  "
@@ -121,12 +145,14 @@ def part3(args):
     print("\nPart 3: MCEM OPG SE vs across-dataset SD (A component)")
     se_mcem, a_hats = [], []
     for rep in range(args.reps):
+        seed = 3000 + rep
         fams = make_dataset(rep, args.seed, args.n_fam)
         r = fit_variance_components_mcem(fams, ("A", "C"),
-                                         seed=3000 + rep,
+                                         seed=seed,
                                          sampling="population", **args.fit_kw)
         a_hats.append(float(r.components["A"]))
         se_mcem.append(float(r.se["A"]))
+        _record(args, 3, rep, seed, estimate=a_hats[-1], se=se_mcem[-1])
     sd_across = float(np.std(a_hats, ddof=1))
     print(f"  mean reported SE {np.mean(se_mcem):.3f} vs across-dataset SD "
           f"{sd_across:.3f}  (ratio {np.mean(se_mcem) / sd_across:.2f})")
@@ -138,11 +164,13 @@ def part4(args):
           f"(r_p={RP_OFFDIAG}, h2={H2_MULTI})")
     pvals = []
     for rep in range(args.reps):
+        seed = 4000 + rep
         fams = make_dataset_rg(rep, args.seed, args.n_fam)
         st = test_genetic_correlation(fams, n_boot=args.n_boot,
-                                      seed=4000 + rep,
+                                      seed=seed,
                                       sampling="population", **args.fit_kw)
         pvals.append(st.p_value)
+        _record(args, 4, rep, seed, p_value=st.p_value)
     report_pvals(pvals, args.reps)
 
 
@@ -165,6 +193,7 @@ def parse_args(argv=None):
     ap.add_argument("--n-iter", type=int, default=FIT_KW["n_iter"])
     ap.add_argument("--burn-in", type=int, default=FIT_KW["burn_in"])
     ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--out", type=Path, help="write one CSV row per part and dataset, including all seeds")
     args = ap.parse_args(argv)
     args.parts = {int(p) for p in args.parts.split(",")}
     unknown = args.parts - {1, 2, 3, 4}
@@ -176,6 +205,7 @@ def parse_args(argv=None):
 
 def main():
     args = parse_args()
+    args.rows = []
     t0 = time.time()
     print("Inference-machinery calibration (Type-I / coverage / SE-vs-SD)")
     print(f"seed={args.seed}  R={args.reps}  n_fam={args.n_fam}  "
@@ -188,6 +218,11 @@ def main():
     for n, fn in ((1, part1), (2, part2), (3, part3), (4, part4)):
         if n in args.parts:
             fn(args)
+
+    if args.out:
+        with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
+            path = write_rows(Path(tmp) / args.out.name, args.rows)
+            os.replace(path, args.out)
 
     print(f"\nruntime {time.time() - t0:.0f}s")
 

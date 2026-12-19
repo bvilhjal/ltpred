@@ -38,10 +38,13 @@ __all__ = ["PairwiseFitResult", "fit_pairwise"]
 class PairwiseFitResult:
     """Component fractions, optimizer diagnostics and optional sandwich SEs.
 
+    ``components`` gives the fitted fractions and ``residual`` is their
+    unallocated remainder. ``n_families`` counts input families, ``n_pairs``
+    counts informative observed pairs and ``n_iter`` counts solver iterations.
     ``covariance`` follows ``component_order`` and ``se`` is its diagonal SD.
-    Both are NaN at a boundary or with insufficient clusters/information;
-    ``inference_status`` records why. ``composite_loglik`` is not a full-data
-    likelihood and must not be used for ordinary likelihood-ratio tests.
+    Both are NaN when ``at_boundary`` is true or clusters or information are
+    insufficient. ``inference_status`` records why. ``composite_loglik`` is
+    a pairwise composite likelihood.
     """
 
     components: dict[str, float]
@@ -97,30 +100,41 @@ def _pair_probabilities(threshold, rho):
     return prob, derivative, second
 
 
-def _prepare_pairs(families, components, weights):
+def _prepare_pairs(families, components, weights, member_bounds):
     """Algorithm L2: aggregate weighted 2x2 pair tables by kernel row.
 
     Returns ``(threshold, design rows, counts, groups, n_pairs)``; ``groups``
     keeps each role-set's Boolean case/observed masks and pair-to-row map for
-    the family scores, and ``n_pairs`` counts unweighted observed pairs."""
+    the family scores, and ``n_pairs`` counts unweighted observed pairs.
+    The validated ``member_bounds`` are already role-sorted within families.
+    """
+    lo_all, hi_all, _, family_index = member_bounds
+    case_flat = np.isfinite(lo_all[:, 0])
+    observed_flat = np.isfinite(hi_all[:, 0])
+    observed_flat |= case_flat
     patterns, counts, groups = [], [], []
     lookup = {}
     threshold = None
     n_pairs = 0
-    for _structure, indices in _group_by_structure(families):
-        roles = sorted(member.role for member in families[indices[0]].members)
+    for roles, indices in _group_by_structure(families):
         kernels = [_component_matrix(roles, component) for component in components]
-        cases = np.zeros((len(indices), len(roles)), dtype=bool)
-        observed = np.zeros_like(cases)
-        for slot, family_index in enumerate(indices):
-            for j, member in enumerate(sorted(families[family_index].members, key=lambda m: m.role)):
-                lo = float(np.asarray(member.lower).reshape(-1)[0])
-                hi = float(np.asarray(member.upper).reshape(-1)[0])
-                cases[slot, j] = np.isfinite(lo)
-                observed[slot, j] = np.isfinite(lo) or np.isfinite(hi)
-                if threshold is None and observed[slot, j]:
-                    threshold = lo if cases[slot, j] else hi
         indices = np.asarray(indices, dtype=int)
+        shape = len(indices), len(roles)
+        if len(indices) == len(families):
+            rows = None
+            cases = case_flat.reshape(shape)
+            observed = observed_flat.reshape(shape)
+        else:
+            starts = np.searchsorted(family_index, indices, side="left")
+            rows = starts[:, None] + np.arange(len(roles))
+            cases = case_flat[rows]
+            observed = observed_flat[rows]
+        if threshold is None and observed.any():
+            # Retain the first observed threshold in the original group order.
+            slot = observed.argmax()
+            threshold_bounds = lo_all if cases.flat[slot] else hi_all
+            member = slot if rows is None else rows.flat[slot]
+            threshold = threshold_bounds[member, 0]
         pairs = []
         for i in range(len(roles)):
             for j in range(i + 1, len(roles)):
@@ -181,20 +195,28 @@ def _criterion(values, threshold, design, counts, *, independence=None):
     return value, gradient, hessian, np.asarray(cell_scores)
 
 
-def _family_scores(groups, cell_scores, weights):
+def _family_scores(groups, cell_scores, weights, *, design=None):
     """Per-family composite scores ``w_f sum_(pairs in f) d log p / d theta``.
 
-    One row per input family; families without observed pairs score zero."""
+    One row per input family; families without observed pairs score zero.
+    In a joint fit, each design row selects its trait pair's parameters.
+    """
     scores = np.zeros((len(weights), cell_scores.shape[-1]))
+    columns = None if design is None else [np.flatnonzero(row) for row in design]
     for indices, cases, observed, pairs in groups:
         for i, j, k in pairs:
             keep = observed[:, i] & observed[:, j]
             cells = 2 * (~cases[keep, i]).astype(int) + (~cases[keep, j])
-            scores[indices[keep]] += cell_scores[k, cells]
+            rows = indices[keep]
+            if columns is None:
+                scores[rows] += cell_scores[k, cells]
+            else:
+                for col in columns[k]:
+                    scores[rows, col] += cell_scores[k, cells, col]
     return scores * weights[:, None]
 
 
-def _cluster_sandwich(hessian, groups, cell_scores, weights, at_boundary):
+def _cluster_sandwich(hessian, groups, cell_scores, weights, at_boundary, *, design=None):
     """Sampling covariance from independent family scores, or a reason to withhold it.
 
     Algorithm L5: ``H^-1 J H^-1`` with centred family scores and factor
@@ -207,7 +229,7 @@ def _cluster_sandwich(hessian, groups, cell_scores, weights, at_boundary):
     elif n <= p:
         inference_status = "unavailable_clusters"
     else:
-        score = _family_scores(groups, cell_scores, weights)
+        score = _family_scores(groups, cell_scores, weights, design=design)
         score -= score.mean(axis=0)
         meat = (score.T @ score) * n / (n - 1)
         if (not np.all(np.isfinite(hessian)) or np.linalg.eigvalsh(hessian).min() <= 0
@@ -295,10 +317,12 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
                  tol: float = 1e-9) -> PairwiseFitResult:
     """Fit A/C/M fractions by deterministic binary-pair composite likelihood.
 
-    Requires independent, non-overlapping families with common case/control
-    thresholds and identifying relationship contrasts. ``sampling`` follows
-    `fit_heritability`; IPW weights are normalised to mean one. Personalised
-    bounds, pins and two-sided intervals are rejected.
+    Supply independent, non-overlapping ``families`` with common case/control
+    thresholds and identifying relationship contrasts. ``components`` selects
+    A and optional C/M. Use ``sampling="population"`` for a population sample
+    or ``sampling="ipw"`` with strictly positive family ``weights``, normalised
+    to mean one. Omitting ``sampling`` warns and assumes population sampling.
+    Personalised bounds, pins and two-sided intervals raise.
 
     Fractions are nonnegative and sum to at most ``1 - eps``. ``maxiter`` and
     ``tol`` control the bracketed root solver for a single relationship contrast
@@ -325,7 +349,7 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
                                  weights=None if weights is None else normalized_weights,
                                  member_bounds=member_bounds)
     threshold, design, counts, groups, n_pairs = _prepare_pairs(
-        families, components, normalized_weights)
+        families, components, normalized_weights, member_bounds)
     cap = 1 - eps
     scale = None
     if design.shape == (1, 1):

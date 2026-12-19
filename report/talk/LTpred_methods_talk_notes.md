@@ -21,7 +21,7 @@ Read these aloud in order. They should be the talk; where two of them only conne
 - Slide 10 · *method* · Three solvers average over what the bounds allow · diagram, equation, icon
 - Slide 11 · *result* · PA agrees closely with quadrature · figure, report
 - Slide 12 · *result* · PA–Gibbs gaps were smaller in all three designs · table
-- Slide 13 · *result* · LTpred ran PA 1,854 times faster than LTFGRS · figure, report
+- Slide 13 · *result* · After warm-up, PA ran 1,854× faster in LTpred · figure, report
 - Slide 14 · *result* · A rerun found a fault in how we timed · table
 - Slide 15 · *result* · 200,000 register probands take 28 seconds · figure, report
 - Slide 16 · *result* · Relatives and ages each add association signal · figure, report
@@ -36,7 +36,7 @@ Read these aloud in order. They should be the talk; where two of them only conne
 
 LTpred estimates a person’s genetic liability to a disease from the diagnoses and ages of their family, without genotypes. The models are published; four of them, two of which we developed. The package puts them behind one estimator and makes them fast enough for a register. Start with two families.
 
-Methods seminar for statistical geneticists and register researchers. Talk revision 4 describes LTpred v0.8.4.
+Methods seminar for statistical geneticists and register researchers. Talk revision 5 of 20 December 2026 covers LTpred v0.8.5.
 
 Elapsed time 0:25.
 
@@ -65,8 +65,6 @@ Key points to mention
 - LT-FH++ and ADuLT are ours; LTpred started as their Python port.
 
 LT-FH replaced case–control status by a posterior mean liability given binary family history. LT-FH++ added the ages, with incidence curves by sex and birth cohort, and ADuLT did the same for the proband alone. PA-FGRS replaced the sampler by the deterministic Pearson–Aitken calculation and treated controls who are still at risk as a mixture. The first commit of LTpred, on 7 July, reads ‘Implement LT-FH++ in Python’. The five months since went into checking that it had.
-
-[STORY: how did LTpred start, and what did you expect to find? The repository only records the date and the title of the first commit.]
 
 Elapsed time 2:00.
 
@@ -118,7 +116,7 @@ Register rows carry a diagnosis, an age and two parent identifiers. The second s
 
 Elapsed time 5:00.
 
-Source: LTpred v0.8.4 · report/ltpred_overview.pdf, Figure 2 · docs/quickstart.md
+Source: LTpred v0.8.5 · report/ltpred_overview.pdf, Figure 2 · docs/quickstart.md
 
 ### Slide 7 — Age sets the bound on total liability *(method)*
 
@@ -189,10 +187,10 @@ Source: report/ltpred_methods.pdf, Sections 1 and 4 · docs/algorithm.md
 Bridge: How much does the approximation in the default solver cost? For these nuclear families we can check the scores against quadrature.
 
 Key points to mention
-- Each point is one family: solver minus quadrature.
+- The plot shows 1,500 families. RMSE uses all 2,000.
 - Pearson–Aitken had lower RMSE than Gibbs at its default settings in this simulation.
 
-The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on the line. Its deviations are in the upper tail, where a family has several affected or bounded members and the two-moment approximation is applied more than once. Across a separate grid of 27 designs, the mean correlation between PA and Gibbs never fell below 0.99951.
+The horizontal axis is the quadrature score and the vertical axis is what each solver adds to it, in thousandths of a liability SD. Grey is Gibbs and blue is Pearson–Aitken. For most families PA lies on the line. Its deviations are in the upper tail, where a family has several affected or bounded members and the two-moment approximation is applied more than once. In a separate stress check of 400 families we assigned each status independently with 25% affected, using thresholds for 5% prevalence. PA’s RMSE reached 0.0084 and its largest error was 0.0368. Across a separate grid of 27 designs, the mean correlation between PA and Gibbs never fell below 0.99951.
 
 Elapsed time 11:10.
 
@@ -216,7 +214,7 @@ Source: benchmarks/bench_accuracy_gibbsspread_20261206.csv · benchmarks/RESULTS
 
 **Take-home:** The PA–Gibbs gap was 56–59% of the gap between Gibbs runs.
 
-### Slide 13 — LTpred ran PA 1,854 times faster than LTFGRS *(result)*
+### Slide 13 — After warm-up, PA ran 1,854× faster in LTpred *(result)*
 
 Bridge: How long do the Python and R implementations take to score the same families?
 
@@ -232,13 +230,13 @@ Source: Report Figure 4a · benchmarks/bench_ltfhplus_compare_1thread_20261206.c
 
 ### Slide 14 — A rerun found a fault in how we timed *(result)*
 
-Bridge: That 1,854× is new. It comes from rerunning the comparison against the current R release, and the rerun also showed that the script behind the old number no longer reproduces it.
+Bridge: That 1,854× depends on how many families we give LTpred during warm-up.
 
 Key points to mention
 - The warm-up has to reach the kernel the timed call uses.
 - The archived 1,425× stands: its tree had no 128-family switch.
 
-LTpred’s Pearson–Aitken switches from a serial to a parallel kernel at 128 families. The old benchmark warmed up on eight families, so it compiled the serial kernel, and the first call on 200 families paid for loading the parallel one: about 129 milliseconds, against 0.95 for the call that follows. On the tree that produced the archived number there was no such switch, so its eight-family warm-up was enough and 1,425× stands. On v0.8.4 the same script gives 117×, a sixteen-fold artefact of the contract that would have been quoted as a result. With the corrected contract the fold is 1,854×, 30% above the archived one because both sides moved: LTpred’s warm PA is 35% faster per family than at v0.4.1, and LTFGRS 1.2.0 is 3% faster than 1.0.1. The same release also added the Gibbs implementation shown on the previous slide. Another benchmark was using one core of this machine for the last three minutes of the rerun, so read the timings as descriptive.
+The old warm-up used eight families. At 128 families LTpred v0.8.4 switches to the parallel kernel, so the first timed call on 200 families included start-up and took 15.3 ms. That is 14.3 ms longer than the warm call. In a separate run, we warmed up on all 200 families. That warm-up took 128.7 ms and the timed call took 0.952 ms. The archived release had no kernel switch. Another benchmark occupied one core for the last three minutes of the rerun, so these timings describe this workload.
 
 Elapsed time 14:00.
 
@@ -254,11 +252,11 @@ Key points to mention
 - Time grows in proportion to the number of probands over this range.
 - The orange point is a deeper pedigree: fewer probands, more relatives each.
 
-The blue line is a two-generation register of up to 400,206 people, scoring every child from parent links and ages: 28.4 seconds and 457 MiB at the largest size, or about 7,043 probands per second. Each size was timed once after warm-up, so there is no interval on these points. The orange diamond is the four-generation example from the report, where each proband has a median of 44 relatives within three degrees.
+The blue line is a two-generation register of up to 400,206 people, scoring every child from parent links and ages: 28.4 seconds and 457 MiB at the largest size, or about 7,043 probands per second. Each size was timed once after warm-up, so there is no interval on these points. The orange diamond is the four-generation example from the report, where each proband has a median of 44 relatives within three degrees. The process had four threads available, but the proband loop ran serially.
 
 Elapsed time 15:00.
 
-Source: Report Figure 4c · benchmarks/bench_population_scale.csv (v0.7.4) · overview_demo.json (v0.8.2) · Apple M2 Pro, four threads
+Source: Report Figure 4c · benchmarks/bench_population_scale.csv (v0.7.4) · overview_demo.json (v0.8.2) · Apple M2 Pro, serial register loop
 
 ### Slide 16 — Relatives and ages each add association signal *(result)*
 
@@ -328,7 +326,7 @@ Key points to mention
 - A slope of one means the score is on the right scale.
 - Each limit on the right has a figure in the backup slides.
 
-These are the same simulated families, rescored with seven values of h²; the true value is 0.5. First, the heritability is an input. Supplying 0.2 when the truth is 0.5 gives scores that are too narrow, with a calibration slope of 2.24, and supplying 0.8 gives 0.68. The ranking hardly changes (correlation 0.429 to 0.431), so for a GWAS this matters less than for prediction. Second, one incidence curve for all birth cohorts turns a cohort trend into association signal: a null inflation of 16.46 in our simulation. Third, pinning onsets is too confident when onset timing is noisy. Finally, everything we have shown from LTpred itself is simulated; the real-data results are from the R packages. A faster solver repairs none of this. One can at least estimate the wrong answer quite precisely.
+These are the same simulated families, rescored with seven values of h²; the true value is 0.5. First, the heritability is an input. Supplying 0.2 when the truth is 0.5 gives scores that are too narrow, with a calibration slope of 2.24, and supplying 0.8 gives 0.68. Correlation with true liability changes little (0.429 to 0.431), but some pairs of people change rank. Second, one incidence curve for all cohorts gives a null inflation of 16.46 in our simulation. Third, when onset only partly reflects liability, the slope is below one for pins and above one for lifetime intervals. Finally, everything we have shown from LTpred itself is simulated; the real-data results are from the R packages. A faster solver repairs none of this. One can at least estimate the wrong answer quite precisely.
 
 Elapsed time 20:50.
 
@@ -342,7 +340,7 @@ Key points to mention
 - Nothing in the last row is a new statistical model.
 - The third column is a choice the analyst still has to make.
 
-Every cell in the last row is something one of the published methods already does. What LTpred adds is that they are the same call with a different argument, and that the deterministic solver is 1,854 times faster than its R counterpart. The package also fits heritability from independent families and extracts pedigrees from register rows, which are in the report and the backup slides. It is, to a first approximation, a port. It is a fairly quick port.
+Every cell in the last row is something one of the published methods already does. What LTpred adds is that they are the same call with a different argument, and that the deterministic solver ran 1,854 times faster than its R counterpart on the 200 families after warm-up. The package also fits heritability from independent families and extracts pedigrees from register rows, which are in the report and the backup slides. It is, to a first approximation, a port. It is a fairly quick port.
 
 Elapsed time 21:30.
 
@@ -358,11 +356,11 @@ Key points to mention
 - For a GWAS the proband’s own diagnosis belongs in the score.
 - For prediction it does not, and no relative’s record may come from the future.
 
-With their mothers’ ages in the model, Anna scores 1.04 and Liv 0.94. Those are GWAS phenotypes: they use each woman’s own diagnosis. If we instead want to rank people for future risk, we withhold the person’s own status and censor every relative at the prediction date, so that a mother’s later diagnosis cannot leak into an earlier prediction. A risk in percent needs a further step, which is calibration against observed outcomes. The package and the method papers are cited in CITATION.cff.
+With their mothers’ ages in the model, Anna scores 1.04 and Liv 0.94. Those are GWAS phenotypes: they use each woman’s own diagnosis. If we instead want to rank people for future risk, we withhold the person’s own status and censor every relative at the prediction date, so that a mother’s later diagnosis cannot leak into an earlier prediction. If her records only start next year, pass her entry age. She then supplies no phenotype today. A risk in percent needs a further step, which is calibration against observed outcomes. The package and the method papers are cited in CITATION.cff.
 
 Elapsed time 22:10.
 
-Source: LTpred v0.8.4 · docs/quickstart.md · docs/tutorial.md · github.com/bvilhjal/ltpred
+Source: LTpred v0.8.5 · docs/quickstart.md · docs/tutorial.md · github.com/bvilhjal/ltpred
 
 **Take-home:** The use decides whose records enter the score, and up to which date.
 
@@ -392,7 +390,7 @@ Source: Report Figure 1 · analytical construction in report/overview_figures.py
 
 ### Slide 27 — Backup: the onset model decides the encoding
 
-When onset follows threshold crossing, pinned onsets are calibrated (1.003) and lifetime intervals are not (1.20). When onset timing is independent of liability among cases, the PA-FGRS mixture is calibrated (1.006). In between, with onset only partly tracking liability, pinning gives 0.93.
+When onset follows threshold crossing, pinned onsets are calibrated (1.003) and lifetime intervals are not (1.20). When onset timing is independent of liability among cases, the PA-FGRS mixture is calibrated (1.006). In between, with onset only partly tracking liability, pinning gives 0.926 and lifetime intervals give 1.132. Both depart from one, in opposite directions.
 
 Source: Report Figure 7b · benchmarks/bench_pafgrs_mixture.csv · LTpred v0.6.2
 
@@ -404,7 +402,7 @@ Source: Report Figure 6b · benchmarks/bench_confounding.csv · LTpred v0.4.0
 
 ### Slide 29 — Backup: selected families bias the heritability fit
 
-A population sample gives 0.481. When families are selected on the phenotype, the unweighted fit runs to its upper bound. With known inclusion probabilities, inverse-probability weights give 0.521 and 0.468. If only affected probands are sampled the weights are undefined.
+A population sample gives 0.481. When families are selected on the phenotype, the unweighted fit runs to its upper bound. With known inclusion probabilities, inverse-probability weights give 0.521 and 0.468. If only affected probands are sampled the weights are undefined. Even with population sampling, the moment fit can fail for a rare trait. In a separate check at 1% prevalence, the mean over 25 seeds was 0.963 for a true h² of 0.20. The pairwise estimate was 0.233 (sampling SE 0.163). This is one fixed cohort, described in benchmark Table 5.2.
 
 Source: Report Figure 8b · benchmarks/bench_ascertainment.csv · LTpred v0.4.0
 

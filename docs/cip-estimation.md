@@ -13,7 +13,7 @@ This page estimates one from follow-up records.
 
 ## Input: follow-up records
 
-Every estimator takes aligned 1-D arrays:
+**Table 1.** Each estimator takes three aligned one-dimensional arrays.
 
 | array | meaning | examples |
 |---|---|---|
@@ -131,6 +131,13 @@ for key in np.unique(stratum):
         status[m], age[m], ages, values)
 ```
 
+The example joins successive estimates by straight lines. This assigns some
+of the next jump to ages before the event. For the right-continuous step
+estimate at ages `t`, use `values[np.searchsorted(ages, t, side="right") - 1]`
+with the zero anchor above and nonnegative ages. To score that estimate
+with `thresholds_from_cip`, include every distinct scoring age in the grid
+and supply its step value. The incidence floor still applies.
+
 Sparse strata produce noisy step curves; pooling adjacent birth years trades
 resolution for stability. `curve.n_events` and `curve.se` expose sparsity. A
 stratum with no events raises. `thresholds_from_cip` defaults `k_pop` to the
@@ -150,6 +157,8 @@ event = np.array([1, 2, 1, 0, 1, 2, 0, 1])
 diag = aalen_johansen_cip(entry, exit_, event)
 death = aalen_johansen_cip(entry, exit_, event, cause=2)
 ```
+
+**Table 2.** Risk sets and cumulative incidence just after each event.
 
 | age | at risk Y | event | F_diag | F_death |
 |---|---|---|---|---|
@@ -174,9 +183,15 @@ the diagnosis and a censoring have left, so
 - **Beyond the event grid:** incidence is not extrapolated. `thresholds_from_cip`
   holds the last value constant. Prepend `(0, 0)` as above or younger rows use
   the first event age's incidence.
-- **Zero incidence:** values are clipped to `[min_cip, k_pop]` (default
-  `min_cip=1e-5`), which can put an onset in a zero-CIP region at an arbitrary
-  high threshold.
+- **Very early onsets.** Both `thresholds_from_cip` and `estimate_liabilities`
+  clip incidence to `[min_cip, k_pop]`. All values below the default `1e-5`
+  give the same threshold. If the curve supports finer resolution, supply
+  a smaller positive `min_cip` no greater than any stratum's lifetime
+  prevalence. Check cases in regions where the estimated incidence is zero.
+- **Rounded endpoints.** A float32 curve ending at 0.1 can slightly exceed
+  the same decimal `k_pop` in float64. If the two agree at the curve's
+  original precision, LTpred caps those values at `k_pop` before
+  interpolation. A larger discrepancy raises an error.
 - **CIP exactly one:** valid when the last target event exhausts the risk set,
   but no finite probit threshold exists. Choose a justified earlier/lifetime
   horizon.
@@ -197,7 +212,10 @@ competing-risk bias and end-to-end scoring.
   ([10.1016/j.ajhg.2022.01.009](https://doi.org/10.1016/j.ajhg.2022.01.009)).
 - Andersen, Borgan, Gill & Keiding (1993), *Statistical Models Based on
   Counting Processes* — risk sets and AJ variance (sec. IV.4).
-- Aalen (1978), *Ann Statist* 6:534-545 — CIF variance.
+- Aalen and Johansen (1978), *Scand J Statist* 5, 141–150, for the transition
+  estimator. See [Aalen (1978)](https://doi.org/10.1214/aos/1176344198)
+  for cumulative incidence and its variance.
 - Beck et al. (2024), *Acta Psychiatr Scand* — delayed entry and competing
   risks ([PMC11065580](https://pmc.ncbi.nlm.nih.gov/articles/PMC11065580/)).
-- Greenwood (1926), Kaplan & Meier (1958) — variance and product-limit estimator.
+- [Kaplan and Meier (1958)](https://doi.org/10.1080/01621459.1958.10501452)
+  for the product-limit estimator and Greenwood (1926) for the variance.

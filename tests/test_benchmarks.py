@@ -317,6 +317,8 @@ def test_runner_records_commit_environment_and_artifact_hash(tmp_path, monkeypat
             "commit": "a" * 40, "dirty": False, "status": []},
     )
 
+    monkeypatch.setenv("VECLIB_MAXIMUM_THREADS", "1")
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "6")
     assert run_benchmark.main(
         ["--artifact", "bench_smoke.csv", "--input", str(input_path),
          "bench_smoke.py"]) == 0
@@ -325,6 +327,9 @@ def test_runner_records_commit_environment_and_artifact_hash(tmp_path, monkeypat
     assert record["source"]["dirty"] is False
     assert record["source"]["status"] == []
     assert record["environment"]["packages"]["ltpred"] == "9.8.7"
+    settings = record["environment"]["thread_settings"]
+    assert settings.get("VECLIB_MAXIMUM_THREADS") == "1"
+    assert settings.get("SLURM_CPUS_PER_TASK") == "6"
     assert record["artifacts"][0]["path"] == "bench_smoke.csv"
     assert record["artifacts"][0]["touched"] is True
     assert len(record["artifacts"][0]["sha256"]) == 64
@@ -377,3 +382,71 @@ def test_runner_rejects_untouched_preexisting_artifact(tmp_path, monkeypatch):
     assert record["untouched_artifacts"] == ["bench_stale.csv"]
     assert record["artifacts"][0]["touched"] is False
     assert record["wrapper_exit_code"] == 2
+
+
+def test_calibration_two_trait_inputs_use_a_reproducible_factor():
+    bench = load_script("benchmarks/bench_inference_calibration.py")
+    from ltpred import construct_covmat_multi, liability_threshold
+
+    # The repeated eigenvalues allow different SVD bases on different BLAS builds.
+    # For seed 20262537 this even changed a null test's rejection decision.
+    families = bench.make_dataset_rg(18, n_fam=32)
+    cov = construct_covmat_multi(fam_vec=["m", "f", "s1", "s2"], add_ind=True,
+                                 genetic_corrmat=np.eye(2), full_corrmat=[[1, .2], [.2, 1]],
+                                 h2_vec=[.5, .4])
+    z = np.random.default_rng(20262537).standard_normal((32, len(cov.roles)))
+    latent = z @ np.linalg.cholesky(cov.matrix).T
+    expected = latent.reshape(32, 2, -1)[:, :, 1:] > liability_threshold(.1)
+    observed = [[np.isfinite(m.lower) for m in f.members] for f in families]
+    np.testing.assert_array_equal(observed, expected.transpose(0, 2, 1))
+
+
+def test_calibration_keeps_observations_and_seeds(tmp_path, monkeypatch):
+    bench = load_script("benchmarks/bench_inference_calibration.py")
+    monkeypatch.setattr(bench, "make_dataset", lambda rep, seed, n_fam: seed + 101 * rep)
+    monkeypatch.setattr(bench, "test_variance_component",
+                        lambda data, *a, **kw: SimpleNamespace(p_value=data / 1000))
+    path = tmp_path / "replicates.csv"
+    import sys
+    monkeypatch.setattr(sys, "argv", ["bench", "--parts", "1", "--reps", "2",
+                                      "--seed", "42", "--out", str(path)])
+    try:
+        bench.main()
+    except SystemExit as exc:
+        pytest.fail(f"could not save per-replicate evidence: {exc}")
+    with path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert [int(r["data_seed"]) for r in rows] == [42, 143]
+    assert [int(r["fit_seed"]) for r in rows] == [1000, 1001]
+    assert [float(r["p_value"]) for r in rows] == [0.042, 0.143]
+
+
+def test_calibration_seeds_the_fit_separately_from_resampling(monkeypatch):
+    bench = load_script("benchmarks/bench_inference_calibration.py")
+    seeds = []
+
+    def fit(families, *, seed, **kwargs):
+        seeds.append(seed)
+        return SimpleNamespace(h2=sum(families) / 10.)
+
+    monkeypatch.setattr(bench, "make_dataset", lambda rep, *args: [1, 2, 3 + rep])
+    monkeypatch.setattr(bench, "fit_heritability", fit)
+    args = bench.parse_args(["--out", "unused.csv", "--reps", "2", "--n-boot", "3"])
+    args.rows = []
+    bench.part2(args)
+    assert len(seeds) == 8
+    for i, row in enumerate(args.rows):
+        assert row["fit_seed"] is not None
+        assert seeds[4*i:4*i+4] == [row["fit_seed"]] * 4
+        assert row["resample_seed"] == 2000 + i
+        assert row["fit_seed"] != row["resample_seed"]
+    assert seeds[0] != seeds[-1]
+
+
+def test_optional_pgs_backend_error_is_portable(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "ldpred3", None)
+    with pytest.raises(SystemExit) as exc:
+        PGS.ldpred3_pgs(None, None, None)
+    assert "/Users/" not in str(exc.value)
+    assert "numpy" in str(exc.value)

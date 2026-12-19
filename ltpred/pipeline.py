@@ -23,12 +23,13 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from ._validation import reject_masked, validate_binary
+from ._numba import HAVE_NUMBA, _jit
 from ._selected_kinship import _SelectedKinship, _covariance_reduction_is_safe
-from .covariance import _kinship_A, _PSD_CERTIFIED, _PD_CERTIFIED
+from .covariance import _id_column, _kinship_A, _PSD_CERTIFIED, _PD_CERTIFIED
 from .estimate import estimate_liability_from_kinship
 from .pedigree import build_parent_graph, _extract_pedigree
 from .thresholds import _cip_bounds, _validate_cip_curve
-from .family import _is_missing_id, _is_missing_parent
+from .family import _is_missing_id
 from ._results import _TableExport
 
 __all__ = ["PopulationScores", "estimate_liabilities"]
@@ -36,17 +37,12 @@ __all__ = ["PopulationScores", "estimate_liabilities"]
 # Share of records carrying an unresolved non-null parent above which a
 # register boundary stops being a plausible explanation on its own.
 _UNRESOLVED_PARENT_WARN_FRACTION = 0.5
-# A proband's relationships come from a dense A over its extracted pedigree
-# when many members are selected, and from bounded, memoized selected-pair
-# recursion when few are or the pedigree is too deep for a dense A (1,500
-# members is 18 MB). The crossover is quadratic: dense costs ~c1*m + c2*m^2
-# (parent links plus the O(m^2) fill) while warm selected-pair recursion costs
-# ~0.6 us per requested pair, so the measured switch point is
-# pairs ~ 0.02*m^2; 0.03 stays clear of it. The two routes agree exactly at
-# realistic depths (a 60-generation inbred pedigree differs by 4e-16), so a
-# mis-select costs only time.
+# Bound the dense fill to 18 MB when we can marginalise unobserved members.
+# Compare the cost of ordering and filling m rows to *cold* requested pairs:
+# on deep pedigrees a pair usually needs several uncached ancestor entries.
 _DENSE_KINSHIP_MAX_MEMBERS = 1500
-_DENSE_KINSHIP_MIN_PAIR_FRACTION = 0.03
+_DENSE_KINSHIP_LINEAR = 0.005 if HAVE_NUMBA else 0.16
+_DENSE_KINSHIP_MIN_PAIR_FRACTION = 0.0002 if HAVE_NUMBA else 0.0008
 
 
 @dataclass
@@ -55,7 +51,7 @@ class PopulationScores(_TableExport):
 
     Counts distinguish structural relatives, conditioned observations and
     closure-only ancestors. ``proband_state`` is prediction-only and identifies
-    prevalent cases and follow-up exits at the landmark.
+    prevalent cases, exits and people who have yet to enter follow-up.
     ``frac_records_with_unresolved_parents`` helps distinguish a register
     boundary from a broken parent-id join.
     """
@@ -90,8 +86,28 @@ class PopulationScores(_TableExport):
         return columns
 
 
-def _dense_relationships(ped):
-    """Build symmetric, PSD relationship matrix A from extracted parent indices."""
+@_jit
+def _dense_fill(sire, dam, order):
+    """Fill directly in member order using the float64 tabular recursion."""
+    n = len(order)
+    a = np.empty((n, n), dtype=np.float64)
+    for k in range(n):
+        i = order[k]
+        s, d = sire[i], dam[i]
+        for q in range(k):
+            j = order[q]
+            x = a[s, j] if s != -1 else 0.0
+            y = a[d, j] if d != -1 else 0.0
+            a[i, j] = a[j, i] = 0.5 * (x + y)
+        a[i, i] = 1.0 + 0.5 * a[s, d] if s != -1 and d != -1 else 1.0
+    return a
+
+
+def _dense_relationships(ped, rank):
+    """Reuse the whole graph's parent-first order on this ancestral closure."""
+    if HAVE_NUMBA:
+        order = np.argsort(rank[ped.member_index])
+        return _dense_fill(ped.sire_index, ped.dam_index, order)
     return _kinship_A(ped.sire_index, ped.dam_index)
 
 
@@ -153,10 +169,12 @@ def estimate_liabilities(
     cip_ages: ArrayLike | None = None,
     cip_values: ArrayLike | None = None,
     k_pop: float | None = None,
+    min_cip: float = 1e-5,
     h2: float,
     max_degree: int = 3,
     birth_time: ArrayLike | None = None,
     index_time: ArrayLike | None = None,
+    age_entry: ArrayLike | None = None,
     condition_closure: bool = False,
     strata: ArrayLike | None = None,
     cip_by_stratum: Mapping | None = None,
@@ -164,16 +182,24 @@ def estimate_liabilities(
 ) -> PopulationScores:
     """Score probands from population parent pointers and diagnosis records.
 
-    ``status`` and ``age`` align to ``ids``; age is onset for cases and last
-    follow-up for controls. Supply liability-scale ``h2``, unique ``probands``,
+    ``father``, ``mother``, ``status`` and ``age`` align to ``ids``.
+    Age is onset for cases and last follow-up for controls.
+    Supply liability-scale ``h2``, unique ``probands``,
     ``max_degree`` and either one ``(cip_ages, cip_values, k_pop)`` curve or
     ``strata`` with ``cip_by_stratum``. Stratum labels are hashable keys aligned
     to ``ids`` and can be tuples such as ``(sex, birth_cohort)``.
+    Incidences below ``min_cip``, even positive ones, share a threshold.
+    The floor must be positive and no larger than any lifetime prevalence.
 
     ``use="gwas"`` includes the proband's diagnosis. ``use="prediction"``
     leaves it uninformative and requires aligned ``birth_time`` plus one
-    ``index_time`` per proband. Every relative is censored at their own age
-    ``index_time - birth_time``; future records become controls. The pedigree
+    ``index_time`` per proband. By default histories are known from birth.
+    To specify delayed entry, pass the start age ``age_entry`` aligned to
+    ``ids``, with ``0 <= age_entry <= age``. Before entry, a relative stays in
+    the pedigree but supplies no phenotype, and a proband's state is
+    ``not_yet_entered``. Entry on the landmark counts as observed. Followed
+    relatives with later records are controls at ``index_time - birth_time``.
+    Earlier records retain their diagnosis or last follow-up age. The pedigree
     search visits only people born before the index time, so later births
     neither count as relatives nor connect relatives. Ancestral closure is
     uninformative unless ``condition_closure=True``.
@@ -184,19 +210,19 @@ def estimate_liabilities(
     they do not replace cohort eligibility checks. Inference is pinned-onset
     LT-FH++ with PA; use lower-level APIs for other observation models.
     """
-    ids = list(ids)
-    father = list(father)
-    mother = list(mother)
+    if not isinstance(ids, list):
+        ids = _id_column(ids, "ids")
     n = len(ids)
-    if not (len(father) == len(mother) == n):
-        raise ValueError("ids, father and mother must share length")
-
-    probands = list(probands)
+    probands = _id_column(probands, "probands")
     if not probands:
         raise ValueError("probands must contain at least one id")
     if any(_is_missing_id(pid) for pid in probands):
         raise ValueError("probands must not contain missing ids")
-    if len(set(probands)) != len(probands):
+    try:
+        unique = len(set(probands))
+    except TypeError:
+        raise ValueError("probands must be hashable") from None
+    if unique != len(probands):
         raise ValueError("probands must be unique; duplicate ids would duplicate scores")
     if h2 is None:
         raise ValueError("h2 must be a numeric liability-scale heritability in (0, 1]")
@@ -211,7 +237,9 @@ def estimate_liabilities(
         raise ValueError("max_degree must be at least 1")
 
     status_array = validate_binary(status, name="status", ndim=1)
-    reject_masked(age, birth_time, index_time, context="age, birth_time or index_time")
+    reject_masked(age, birth_time, index_time, age_entry,
+                  context="age, birth_time, index_time or age_entry")
+    reject_masked(strata, h2, min_cip, context="strata, h2 or min_cip")
     age_array = np.asarray(age, dtype=float)
     if status_array.shape != (n,) or age_array.shape != (n,):
         raise ValueError("status and age must be one-dimensional and aligned to ids")
@@ -224,7 +252,7 @@ def estimate_liabilities(
     # Validate each curve once, not once per proband: an empirical CIP can
     # carry one point per event age.
     if stratum_codes is None:
-        curves = [_validate_cip_curve(cip_ages, cip_values, k_pop)]
+        curves = [_validate_cip_curve(cip_ages, cip_values, k_pop, min_cip)]
     else:
         curves = []
         for label in stratum_labels:
@@ -237,27 +265,28 @@ def estimate_liabilities(
                 raise ValueError(
                     "each cip_by_stratum value must be "
                     "(cip_ages, cip_values, k_pop)") from None
-            curves.append(_validate_cip_curve(curve_ages, curve_values, curve_k_pop))
+            curves.append(_validate_cip_curve(curve_ages, curve_values, curve_k_pop, min_cip))
 
     def bounds(member_status, member_age, member_strata):
         """Pinned-onset ``(lower, upper)`` from each row's validated CIP."""
         if member_strata is None:
-            return _cip_bounds(member_status, member_age, curves[0])[:2]
+            return _cip_bounds(member_status, member_age, curves[0], min_cip=min_cip)[:2]
         lower = np.empty(member_status.shape[0])
         upper = np.empty(member_status.shape[0])
         for code in set(member_strata.tolist()):
             selected = member_strata == code
             lower[selected], upper[selected] = _cip_bounds(
-                member_status[selected], member_age[selected], curves[code])[:2]
+                member_status[selected], member_age[selected], curves[code], min_cip=min_cip)[:2]
         return lower, upper
 
     birth_array = None
     index_array = None
     record_time = None
+    entry_time = None
     if use == "gwas":
-        if birth_time is not None or index_time is not None:
+        if birth_time is not None or index_time is not None or age_entry is not None:
             raise ValueError(
-                "birth_time/index_time are prediction inputs and must be omitted for use='gwas'")
+                "birth_time/index_time/age_entry are prediction inputs and must be omitted for use='gwas'")
     else:
         if birth_time is None or index_time is None:
             raise ValueError(
@@ -273,6 +302,12 @@ def estimate_liabilities(
         record_time = birth_array + age_array
         if not np.all(np.isfinite(record_time)):
             raise ValueError("birth_time + age must be finite")
+        if age_entry is not None:
+            entry_time = np.array(age_entry, dtype=float, copy=True)
+            if (entry_time.shape != (n,) or not np.all(np.isfinite(entry_time))
+                    or np.any(entry_time < 0) or np.any(entry_time > age_array)):
+                raise ValueError("age_entry must be aligned to ids with 0 <= age_entry <= age")
+            entry_time += birth_array
 
     graph = build_parent_graph(ids, father, mother)
     if kinship_cache_size == 0:
@@ -295,19 +330,11 @@ def estimate_liabilities(
     # failed join, which turns every family-history score into an
     # own-status-only score, so the resolution rate is surfaced instead of
     # silent. Shared missing-id markers and unlisted zero markers never count.
-    n_refs = 0
-    n_unresolved_records = 0
-    for fid, mid in zip(father, mother):
-        f_null = _is_missing_parent(fid, pos)
-        m_null = _is_missing_parent(mid, pos)
-        n_refs += (not f_null) + (not m_null)
-        n_unresolved_records += ((not f_null and fid not in pos)
-                                 or (not m_null and mid not in pos))
-    frac_records_with_unresolved_parents = n_unresolved_records / n if n else 0.0
-    if n_refs > 0 and graph.n_unresolved_parents == n_refs:
+    frac_records_with_unresolved_parents = graph.n_unresolved_records / n if n else 0.0
+    if graph.n_unresolved_parents and not any(graph.children):
         raise ValueError(
             f"no non-null father/mother reference resolved against ids "
-            f"({n_refs} given, 0 matched). A register boundary cannot explain "
+            f"({graph.n_unresolved_parents} given, 0 matched). A register boundary cannot explain "
             "this -- within-register parent links would still resolve. Check "
             "id formats and dtypes (e.g. integer ids with string parent "
             "references can never match).")
@@ -343,6 +370,8 @@ def estimate_liabilities(
             proband_case & (proband_record <= index_array), "prevalent_case",
             np.where(~proband_case & (proband_record < index_array),
                      "exited_before_index", "disease_free_and_followed"))
+        if entry_time is not None:
+            proband_state[entry_time[proband_rows] > index_array] = "not_yet_entered"
         n_prevalent = int(np.count_nonzero(proband_state == "prevalent_case"))
         if n_prevalent:
             warnings.warn(
@@ -395,6 +424,8 @@ def estimate_liabilities(
             uninformative |= ped.closure_only
         if use == "prediction":
             uninformative[0] = True
+            if entry_time is not None:
+                uninformative |= entry_time[member_index] > landmark
         lower[uninformative] = -np.inf
         upper[uninformative] = np.inf
 
@@ -404,15 +435,12 @@ def estimate_liabilities(
             if uninformative[0]:
                 selected = np.concatenate(([0], selected))
             n_sel = selected.size
-            # Cached pair recursion costs about one lookup per selected pair
-            # (ancestors are shared across probands); a dense A over the
-            # extracted pedigree -- exact, since it holds every ancestor --
-            # costs ~c1*m + c2*m^2. See _DENSE_KINSHIP_MIN_PAIR_FRACTION.
+            pairs = n_sel * (n_sel + 1) // 2
             if (m <= _DENSE_KINSHIP_MAX_MEMBERS
-                    and n_sel * (n_sel + 1) // 2
-                    > _DENSE_KINSHIP_MIN_PAIR_FRACTION * m * m):
-                full = _dense_relationships(ped)
-                relationship = full[np.ix_(selected, selected)]
+                    and pairs > _DENSE_KINSHIP_LINEAR * m + _DENSE_KINSHIP_MIN_PAIR_FRACTION * m * m):
+                relationship = _dense_relationships(ped, selected_kinship._rank)
+                if n_sel != m:
+                    relationship = relationship[np.ix_(selected, selected)]
             else:
                 relationship = selected_kinship.matrix(member_index[selected])
             inference_lower = lower[selected]
@@ -420,7 +448,7 @@ def estimate_liabilities(
         else:
             # Repair depends on the full covariance, not only its selected
             # principal block. Preserve that behavior at h2=1 and nearby.
-            relationship = _dense_relationships(ped)
+            relationship = _dense_relationships(ped, selected_kinship._rank)
             inference_lower, inference_upper = lower, upper
         estimate, _, posterior_var = estimate_liability_from_kinship(
             relationship, inference_lower[None, :], inference_upper[None, :], h2=h2,

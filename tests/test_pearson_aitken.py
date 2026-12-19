@@ -175,6 +175,7 @@ def test_pa_pinned_case_conditions_exactly():
 
 
 
+@pytest.mark.slow
 @pytest.mark.jit_required
 def test_pa_conditional_variance_matches_gibbs_multi_truncation():
     # PA's `var` is exact for a single truncation (pinned by the tests above),
@@ -1267,3 +1268,93 @@ def test_mixture_variance_keeps_its_digits_at_a_large_mean(K_pop, sd):
     m1, v1 = truncnorm.stats(.3, np.inf, moments="mv")
     expected = p * v0 + q * v1 + p * q * (m0 - m1) ** 2
     assert var / sd ** 2 == pytest.approx(float(expected), rel=1e-6)
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_pa_rejects_masked_covariance(batched):
+    cov = np.ma.array([[1., .5], [.5, 1.]], mask=[[False, True], [True, False]])
+    lo, hi = [-np.inf, 1.], [np.inf, 1.]
+    with pytest.raises(ValueError, match="masked"):
+        if batched:
+            pa_estimate_batched(cov, [lo], [hi])
+        else:
+            pa_algorithm(cov, lo, hi)
+
+
+@pytest.mark.parametrize("fraction", [0., .9, 1.])
+def test_mixture_conditions_pins_before_intervals(fraction):
+    # Mother pinned at t. A sibling above the lifetime threshold is diagnosed
+    # with probability fraction. The other sibling supplies no information.
+    h, t, K = .8, 3., .2
+    cov = construct_covmat_single(["m", "s1", "s2"], h2=h).matrix
+    lo = np.array([-np.inf, -np.inf, t, -np.inf, -np.inf])
+    hi = np.array([np.inf, np.inf, t, stats.norm.isf(K), 2.])
+    ki = np.array([np.nan, np.nan, np.nan, K * fraction, 0.])
+    kp = np.array([np.nan, np.nan, np.nan, K, K])
+    a = h / 2
+    sd = np.sqrt(1 - a*a)
+    z = (hi[3] - a*t) / sd
+    weight = fraction * stats.norm.pdf(z) / (1 - fraction * stats.norm.sf(z))
+    slope = (a - a*a) / sd
+    expected = (a*t - slope*weight, h - a*a - slope**2 * weight * (z + weight))
+    assert pa_algorithm(cov, lo, hi, K_i=ki, K_pop=kp) == pytest.approx(expected, abs=1e-14)
+    rows = lambda a: np.tile(a, (129, 1))
+    mean, var = pa_estimate_batched(cov, rows(lo), rows(hi), K_is=rows(ki), K_pops=rows(kp))
+    np.testing.assert_allclose(mean, expected[0], rtol=0, atol=1e-14)
+    np.testing.assert_allclose(var, expected[1], rtol=0, atol=1e-14)
+
+
+def test_mixture_validation_skips_unbounded_control_quantiles(monkeypatch):
+    import ltpred._mathfun as mathfun
+    calls = []
+    quantile = mathfun.ndtri
+    monkeypatch.setattr(mathfun, "ndtri", lambda p: calls.append(np.size(p)) or quantile(p))
+    kw = dict(K_i=[[.02, .03]], K_pop=[[.1, .1]], use_mixture=True)
+    estimate_liability_pa_arrays(["o", "m"], [[-np.inf, -np.inf]], [[2., 2.]], .5, **kw)
+    assert not calls
+    with pytest.raises(ValueError, match="lower <"):
+        estimate_liability_pa_arrays(["o", "m"], [[-np.inf, 1.5]], [[2., 2.]], .5, **kw)
+    assert calls == [1]
+
+
+def test_pa_missingness_does_not_repeat_pin_solves(monkeypatch):
+    roles = ["o", "m", "f"] + [f"s{i}" for i in range(1, 8)]
+    n = 64
+    lo = np.full((n, len(roles)), -np.inf)
+    hi = np.ones_like(lo)
+    lo[:, :2] = hi[:, :2] = np.arange(2*n).reshape(n, 2) / n
+    hi[:, 4:] = np.where(np.arange(n)[:, None] & (1 << np.arange(6)), np.inf, 1.)
+    single = [estimate_liability_pa_arrays(roles, l[None], u[None], .5)
+              for l, u in zip(lo, hi)]
+    calls = []
+    factor = np.linalg.cholesky
+    monkeypatch.setattr(np.linalg, "cholesky", lambda a: calls.append(len(a)) or factor(a))
+    result = estimate_liability_pa_arrays(roles, lo, hi, .5)
+    np.testing.assert_allclose(result, np.array(single)[:, :, 0].T, rtol=0, atol=1e-14)
+    assert calls.count(2) == 1
+
+
+@pytest.mark.parametrize("mixture", [False, True])
+@pytest.mark.parametrize("n", [1, 129])
+def test_pa_both_targets_share_one_fold(monkeypatch, n, mixture):
+    # The full target is available at the last update of the genetic target.
+    # Include missing own status and, in the hybrid design, onset pins.
+    import ltpred.estimate as estimator
+    families = []
+    for i in range(n):
+        own = (-np.inf, np.inf) if i % 2 == 0 else (1.2, 1.2 if mixture else np.inf)
+        mother = (2., 2.) if mixture and i % 3 == 0 else (1., np.inf)
+        families.append(Family(i, [Member("m", *mother), Member("o", *own),
+                                   Member("s1", -np.inf, 1.5, K_i=.03, K_pop=.1)]))
+    names = ("full", "genetic")
+    expected = [estimate_liability(families, .6, out=name, use_mixture=mixture)
+                for name in names]
+    launches = []
+    original = estimator.pa_estimate_batched
+    monkeypatch.setattr(estimator, "pa_estimate_batched",
+                        lambda *a, **k: launches.append(1) or original(*a, **k))
+    actual = estimate_liability(families, .6, out=names, use_mixture=mixture)
+    for name, result in zip(names, expected):
+        np.testing.assert_array_equal(actual.est[name], result.est[name])
+        np.testing.assert_array_equal(actual.var[name], result.var[name])
+    assert len(launches) <= 1

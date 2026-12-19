@@ -31,10 +31,18 @@ def test_cir_to_age_nan_above_prevalence():
     assert np.isnan(_convert_cir_to_age(0.2, pop_prev=0.1))
 
 
-def test_age_to_thresh_logistic_formula():
-    age = 50.0
-    cir = convert_age_to_cir(age, pop_prev=0.1)
-    assert convert_age_to_thresh(age, pop_prev=0.1) == pytest.approx(stats.norm.isf(cir))
+@pytest.mark.parametrize("curve, midpoint, slope", [
+    ({}, 60.0, 1.0 / 8.0),
+    ({"mid_point": 47.0, "slope": 0.2}, 47.0, 0.2),
+])
+def test_logistic_incidence_and_threshold_match_closed_form(curve, midpoint, slope):
+    age = np.array([30.0, midpoint, 68.0])
+    pop_prev = 0.1
+    expected_cir = pop_prev / (1.0 + np.exp((midpoint - age) * slope))
+    np.testing.assert_allclose(convert_age_to_cir(age, pop_prev, **curve),
+                               expected_cir, rtol=2e-15, atol=0.0)
+    np.testing.assert_allclose(convert_age_to_thresh(age, pop_prev, **curve),
+                               stats.norm.isf(expected_cir), rtol=2e-15, atol=0.0)
 
 
 def test_thresh_of_aoo_recovers_liability():

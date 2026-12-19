@@ -39,13 +39,16 @@ def test_selected_random_pedigree_and_record_permutation():
         father.append(parents[0])
         mother.append(parents[1])
     ids = list(range(n))
-    _, full = kinship_from_pedigree(ids, father, mother)
+    # The random generator treats parent slots as exchangeable.
+    with pytest.warns(UserWarning, match="both father and mother"):
+        _, full = kinship_from_pedigree(ids, father, mother)
     requested = np.array([59, 31, 47, 22, 5])
     expected = full[np.ix_(requested, requested)]
     for order in [np.arange(n), rng.permutation(n)]:
-        graph = build_parent_graph([ids[i] for i in order],
-                                   [father[i] for i in order],
-                                   [mother[i] for i in order])
+        with pytest.warns(UserWarning, match="both father and mother"):
+            graph = build_parent_graph([ids[i] for i in order],
+                                       [father[i] for i in order],
+                                       [mother[i] for i in order])
         selected = _SelectedKinship(graph, 1_000)
         indices = np.array([graph.index[i] for i in requested])
         np.testing.assert_array_equal(selected.matrix(indices), expected)

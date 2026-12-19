@@ -22,6 +22,12 @@ prevalence or cumulative incidence. With relatives, common lifetime bounds give
 LT-FH and personalised CIP bounds give LT-FH++; personalised proband-only bounds
 give ADuLT (a GWAS phenotype only). [Scoring](estimation.md#choose-a-scoring-model) covers engines and PA-FGRS.
 
+For prediction, supply [entry ages](data-preparation.md#beyond-the-role-grammar-arbitrary-pedigrees)
+if follow-up starts after birth. A relative who enters later can connect two
+people in the pedigree but supplies no phenotype at the prediction date.
+For incident outcomes, restrict evaluation to probands whose `proband_state`
+is `disease_free_and_followed` at that date.
+
 ## Install
 
 PyPI publication is pending. Until then, installation from a source checkout is

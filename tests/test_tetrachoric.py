@@ -2,15 +2,11 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.special import ndtr
+from scipy.integrate import quad
+from scipy.special import ndtr, ndtri
 
 from ltpred.tetrachoric import (_bvn_cdf, tetrachoric, tetrachoric_matrix,
                                 tetrachoric_table)
-
-
-def sim_bvn(rng, rho, n, t1=0.5, t2=0.5):
-    z = rng.multivariate_normal([0, 0], [[1, rho], [rho, 1]], size=n)
-    return z[:, 0] > t1, z[:, 1] > t2
 
 
 class TestBvnCdf:
@@ -26,29 +22,39 @@ class TestBvnCdf:
 
 
 class TestMleRecovery:
-    def test_recovers_rho_across_range(self):
-        rng = np.random.default_rng(0)
-        for rho in (-0.5, 0.0, 0.3, 0.7, 0.9):
-            x, y = sim_bvn(rng, rho, 8000)
-            assert tetrachoric(x, y).rho == pytest.approx(rho, abs=0.035)
+    @pytest.mark.parametrize("both_cases", [17, 25, 30, 37, 43])
+    def test_recovers_rho_across_range(self, both_cases):
+        # With both thresholds zero, P(++) = 1/4 + asin(rho) / (2*pi).
+        p = both_cases / 100.0
+        rho = np.sin(2.0 * np.pi * (p - 0.25))
+        discordant = 50 - both_cases
+        result = tetrachoric_table(both_cases, discordant, discordant, both_cases)
+        assert result.rho == pytest.approx(rho, abs=2e-12)
+        # At the fitted cell probabilities the observed information is the
+        # sum of n*(p')**2/p_cell. All four slopes have the same magnitude.
+        slope = 1.0 / (2.0 * np.pi * np.sqrt(1.0 - rho**2))
+        se = np.sqrt(p * (0.5 - p) / 100.0) / slope
+        assert result.se == pytest.approx(se, rel=2e-10)
 
     def test_skewed_marginals(self):
-        x, y = sim_bvn(np.random.default_rng(1), 0.6, 8000, t1=1.5, t2=-0.5)
-        assert tetrachoric(x, y).rho == pytest.approx(0.6, abs=0.05)
+        a, b, c, d = (580, 20, 5200, 2200)
+        n = a + b + c + d
+        t1, t2 = -ndtri((a + b) / n), -ndtri((a + c) / n)
+        rho = tetrachoric_table(a, b, c, d).rho
+        residual_sd = np.sqrt(1.0 - rho**2)
+        # Integrate P(Y > t2 | X = x) against the standard-normal density.
+        fitted, _ = quad(lambda x: np.exp(-x * x / 2.0) / np.sqrt(2.0 * np.pi)
+                         * ndtr((rho * x - t2) / residual_sd), t1, np.inf,
+                         epsabs=1e-13, epsrel=1e-13)
+        assert fitted == pytest.approx(a / n, abs=2e-12)
 
     def test_independent_binary_data_gives_zero(self):
-        rng = np.random.default_rng(2)
-        x = rng.uniform(size=5000) < 0.3
-        y = rng.uniform(size=5000) < 0.7
-        assert tetrachoric(x, y).rho == pytest.approx(0.0, abs=0.05)
+        assert tetrachoric_table(21, 9, 49, 21).rho == pytest.approx(0.0, abs=2e-12)
 
     def test_table_matches_array_api(self):
-        x, y = sim_bvn(np.random.default_rng(3), 0.4, 4000)
-        by_array = tetrachoric(x, y)
-        counts = (np.sum(x & y), np.sum(x & ~y),
-                  np.sum(~x & y), np.sum(~x & ~y))
-        assert tetrachoric_table(*counts).rho == pytest.approx(
-            by_array.rho, abs=1e-12)
+        counts = (15, 5, 10, 30)
+        x, y = np.repeat([[1, 1], [1, 0], [0, 1], [0, 0]], counts, axis=0).T
+        assert tetrachoric(x, y) == tetrachoric_table(*counts)
 
     def test_zero_cell_continuity_correction(self):
         result = tetrachoric_table(50, 0, 0, 50)
@@ -58,9 +64,9 @@ class TestMleRecovery:
         assert tetrachoric_table(30, 20, 25, 25).n == 100
 
     def test_se_shrinks_with_n(self):
-        x, y = sim_bvn(np.random.default_rng(4), 0.5, 2000)
-        x2, y2 = sim_bvn(np.random.default_rng(4), 0.5, 32000)
-        assert tetrachoric(x2, y2).se < tetrachoric(x, y).se
+        counts = np.array([400, 200, 300, 1000])
+        assert tetrachoric_table(*(16 * counts)).se == pytest.approx(
+            tetrachoric_table(*counts).se / 4.0, rel=2e-12)
 
     def test_validation(self):
         with pytest.raises(ValueError, match="monomorphic"):
@@ -85,15 +91,16 @@ class TestMleRecovery:
 
 class TestMatrix:
     def test_matrix_matches_pairwise(self):
-        rng = np.random.default_rng(5)
-        z = rng.multivariate_normal(
-            [0, 0, 0], [[1, 0.5, -0.2], [0.5, 1, 0.3], [-0.2, 0.3, 1]],
-            size=4000)
-        correlation = tetrachoric_matrix(z > 0.5)
+        # Complementary patterns give each variable an exact 1/2 case rate.
+        patterns = np.array([[1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0]])
+        counts = [40, 30, 22, 8]
+        cases = np.repeat(np.vstack((patterns, 1 - patterns)), counts * 2, axis=0)
+        correlation = tetrachoric_matrix(cases)
         np.testing.assert_allclose(correlation, correlation.T, rtol=0, atol=1e-12)
         np.testing.assert_allclose(np.diag(correlation), 1.0, rtol=0, atol=1e-12)
-        for i, j, rho in ((0, 1, 0.5), (0, 2, -0.2), (1, 2, 0.3)):
-            assert correlation[i, j] == pytest.approx(rho, abs=0.04)
+        for i, j, both_cases in ((0, 1, 70), (0, 2, 62), (1, 2, 48)):
+            rho = np.sin(2.0 * np.pi * (both_cases / 200.0 - 0.25))
+            assert correlation[i, j] == pytest.approx(rho, abs=2e-12)
 
     def test_matrix_validation(self):
         with pytest.raises(ValueError, match="2-D"):
@@ -119,9 +126,8 @@ class TestMatrix:
 @pytest.mark.parametrize("table, rho", [((10000, 10001, 10000, 200_000_000), .943485),
                                         ((1, 0, 2447891, 1), None),
                                         ((2, 0, 347674941, 2), None)])
-def test_plackett_division_by_zero_falls_back_to_genz(table, rho):
-    # sin(theta) rounds to +/-1 next to +/-pi/2, and the Plackett integrand's
-    # Python-float division raised ZeroDivisionError instead of falling back.
+def test_tetrachoric_extreme_thresholds(table, rho):
+    # Direct evaluation near a correlation endpoint used to divide by zero.
     result = tetrachoric_table(*table)
     assert np.isfinite(result.rho)
     if rho is not None:

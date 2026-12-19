@@ -28,6 +28,24 @@ def test_advanced_explicit_top_level_imports_remain_compatible():
     assert callable(rtmvnorm_gibbs)
 
 
+def test_ipred_can_validate_array_censoring_mixtures():
+    import numpy as np
+
+    # ipred imports this helper directly before splicing the role columns.
+    from ltpred._validation import validate_mixture_inputs
+
+    lower = np.array([[-np.inf, 1.4]])
+    upper = np.array([[2.0, np.inf]])
+    k_i = np.array([[0.02, np.nan]])
+    k_pop = np.array([[0.1, np.nan]])
+    validated = validate_mixture_inputs(k_i, k_pop, expected_shape=lower.shape,
+                                        lower=lower, upper=upper)
+    np.testing.assert_array_equal(validated, (k_i, k_pop))
+    with pytest.raises(ValueError, match="finite upper bound"):
+        validate_mixture_inputs([[0.02, 0.02]], [[0.1, 0.1]],
+                                expected_shape=lower.shape, lower=lower, upper=upper)
+
+
 def test_demoted_and_removed_names_are_gone_from_the_top_level():
     import ltpred
     import pytest

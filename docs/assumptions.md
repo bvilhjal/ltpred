@@ -36,9 +36,10 @@ weight `(K_pop − K_i)/K_pop` reads a future case's not-yet-onset probability o
 the stratum's population CIP, which assumes censoring is non-informative given
 the stratum and onset timing among future cases independent of liability (see
 [algorithm.md](algorithm.md#base-pa-fgrs-lifetime-cases-and-censored-controls)).
-When that independence fails (liability-dependent onset, ρ = 0.6), the mixture
-still leaves ranking intact and shifts calibration the way it is supposed to;
-it is the pinned case encoding that then over-conditions (RESULTS.md §16).
+When onset partly tracked liability (ρ = 0.6), the mid-life calibration
+slope was 0.926 with pins, 1.132 with lifetime intervals and 1.109 with
+lifetime intervals plus the mixture (RESULTS.md, Table 16.3). The two case
+encodings missed unity in opposite directions.
 
 Gibbs targets the truncated-Gaussian conditional moments by Monte Carlo. PA is a
 deterministic sequential-moment approximation when several interval observations
@@ -130,15 +131,15 @@ Then, before running a production analysis:
    use II (a diagnosis-derived GWAS phenotype); for use I (prospective
    prediction/classification of that diagnosis) keep `o` and its `pid` with
    uninformative `(-inf, inf)` bounds (omitting `o` is allowed only when no member
-   carries a `pid`).
+   carries a `pid`). For prospective scoring, give the register driver each
+   person's follow-up start age if coverage began after birth. Exclude probands
+   outside follow-up or already diagnosed at the landmark.
 9. Decide **case encoding** — onset-pinned (`thresholds_from_cip`,
    `case_mode="pin"`), lifetime-interval (base PA-FGRS), or age-specific
    interval (`case_mode="interval"`; with the mixture, an age-dependent
    PA-FGRS-style variant) — and record it. Pin only when you believe onset is
-   the CIP inverse of liability; under partial or noisy onset dependence the
-   pin over-conditions and the lifetime interval is the safer encoding
-   (RESULTS.md §16). The age-specific interval `[T(onset), ∞)` keeps most of
-   the pin's ranking gain (§3) but over-disperses calibration (slope ≈ 0.83, §16).
+   the CIP inverse of liability. If the link is uncertain, compare encodings
+   under plausible onset models and validate calibration in the target sample.
 10. Choose **Gibbs vs Pearson–Aitken**; for unusual no-mixture pedigrees cross-check
     PA against Gibbs. The PA-FGRS censoring mixture has no Gibbs implementation.
 11. **Adjust for covariates** (sex, cohort, PCs, batch) in the association
@@ -161,9 +162,11 @@ Then, before running a production analysis:
     informative families for that role (1.76×). Under IPW, outcome-dependent
     weights make the descriptive warning uncalibrated. Matching marginal
     rates does not establish joint-pattern positivity. A mismatch can arise
-    from a wrong prevalence or a selected sample. Neither contract covers
-    proband-ascertained families; those need
-    an estimator that models the selection.
+    from a wrong prevalence or a selected sample. If sampling depends on the
+    proband's status, [IPW can correct it](inference.md#ascertained-samples)
+    when both cases and controls have known positive inclusion probabilities.
+    Requiring an affected proband gives controls zero probability and needs
+    a selection model.
 13. For **joint covariance fitting**, supply one common case/control threshold
     per trait, model defensible shared-environment components, and inspect
     `inference_status`. Family-cluster SEs condition on the thresholds and

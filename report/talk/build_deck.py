@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the LTpred methods seminar, revision 4, for package version 0.8.4.
+"""Build the LTpred methods seminar, revision 5, for package version 0.8.5.
 
     ~/anaconda3/bin/python report/talk/build_deck.py --pdf --previews
 
@@ -53,8 +53,7 @@ def add_history(d):
               "alone. PA-FGRS replaced the sampler by the deterministic Pearson–Aitken calculation and treated "
               "controls who are still at risk as a mixture. The first commit of LTpred, on 7 July, reads ‘Implement "
               "LT-FH++ in Python’. The five months since went into checking that it had.\n\n"
-              "[STORY: how did LTpred start, and what did you expect to find? The repository only records the date "
-              "and the title of the first commit.]\n\nElapsed time 2:00.",
+              "Elapsed time 2:00.",
     )
     top, bottom = d.body_box(sub=True)
     d.timeline(s, d.mx, top, d.cw, [
@@ -80,7 +79,8 @@ def add_gap(d, filled):
                         "The third column is a choice the analyst still has to make."],
             notes="Every cell in the last row is something one of the published methods already does. What LTpred "
                   "adds is that they are the same call with a different argument, and that the deterministic solver "
-                  f"is {n['Nfoldpa']} times faster than its R counterpart. The package also fits heritability from "
+                  f"ran {n['Nfoldpa']} times faster than its R counterpart on the 200 families after warm-up. "
+                  "The package also fits heritability from "
                   "independent families and extracts pedigrees from register rows, which are in the report and the "
                   "backup slides. It is, to a first approximation, a port. It is a fairly quick port.\n\nElapsed time 21:30.",
         )
@@ -139,7 +139,7 @@ def add_overview(d):
         beat="method",
         link="So we built the estimator in stages, and only one of them knows which method is being run.",
         addresses="The published encodings were introduced as separate methods; here only the Bounds stage differs between them",
-        source="LTpred v0.8.4 · report/ltpred_overview.pdf, Figure 2 · docs/quickstart.md",
+        source="LTpred v0.8.5 · report/ltpred_overview.pdf, Figure 2 · docs/quickstart.md",
         key_points=["Name what goes into each stage and what comes out.",
                     "The encodings of LT-FH, LT-FH++, ADuLT and PA-FGRS all live in the orange stage."],
         notes="Register rows carry a diagnosis, an age and two parent identifiers. The second stage turns each row "
@@ -196,7 +196,7 @@ def add_limits(d):
     n = numbers()
     s = d.content(
         "The score is only as good as what we supply",
-        sub="Report Figure 7a: a wrong h² moves the scale of the score and leaves the ranking",
+        sub="Report Figure 7a · Changing h² moves the slope much more than the correlation with truth",
         beat="limits", evidence="simulation",
         link="But all of this rests on what we fed the model, and you should hear where that goes wrong from us.",
         source="Report Figures 6b, 7a and 7b · benchmarks/bench_calibration.csv, bench_confounding.csv, "
@@ -205,10 +205,11 @@ def add_limits(d):
                     "Each limit on the right has a figure in the backup slides."],
         notes="These are the same simulated families, rescored with seven values of h²; the true value is 0.5. "
               "First, the heritability is an input. Supplying 0.2 when the truth is 0.5 gives scores that are too "
-              f"narrow, with a calibration slope of {n['Ncalslopehi']}, and supplying 0.8 gives {n['Ncalslopelo']}. The ranking "
-              f"hardly changes (correlation {n['Ncalcorrlo']} to {n['Ncalcorrhi']}), so for a GWAS this matters less than for prediction. Second, one incidence curve for "
-              f"all birth cohorts turns a cohort trend into association signal: a null inflation of {n['Nlgcsingle']} in our "
-              "simulation. Third, pinning onsets is too confident when onset timing is noisy. Finally, everything we "
+              f"narrow, with a calibration slope of {n['Ncalslopehi']}, and supplying 0.8 gives {n['Ncalslopelo']}. "
+              f"Correlation with true liability changes little ({n['Ncalcorrlo']} to {n['Ncalcorrhi']}), but some pairs "
+              "of people change rank. Second, one incidence curve for all cohorts gives a null inflation of "
+              f"{n['Nlgcsingle']} in our simulation. Third, when onset only partly reflects liability, the slope is below one for pins "
+              "and above one for lifetime intervals. Finally, everything we "
               "have shown from LTpred itself is simulated; the real-data results are from the R packages. A faster "
               "solver repairs none of this. One can at least estimate the wrong answer quite precisely.\n\nElapsed time 20:50.",
     )
@@ -226,7 +227,7 @@ def add_limits(d):
 
 
 def build(outdir):
-    d = Deck(STEM, outdir, look="talk", label="Methods seminar · LTpred v0.8.4 · December 2026",
+    d = Deck(STEM, outdir, look="talk", label="Methods seminar · LTpred v0.8.5 · December 2026",
              title="LTpred: genetic liability from family records", presenters=AUTHOR,
              affiliation="National Centre for Register-based Research, Aarhus University")
     d.cover("LTpred\nGenetic liability from family records",
@@ -234,8 +235,8 @@ def build(outdir):
             notes="LTpred estimates a person’s genetic liability to a disease from the diagnoses and ages of their "
                   "family, without genotypes. The models are published; four of them, two of which we developed. The "
                   "package puts them behind one estimator and makes them fast enough for a register. Start with two "
-                  "families.\n\nMethods seminar for statistical geneticists and register researchers. Talk revision 4 "
-                  "describes LTpred v0.8.4.\n\nElapsed time 0:25.")
+                  "families.\n\nMethods seminar for statistical geneticists and register researchers. Talk revision 5 "
+                  "of 20 December 2026 covers LTpred v0.8.5.\n\nElapsed time 0:25.")
     d.section("Why")
     add_opening(d)
     add_history(d)

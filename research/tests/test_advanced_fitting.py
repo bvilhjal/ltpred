@@ -497,7 +497,8 @@ def test_simulate_null_aligns_reordered_family_bounds_by_role():
             Family(1, members(["f", "m"]))]
 
     class FixedRng:
-        def multivariate_normal(self, _mean, _cov, size):
+        def multivariate_normal(self, _mean, _cov, size, method=None):
+            assert method == "cholesky"
             assert size == 2
             # phenotype-major, canonical role order: first role high, second low
             return np.tile([10.0, -10.0, 10.0, -10.0], (size, 1))

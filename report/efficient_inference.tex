@@ -165,6 +165,9 @@ between overlapping probands; eviction changes work, not the result.
 This saves repeated local dense matrices but does not imply linear worst-case
 time: the number of required pairs can still approach the square of the
 population size. Transient dependency storage also depends on pedigree depth.
+For a small extracted pedigree, filling its dense matrix can cost less than
+visiting the dependencies of many cold pairs. The register driver compares
+these costs and caps dense allocation by pedigree size.
 
 Preserve the current observation order when reducing a PA input. Preserve
 the observation counts and calendar-time masking separately from inference
@@ -277,25 +280,19 @@ Multi-trait liability scoring
 still uses $G\otimes A+E\otimes I$; folding $S+T$ into its residual would change
 the model.
 
-\subsection{Measured time and memory}
-\label{sec:time-memory}
-
-The 9 September 2026 rerun compares clean v0.6.1 (\texttt{b516271}) with
-v0.6.0 (\texttt{52dec52}) using seven identical synthetic workloads.
-PA groups complete observation masks as byte strings, avoids identity-order
-copies of input bounds, and centers owned float64 reduction buffers in place.
-Parent-graph construction builds ordered sibling lists directly, removing
-temporary sets. Table~\ref{tab:time-memory} measures these changes with the
-same inference rules. Every PA mean and variance, register score and diagnostic,
-and both graph adjacency digests matched exactly.
-
-\begin{table}[ht]
+% The supplementary table is defined here so the evidence check can read
+% the rows alongside the inference section that used to contain it.
+\newcommand{\historicaltimings}{%
+\begin{table}[H]
 \centering
-\caption{v0.6.0 / v0.6.1 runtime and memory. Warm time is the median of five
+\caption{Archived runtime and memory on 9 September 2026 (v0.6.0 / v0.6.1).
+Warm time is the median of five
 calls after the first call. Each version and workload has a fresh timing
 process and initially empty Numba cache. RSS includes inputs, imports, reached
 JIT compilation and all timing repetitions. Speedup divides the two unrounded
-warm medians. MiB means $2^{20}$ bytes.}
+warm medians. The synthetic workload definitions and environment
+(Python 3.10, one Numba thread and worker-start load 2.46--3.29) are in
+\texttt{benchmarks/RESULTS.md} \S31.}
 \label{tab:time-memory}
 \small
 \begin{tabular}{@{}lrrr@{}}
@@ -312,24 +309,4 @@ Register scoring, 300 probands & 0.087 / 0.085 & $1.03\times$ & 159.3 / 156.8 \\
 \bottomrule
 \end{tabular}
 \end{table}
-
-Each PA batch has 200,000 families and 17 coordinates with a shared
-positive-definite covariance; these are numerical workloads, not simulated
-populations. Graphs have half founders and two children per parent pair.
-The register case has 300 probands, a shared paternal chain of depth 60 and
-degree-one observation selection. Its warm improvement is only about 3\%.
-Separately traced call-allocation peaks fall from 179.2 to 50.2 MiB for
-mixed-mask PA and from 536.6 to 330.2 MiB for the million-record graph;
-the register peak stays at 3.1 MiB. This warmed \texttt{tracemalloc} measure
-excludes inputs and imports and does not capture every native/JIT allocation.
-
-All 28 workers completed with stable source hashes. The runtime was Python
-3.10.20, NumPy 2.2.6, SciPy 1.15.3 and Numba 0.67.0 on arm64 macOS with
-10 logical CPUs. Numba used one thread; BLAS limits were requested at one
-without a runtime pool query. AC power and Low Power Mode off were checked
-before and after; worker-start load averages were 2.46--3.29.
-The \href{https://github.com/bvilhjal/ltpred/tree/main/benchmarks/results/2026-09-09-time-memory-v061-rerun}{run capsule}
-retains first-call times, warm repetitions, both memory measures and provenance.
-These repeat measurements support workload-specific computational gains,
-not statistical calibration or full-register scaling. These measurements
-describe v0.6.1, not the later joint-fitting implementation in v0.7.0.
+}

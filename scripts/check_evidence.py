@@ -3,10 +3,9 @@
 
 The evidence ledger (``benchmarks/RESULTS.md``), the static paper tables the
 methods report inputs, the report source and the tracked PDF must agree with
-the committed CSV and JSON artifacts. Of the ledger numbers that docs prose
-repeats, only the array-API speedup and throughput ranges in
-``docs/estimation.md`` (with their vintage) are pinned here, by
-``check_scaling_prose``. The capsule checks verify recorded provenance for
+the committed CSV and JSON artifacts. Check the PA accuracy and array-API
+scaling ranges in ``docs/estimation.md`` and the run references in the
+benchmark manifest. The capsule checks verify recorded provenance for
 ``results.json`` capsules and archived artifact hashes for joint-pairwise runs.
 """
 
@@ -58,6 +57,29 @@ def require(path, *snippets):
     missing = [snippet for snippet in snippets if snippet not in text]
     if missing:
         raise AssertionError(f"{path.relative_to(ROOT)} missing {missing!r}")
+
+
+def check_run_index():
+    """Resolve each CSV link to the command that wrote these exact bytes."""
+    directory = ROOT / "benchmarks"
+    links = {}
+    for line, record in enumerate(read(directory / "run_manifest.jsonl").splitlines(), 1):
+        row = json.loads(record)
+        if row["wrapper_exit_code"] or not row["command"] or not row["environment"]:
+            continue
+        for artifact in row["artifacts"]:
+            name = artifact["path"]
+            path = directory / name
+            if (path.suffix == ".csv" and path.is_file()
+                    and hashlib.sha256(path.read_bytes()).hexdigest() == artifact["sha256"]):
+                revision = row["source"]["commit"][:7]
+                links[name] = (f"| `{name}` | `{revision}` | "
+                               f"[line {line}](run_manifest.jsonl#L{line}) |")
+    index = read(directory / "MANIFEST.md")
+    listed = [s for s in index.splitlines() if "](run_manifest.jsonl#L" in s]
+    if not links or sorted(links.values()) != sorted(listed):
+        raise AssertionError("MANIFEST.md does not match the CSVs and run_manifest.jsonl")
+    return len(links)
 
 
 def check_scaling():
@@ -187,6 +209,9 @@ def check_pa_robustness():
     seed5 = f"{worst:.5f}"
     require(RESULTS, f"at least {floor}", f"worst single-seed {seed5}")
     require(REPORT_TEX, f"$\\ge {floor}$", seed5)
+    accuracy = csv_rows("bench_accuracy.csv")
+    minimum = min(float(row["gibbs_pa_corr"]) for row in accuracy)
+    require(DOCS_ESTIMATION, f"§1 was {minimum:.5f}", f"§14 was {seed5}")
     return floor, seed5
 
 
@@ -260,6 +285,26 @@ def check_r_lock():
         "details": detailed, "gibbs": gibbs, "pa": pa,
         "gibbs_one": gibbs_one, "pa_one": pa_one,
     }
+
+
+def check_register_and_warmup():
+    """Compute uncertainty before rounding (Tables 21, 30.4 and 30.5)."""
+    from scipy.stats import t
+
+    delta = [r for r in csv_rows("bench_register_pipeline.csv")
+             if r["metric"] == "part1_delta_corr_degree3_minus_degree1"]
+    mean, se = mean_se(delta, "value")
+    half = t.ppf(.975, len(delta) - 1) * se
+    require(RESULTS, f"| degree 3 − degree 1, corr | **{mean:+.4f} ± {se:.4f}** "
+            f"| [{mean-half:+.3f}, {mean+half:+.3f}] |")
+    rows = csv_rows("bench_ltfhplus_compare_1thread_20261206.csv")
+    corr, cse = mean_se(rows, "corr_pa_ltfgrs")
+    rmse, rse = mean_se(rows, "rmse_pa_ltfgrs")
+    warm, wse = mean_se(rows, "seconds_ltfhplus")
+    first, fse = mean_se(rows, "seconds_ltfhplus_warmup_full")
+    require(RESULTS,
+            f"| ltpred PA vs LTFGRS 1.2.0 PA | {corr:.4f} ± {cse:.4f} | {rmse:.5f} ± {rse:.5f} |",
+            f"| LTFHPlus 2.2.0 Gibbs | {warm:.3f} ± {wse:.3f} | {first:.3f} ± {fse:.3f} |")
 
 
 def check_pgs():
@@ -342,6 +387,8 @@ def check_paper_tables():
             return
         h2, bias = float(row["h2"]), float(row["bias"])
         sd, se = float(row["sd"]), float(row["reported_se"])
+        require(RESULTS, f"| {h2:.1f} | {h2 + bias:.3f} | {bias:+.3f} | "
+                f"{sd:.3f} | {se:.4f} | {sd / se:.0f}× |")
         yield "mean", f"{h2 + bias:.3f}"
         yield "bias", f"{bias:+.3f}"
         yield "sd", f"{sd:.3f}"
@@ -473,6 +520,45 @@ def check_personalised_resources():
         mean = statistics.fmean(float(row["ms_per_family"]) for row in group)
         rss = statistics.fmean(float(row["peak_rss_bytes"]) for row in group) / 2**20
         require(RESULTS, f"| {label} | {mean:.3f} | {rss:.1f} |")
+
+
+def check_review_tables():
+    """Recompute Tables 5.2 and 38.1 and the values shared by the reports."""
+    data = ROOT / "report" / "evidence"
+    macros = ROOT / "report" / "tables" / "overview_numbers.tex"
+    cohorts = json.loads(read(data / "fixed_cohort.json"))["cohorts"]
+    assert [row["prev"] for row in cohorts] == [.01, .10]
+    for row in cohorts:
+        estimates, errors = row["estimate"], row["reported_se"]
+        assert len(estimates) == len(errors) == len(set(row["fit_seed"])) == 25
+        mean, sd = statistics.fmean(estimates), statistics.stdev(estimates)
+        rms = math.sqrt(statistics.fmean(x*x for x in errors))
+        pw, se = row["pairwise_A"], row["pairwise_se"]
+        require(RESULTS, f"| {row['prev']:.2f} | {mean:.3f} | {sd:.4f} | "
+                f"{rms:.4f} | {sd/rms:.2f} | {pw:.3f} ({se:.3f}) |")
+        if row["prev"] == .01:
+            for name, value in (("mean", f"{mean:.3f}"), ("sd", f"{sd:.4f}"),
+                                ("rms", f"{rms:.4f}"), ("pw", f"{pw:.3f}"), ("pwse", f"{se:.3f}")):
+                require(macros, rf"\newcommand{{\Nhe{name}}}{{{value}}}")
+
+    probes = json.loads(read(data / "review_timings.json"))["measurements"]
+    table = read(RESULTS).split("**Table 38.1.", 1)[1].split("\n\n**Repeated pins.", 1)[0]
+    rows = [line for line in table.splitlines() if re.search(r"\| \d+ \|", line)]
+    keys = ("pa_shared", "pa_plain", "pa_sparse", "register_4", "register_5",
+            "register_6", "fit_pairwise", "fit_pairwise_multi", "gibbs_ordinary")
+    assert len(rows) == len(keys)
+    for key, line in zip(keys, rows):
+        x = probes[key]
+        assert len(x["base"]) == len(x["repeat"]) == len(x["revised"])
+        use_both = key.startswith(("fit_", "gibbs_"))
+        ratios = [((a+b)/2 if use_both else a)/c
+                  for a, b, c in zip(x["base"], x["repeat"], x["revised"])]
+        lo, mid, hi = statistics.quantiles(ratios, method="inclusive")
+        assert line.endswith(f"| {len(ratios)} | {mid:.2f} [{lo:.2f}, {hi:.2f}] |"), key
+        if key in ("pa_shared", "register_6"):
+            name = "pinreuse" if key == "pa_shared" else "deepreg"
+            for suffix, value in (("lo", lo), ("", mid), ("hi", hi)):
+                require(macros, rf"\newcommand{{\N{name}{suffix}}}{{{value:.2f}}}")
 
 
 def report_inputs():
@@ -637,17 +723,20 @@ def main():
     for name in ("bench_gwas_power_10reps_20261206.csv", "bench_personalised_compare_ltfgrs120_20261206.csv"):
         require(RESULTS, name, hashlib.sha256((ROOT / "benchmarks" / name).read_bytes()).hexdigest())
     version, release_date = version_and_date()
+    run_links = check_run_index()
     scaling = check_scaling()
     scaling_prose = check_scaling_prose()
     capsules = check_capsule_integrity() + list(check_joint_pairwise_capsules())
     pa_robust = check_pa_robustness()
     cc, en, n_fam = check_ipw()
+    check_register_and_warmup()
     r_lock = check_r_lock()
     pgs = check_pgs()
     table_cells = check_paper_tables() + check_integrated_panel()
     check_paired_analysis()
     check_pairwise_recovery()
     check_personalised_resources()
+    check_review_tables()
     time_memory = check_time_memory_rerun()
     check_report(version, release_date, scaling, r_lock, pgs, pa_robust, time_memory)
     print(
@@ -658,7 +747,7 @@ def main():
         f"PGS {pgs['headline']}; {table_cells} paper-table cells; "
         f"time/memory {len(time_memory)} matched cases; array-API prose "
         f"{scaling_prose}; {len(capsules)} integrity-checked capsules; "
-        f"PDF v{version}."
+        f"{run_links} CSV run references; PDF v{version}."
     )
 
 
