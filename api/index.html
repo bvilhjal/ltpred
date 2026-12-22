@@ -4546,8 +4546,9 @@ Some high-heritability families need 256–512. Nonconvergence raises
 <p><code>*_chunked</code> slices in-memory bound arrays; <code>*_batches</code> consumes iterators
 of <code>(lower, upper)</code> or <code>(lower, upper, K_i, K_pop)</code> blocks (mappings also
 work). Outputs concatenate in input order and retain only O(F) summaries.
-PA is unchanged up to rounding. Gibbs seeds by global row offset, so results
-are bit-identical to the unchunked call for any partition.</p>
+PA is unchanged up to rounding. With the same integer seed, row order
+and settings, Gibbs seeds by global row offset and matches an unchunked
+call bit for bit. Omitting the seed selects fresh streams.</p>
 
 
 
@@ -5207,6 +5208,11 @@ To specify delayed entry, pass the start age <code>age_entry</code> aligned to
 the pedigree but supplies no phenotype, and a proband's state is
 <code>not_yet_entered</code>. Entry on the landmark counts as observed. Followed
 relatives with later records are controls at <code>index_time - birth_time</code>.
+Use common units for all times, ages and CIP knots. For date columns,
+use <code>datetime64[D]</code> with durations in days. Entry, diagnosis and exit
+comparisons allow for rounding in dates and ages. Supply numeric
+ages and durations, with all times below 2**53 units in magnitude.
+Prefer integer days for exact dates.
 Earlier records retain their diagnosis or last follow-up age. The pedigree
 search visits only people born before the index time, so later births
 neither count as relatives nor connect relatives. Ancestral closure is
@@ -5807,7 +5813,7 @@ information, the special case <code>LT-FH</code> before <code>++</code>.</p>
 <p>Supply one-dimensional binary <code>status</code> and finite, nonnegative <code>age</code>
 at onset for cases and at last follow-up for controls. A scalar age applies
 to everyone. <code>pop_prev</code> is lifetime prevalence, either scalar or one value
-per person. <code>mid_point</code> and <code>slope</code> set the logistic curve as in
+per person. <code>mid_point</code> and <code>slope</code> have the same shape options and set the curve as in
 <code>convert_age_to_cir</code>. For stratum-specific empirical curves, use
 <code>thresholds_from_cip</code>.</p>
 
@@ -5839,7 +5845,7 @@ twice. Without the mixture, all supplied bounds apply directly.</p>
 latter, use lifetime bounds from <code>prevalence_thresholds</code> and add control
 <code>K_i</code>/<code>K_pop</code> values. <code>pop_prev</code> may be a scalar or a per-person
 array, broadcasting with finite, nonnegative <code>age</code> and binary <code>status</code>.
-<code>mid_point</code> and <code>slope</code> define the curve as in <code>convert_age_to_cir</code>.</p>
+<code>mid_point</code> and <code>slope</code> may also be scalar or one value per person.</p>
 
 
     </div>
@@ -5995,7 +6001,9 @@ list repeats the per-trait roles once per phenotype.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return shared-DNA fraction times <code>h2</code> for role labels <code>s1</code> and <code>s2</code>.</p>
+        <p>Return the liability covariance for role labels <code>s1</code> and <code>s2</code>.</p>
+<p>For distinct roles this is their shared-DNA fraction times <code>h2</code>.
+A self-pair returns 1 for a full liability or <code>h2</code> for <code>g</code>.</p>
 <p>Roles cover the proband (<code>o</code>), genetic target (<code>g</code>), parents,
 siblings, grandparents, half-sibs, avuncular relatives and children
 (<code>c&lt;group&gt;.&lt;idx&gt;</code>). Use <code>h2=1</code> for the bare fraction; <code>h2</code> only
@@ -6103,7 +6111,9 @@ Feed <code>A</code> to <code>construct_covmat_from_kinship</code>.</p>
         <p>Construct a standardised liability covariance from additive kinship <code>A</code>.</p>
 <p>Forms <code>V = h2 A + c2 C + m2 M + e2 I</code> and scales full liabilities to
 unit variance. With <code>add_ind</code>, prepends the target genetic coordinate on
-the same scale, indexed by <code>target</code>. Rows are <code>g, o_0, ..., o_{n-1}</code>.
+the same scale, indexed by <code>target</code>. The added row is <code>g</code>. In the
+original kinship order the target is <code>o</code> and each other row <code>i</code> is
+labelled <code>rel&lt;i&gt;</code>, using its zero-based index.
 Nonzero environmental components require explicit symmetric PSD matrices
 <code>c_kernel</code> and <code>m_kernel</code>, respectively, with unit diagonals.
 The register driver reserves <code>_certified_psd</code> for matrices it builds.
@@ -6173,7 +6183,9 @@ truncated-normal chains augment liabilities, then a damped Haseman--Elston
 regression updates the proportions. Retained fixed-point traces provide the
 estimate and a batch-means Monte-Carlo diagnostic, not a sampling SE.</p>
 <p>Families must be independent, non-overlapping and have common case/control
-thresholds. Population sampling or known positive family-level IPW is required.
+thresholds. In partially observed families the chains augment missing
+liabilities under the supplied model. Population sampling or known
+positive family-level IPW is required.
 <code>bootstrap_fit</code> resamples whole families for sampling uncertainty. See
 <code>docs/inference.md</code> and Algorithm H in <code>docs/algorithm.md</code>.</p>
 
@@ -6387,7 +6399,10 @@ iterations and <code>inner_sweeps</code> sets Gibbs work per iteration. We clip
 the proposed heritability to [<code>eps</code>, 1 − <code>eps</code>], then give it
 weight <code>damp</code> in the update.
 <code>seed</code> controls the Gibbs stream. <code>h2_init</code> lies in [0, 1]. At least
-four retained iterates and observed related pairs are required.</p>
+four retained iterates and observed related pairs are required.
+In partially observed families the fit imputes liabilities for
+unbounded members. Retaining such a relative can change the estimate.
+Use <code>fit_pairwise</code> to count only jointly observed pairs.</p>
 <p>Supply independent, non-overlapping <code>families</code>. Use
 <code>sampling="population"</code> for an unascertained sample, or
 <code>sampling="ipw"</code> with reciprocal inclusion probabilities in <code>weights</code>
@@ -6421,7 +6436,9 @@ and warns even on a quiet trace. For rare traits prefer <code>fit_pairwise</code
         <p>Fit A/C/M liability-variance proportions by stochastic moment regression.</p>
 <p><code>components</code> selects additive genetic (A), full-sibship environment (C)
 and/or couple environment (M). Identifying relationship contrasts must be
-observed in independent <code>families</code>. Dominance is unsupported. Use
+observed in independent <code>families</code>. As in <code>fit_heritability</code>, unbounded
+members of partially observed families enter the regression through
+imputed liabilities. Dominance is unsupported. Use
 <code>sampling="population"</code> or <code>sampling="ipw"</code> with inverse-probability
 <code>weights</code> as in <code>fit_heritability</code>. Each of <code>n_iter</code> updates uses
 <code>inner_sweeps</code> Gibbs sweeps (stream set by <code>seed</code>). We clip the
@@ -6603,7 +6620,8 @@ to mean one. Omitting <code>sampling</code> warns and assumes population samplin
 Personalised bounds, pins and two-sided intervals raise.</p>
 <p>Fractions are nonnegative and sum to at most <code>1 - eps</code>. <code>maxiter</code> and
 <code>tol</code> control the bracketed root solver for a single relationship contrast
-and parameter, or SLSQP and its stationarity check otherwise. Failures
+and parameter, or SLSQP and its stationarity checks otherwise. Joint
+fits use likelihood curvature along free directions to refine weak contrasts. Failures
 raise. Interior fits return family-cluster sandwich SEs. Boundaries and
 insufficient information withhold them with a warning.</p>
 
@@ -6734,8 +6752,9 @@ PA mixture, with <code>0 &lt;= K_i &lt;= K_pop &lt; 1</code> and <code>K_pop &gt
 
         <p>A proband and their relatives, keyed by <code>fam_id</code>.</p>
 <p><code>members</code> should include the proband's own status as role <code>o</code> plus any
-relatives; the estimator inserts the missing <code>g</code> (and <code>o</code>, if absent)
-with uninformative <code>(-inf, inf)</code> bounds.</p>
+relatives. The estimator adds the genetic coordinate <code>g</code>. A family
+without personal IDs may omit <code>o</code> for an unobserved proband. With IDs,
+supply <code>o</code> explicitly, using <code>(-inf, inf)</code> for an unobserved status.</p>
 
 
 
@@ -7342,10 +7361,11 @@ against the truth rather than only against itself.</p>
 
 
         <p>Output of <code>simulate_followup_records</code>.</p>
-<p><code>age_entry</code>/<code>age_exit</code>/<code>event</code> are the three columns
-<code>ltpred.cip.aalen_johansen_cip</code> and
-<code>ltpred.cip.kaplan_meier_cip</code> consume, with <code>event</code> coded
-0 = administratively censored, 1 = diagnosed, 2 = died. <code>onset</code> and
+<p>Pass <code>age_entry</code>, <code>age_exit</code> and <code>event</code> to
+<code>ltpred.cip.aalen_johansen_cip</code>. Events are 0 for administrative
+censoring, 1 for diagnosis and 2 for death. For net diagnosis incidence
+with <code>ltpred.cip.kaplan_meier_cip</code>, pass <code>event == 1</code> only if treating
+deaths as independent censoring is appropriate. <code>onset</code> and
 <code>death_age</code> are the underlying latent times (<code>inf</code> when the event never
 happens), kept so an estimate can be checked against the generating curve.
 <code>n_dropped</code> counts records removed because <code>age_exit &lt;= age_entry</code>.</p>
@@ -7528,7 +7548,8 @@ needs for <code>use="prediction"</code> calendar-time censoring when the pedigre
 itself carries no dates. (<code>phensim.pedigree_birth_times</code> gives the same
 years on simulated pedigrees but refuses generation-skipping matings, so
 this permissive placement for real pedigrees stays here.)</p>
-<p>Raises <code>ValueError</code> on invalid parent records or a generational cycle,
+<p>Warns if there are non-null parent references but none match <code>ids</code>.
+Raises <code>ValueError</code> on invalid parent records or a generational cycle,
 including a parent and child constrained to the same co-parent generation.
 Unlike <code>simulate_pedigree</code>, this consumes no randomness and is deterministic
 for a given pedigree.</p>
@@ -7629,7 +7650,9 @@ the pedigree must imply the additive relationships the role grammar gives
 the fitters, so list every parent as a member.
 <code>h2</code> lies in (0, 1], <code>rg</code> and <code>residual_re</code> in [-1, 1], the shared
 matrices are symmetric PSD, and <code>h2 + diag(sib_shared + couple_shared)</code>
-may not exceed one, so every residual variance is non-negative.</p>
+may not exceed one, so every residual variance is non-negative.
+If either is zero, the residual correlation is undefined and recorded
+as NaN. Supply two distinct strings in <code>phen_names</code>.</p>
 
 
     </div>

@@ -1530,11 +1530,14 @@ for each process.</p>
      <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_families</span><span class="p">,</span> <span class="mi">65_536</span><span class="p">)),</span>
     <span class="n">h2</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
 </code></pre></div>
-<p>Gibbs seeds by global row position, so any chunking is bit-identical to the
-one-shot call. PA agrees to rounding. An in-memory chunked array still holds
+<p>Gibbs derives each row's stream from its global position and an integer
+seed. With the same seed, row order and settings, any partition gives
+bit-identical results to the one-shot call. <code>seed=None</code> selects fresh
+streams. PA agrees to rounding. An in-memory chunked array still holds
 all bounds; use an iterator or memmap with <code>*_batches</code> to avoid that. Mixture
 validation is global for <code>*_chunked</code> and per batch for <code>*_batches</code>.
-<code>estimate_liability_gibbs_batches</code> uses the same global-row seed rule.</p>
+<code>estimate_liability_gibbs_batches</code> retains posterior variances only when
+<code>return_var=True</code>.</p>
 <p><strong>Shape and memory.</strong> <code>lower</code> and <code>upper</code> are <code>(n_families, len(roles))</code> and
 column <code>j</code> matches <code>roles[j]</code>; <code>g</code> is added internally. Encode an absent or
 uninformative relative as <code>lower[i,j] = -np.inf</code>, <code>upper[i,j] = np.inf</code>, not as

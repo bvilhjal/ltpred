@@ -1348,11 +1348,11 @@ After burn-in, stream sums, squares and batch means (<span class="arithmatex">\(
 store no draws. <strong>G6.</strong> Repeat rounds of fresh chains for unconverged families,
 pooling sums, until every batch-means SE is at most <code>tol</code> or <code>max_rounds</code> is
 reached (then warn). This is a Monte Carlo precision criterion, not a mixing
-certificate: batch means can miss slow exploration. Family seeds are fixed by the family's global index, so a
-result depends only on its own records, its seed and the covariance row order
-(object API: that of the first family with its role set): thread scheduling,
-chunking and the other families' bounds do not change it (chunked Gibbs is
-bit-identical to the array call; chunked PA agrees to rounding).</p>
+certificate. Batch means can miss slow exploration. With a fixed integer
+seed, family seeds follow global row order. For fixed records, sampler
+settings and covariance order, thread scheduling and chunk boundaries
+leave Gibbs results bit-identical. The object API takes the covariance
+order from the first family with the role set. Chunked PA agrees to rounding.</p>
 <p><strong>Algorithm P (Pearson–Aitken; <code>ltpred.pearson_aitken</code>).</strong> Selecting coordinate
 <span class="arithmatex">\(i\)</span> from <span class="arithmatex">\(N(m_i,v_i)\)</span> to moments <span class="arithmatex">\((m^\star,v^\star)\)</span> updates the others by
 <span class="arithmatex">\(m_j\leftarrow m_j+\Sigma_{ji}(m^\star-m_i)/v_i\)</span> and
@@ -1427,8 +1427,10 @@ moments instead). <strong>R8.</strong> Report
 the per-proband observation counts and call-level diagnostics.</p>
 <p><strong>Algorithm H (moment fit; <code>ltpred.fit</code>).</strong> For
 <span class="arithmatex">\(\Sigma=\sum_c\theta_cK_c+(1-\sum\theta)I\)</span>: <strong>H1.</strong> Check non-overlapping IDs,
-common thresholds and the case-rate screen. <strong>H2.</strong> Form the within-family pair
-design and check its rank. <strong>H3.</strong> Initialise <span class="arithmatex">\(\theta\)</span> and the chains. <strong>H4.</strong>
+common thresholds and the case-rate screen. <strong>H2.</strong> Skip wholly unobserved
+families. Check that the jointly observed pairs identify the components.
+In a partially observed family, retain the unobserved members for Gibbs
+augmentation and the weighted regression. <strong>H3.</strong> Initialise <span class="arithmatex">\(\theta\)</span> and the chains. <strong>H4.</strong>
 Advance each family's latent-liability chain by <code>inner_sweeps</code> Gibbs sweeps.
 <strong>H5.</strong> Update <span class="arithmatex">\(\theta\)</span> by the (weighted) Haseman–Elston regression of
 <span class="arithmatex">\(\ell_i\ell_j\)</span> on the kernel entries. <strong>H6.</strong> Clip each component to <span class="arithmatex">\([\epsilon,1-\epsilon]\)</span>.
@@ -1441,7 +1443,9 @@ See <a href="../inference/#fitting-heritability-from-the-family-data">rare trait
 <strong>L1.</strong> Screen as in H1. <strong>L2.</strong> Tabulate jointly observed within-family pairs
 into weighted <span class="arithmatex">\(2\times2\)</span> tables keyed by their kernel row. <strong>L3.</strong> Evaluate the
 composite likelihood from bivariate-normal cell probabilities. <strong>L4.</strong> Maximise
-under the non-negativity and residual constraints and certify stationarity.
+under the non-negativity and residual constraints. Check the joint Newton
+step using the full Hessian. If this step cannot leave a boundary
+feasibly, refine along it. Check the constrained score at the returned point.
 <strong>L5.</strong> Report the family-cluster sandwich <span class="arithmatex">\(H^{-1}JH^{-1}\)</span>, only for interior
 fits with more families than parameters, a positive-definite Hessian and
 full-rank centred score covariance. Withhold SEs if these checks fail or the
