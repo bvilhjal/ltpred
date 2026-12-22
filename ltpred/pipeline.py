@@ -157,6 +157,34 @@ def _validate_cip_inputs(n: int, *, cip_ages: ArrayLike | None,
     return None, ()
 
 
+def _input_rounding(values):
+    """Half a storage step for fractional dates supplied at reduced precision."""
+    if values.dtype.kind == "f" and values.dtype.itemsize < 8:
+        step = np.spacing(np.abs(values)).astype(float)
+        return np.where(step < 1., .5 * step, 0.)  # coarser values are integer ticks
+    return 0.
+
+
+def _calendar_bounds(birth, age, rounding=0.):
+    """Earliest and latest dates after allowing for float64 rounding."""
+    date = birth + age
+    if not np.all(np.isfinite(date)):
+        raise ValueError("birth_time + age must be finite")
+    # Birth, age, addition and landmark each contribute up to half a
+    # floating-point step. Measure it on the largest input or sum, since
+    # birth and age may nearly cancel. Never absorb a whole integer tick.
+    radius = np.abs(birth)
+    np.maximum(radius, age, out=radius)
+    np.maximum(radius, date, out=radius)
+    np.spacing(radius, out=radius)
+    radius *= 2
+    radius += rounding
+    radius[radius >= 1] = 0.
+    earliest = date - radius
+    date += radius
+    return earliest, date
+
+
 def estimate_liabilities(
     ids: Sequence,
     father: Sequence,
@@ -199,6 +227,11 @@ def estimate_liabilities(
     the pedigree but supplies no phenotype, and a proband's state is
     ``not_yet_entered``. Entry on the landmark counts as observed. Followed
     relatives with later records are controls at ``index_time - birth_time``.
+    Use common units for all times, ages and CIP knots. For date columns,
+    use ``datetime64[D]`` with durations in days. Entry, diagnosis and exit
+    comparisons allow for rounding in dates and ages. Supply numeric
+    ages and durations, with all times below 2**53 units in magnitude.
+    Prefer integer days for exact dates.
     Earlier records retain their diagnosis or last follow-up age. The pedigree
     search visits only people born before the index time, so later births
     neither count as relatives nor connect relatives. Ancestral closure is
@@ -240,7 +273,10 @@ def estimate_liabilities(
     reject_masked(age, birth_time, index_time, age_entry,
                   context="age, birth_time, index_time or age_entry")
     reject_masked(strata, h2, min_cip, context="strata, h2 or min_cip")
-    age_array = np.asarray(age, dtype=float)
+    age_input = np.asarray(age)
+    if age_input.dtype.kind in "Mm":
+        raise ValueError("age must be numeric in the same units as the incidence grid")
+    age_array = age_input.astype(float, copy=False)
     if status_array.shape != (n,) or age_array.shape != (n,):
         raise ValueError("status and age must be one-dimensional and aligned to ids")
     if not np.all(np.isfinite(age_array)) or np.any(age_array < 0.0):
@@ -291,23 +327,43 @@ def estimate_liabilities(
         if birth_time is None or index_time is None:
             raise ValueError(
                 "use='prediction' requires birth_time and index_time")
-        birth_array = np.asarray(birth_time, dtype=float)
-        index_array = np.asarray(index_time, dtype=float)
+        birth_array = np.asarray(birth_time)
+        index_array = np.asarray(index_time)
+        if birth_array.dtype.kind == "M" or index_array.dtype.kind == "M":
+            # A pandas timestamp may be in microseconds even when it
+            # displays only the date. Never interpret a day as one such tick.
+            if birth_array.dtype != "datetime64[D]" or index_array.dtype != "datetime64[D]":
+                raise ValueError("birth_time and index_time must both use datetime64[D] "
+                                 "with ages in days, or numeric values in a common unit")
+            # NaT casts to a finite negative number.
+            if np.isnat(birth_array).any() or np.isnat(index_array).any():
+                raise ValueError("birth_time and index_time must not contain NaT")
+        elif birth_array.dtype.kind not in "iuf" or index_array.dtype.kind not in "iuf":
+            raise ValueError("birth_time and index_time must be numeric or datetime64[D] arrays")
+        birth_rounding = _input_rounding(birth_array)
+        index_rounding = _input_rounding(index_array)
+        birth_array = birth_array.astype(float, copy=False)
+        index_array = index_array.astype(float, copy=False)
         if birth_array.shape != (n,):
             raise ValueError("birth_time must be one-dimensional and aligned to ids")
         if index_array.shape != (len(probands),):
             raise ValueError("index_time must be one-dimensional and aligned to probands")
         if not np.all(np.isfinite(birth_array)) or not np.all(np.isfinite(index_array)):
             raise ValueError("birth_time and index_time must contain only finite values")
-        record_time = birth_array + age_array
-        if not np.all(np.isfinite(record_time)):
-            raise ValueError("birth_time + age must be finite")
+        if any(np.any(np.abs(a) >= 2**53) for a in (birth_array, index_array, age_array)):
+            raise ValueError("birth_time, index_time and ages need coarser units, e.g. days")
+        record_time, latest_exit = _calendar_bounds(
+            birth_array, age_array, birth_rounding + _input_rounding(age_input))
         if age_entry is not None:
-            entry_time = np.array(age_entry, dtype=float, copy=True)
+            entry_input = np.asarray(age_entry)
+            if entry_input.dtype.kind in "Mm":
+                raise ValueError("age_entry must be numeric in the same units as age")
+            entry_time = entry_input.astype(float, copy=False)
             if (entry_time.shape != (n,) or not np.all(np.isfinite(entry_time))
                     or np.any(entry_time < 0) or np.any(entry_time > age_array)):
                 raise ValueError("age_entry must be aligned to ids with 0 <= age_entry <= age")
-            entry_time += birth_array
+            entry_time = _calendar_bounds(
+                birth_array, entry_time, birth_rounding + _input_rounding(entry_input))[0]
 
     graph = build_parent_graph(ids, father, mother)
     if kinship_cache_size == 0:
@@ -364,14 +420,15 @@ def estimate_liabilities(
         # post-index test is strict); a control whose follow-up ends exactly
         # at the landmark counts as followed.
         proband_rows = np.array([pos[proband] for proband in probands])
-        proband_record = record_time[proband_rows]
         proband_case = status_array[proband_rows]
+        latest_index = index_array if np.isscalar(index_rounding) else index_array + index_rounding
         proband_state = np.where(
-            proband_case & (proband_record <= index_array), "prevalent_case",
-            np.where(~proband_case & (proband_record < index_array),
+            proband_case & (record_time[proband_rows] <= latest_index), "prevalent_case",
+            np.where(~proband_case & (latest_exit[proband_rows] < index_array - index_rounding),
                      "exited_before_index", "disease_free_and_followed"))
+        del latest_exit
         if entry_time is not None:
-            proband_state[entry_time[proband_rows] > index_array] = "not_yet_entered"
+            proband_state[entry_time[proband_rows] > latest_index] = "not_yet_entered"
         n_prevalent = int(np.count_nonzero(proband_state == "prevalent_case"))
         if n_prevalent:
             warnings.warn(
@@ -409,7 +466,7 @@ def estimate_liabilities(
             # already born, and the proband's own bounds are discarded below.
             member_status = status_array[member_index]
             member_age = age_array[member_index]
-            post_index = record_time[member_index] > landmark
+            post_index = record_time[member_index] > latest_index[k]
             member_status[post_index] = False
             member_age[post_index] = landmark - birth_array[member_index[post_index]]
             lower, upper = bounds(member_status, member_age,
@@ -425,7 +482,7 @@ def estimate_liabilities(
         if use == "prediction":
             uninformative[0] = True
             if entry_time is not None:
-                uninformative |= entry_time[member_index] > landmark
+                uninformative |= entry_time[member_index] > latest_index[k]
         lower[uninformative] = -np.inf
         upper[uninformative] = np.inf
 

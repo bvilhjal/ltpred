@@ -349,3 +349,45 @@ def test_success_flag_does_not_hide_nonstationary_candidate(monkeypatch):
 def test_invalid_controls(kwargs):
     with pytest.raises((ValueError, TypeError)):
         fit_pairwise(table_families([3, 2, 2, 3]), sampling="population", **kwargs)
+
+
+@pytest.mark.parametrize("roles,weak,strong", [
+    (("o", "m"), 25, [33, 17, 17, 33]),
+    (("o", "m"), 1, [1161, 839, 839, 1161]),
+    (("mgm", "c1.1"), 5, [1320, 680, 680, 1320]),
+])
+def test_weak_joint_direction_reaches_boundary(roles, weak, strong):
+    # The sib table identifies only A/2+C. The other table is independent,
+    # hence A=0 and C follows from the zero-threshold concordance probability.
+    families = table_families([weak] * 4, roles)
+    families += table_families(strong, ("o", "s1"), start=len(families))
+    c = math.sin(math.pi * (2 * strong[0] / sum(strong) - .5))
+    with pytest.warns(RuntimeWarning, match="boundary"):
+        result = fit_pairwise(families, components=("A", "C"), sampling="population")
+    assert result.components == pytest.approx({"A": 0., "C": c}, abs=1e-7)
+    assert result.at_boundary and np.isnan(result.se["A"])
+
+
+def test_weak_direction_on_couple_boundary():
+    families = table_families([1]*4, ("mgm", "c1.1"))
+    families += table_families([330, 170, 170, 330], ("o", "s1"), start=len(families))
+    families += table_families([10, 20, 20, 10], ("m", "f"), start=len(families))
+    with pytest.warns(RuntimeWarning, match="boundary"):
+        fit = fit_pairwise(families, components=("A", "C", "M"), sampling="population")
+    assert fit.components == pytest.approx(
+        {"A": 0., "C": math.sin(.16 * math.pi), "M": 0.}, abs=1e-7)
+
+
+def test_weak_joint_direction_leaves_boundary():
+    # The sib table alone admits A=.94 and C=0. The parent table requires
+    # A=.90, hence C=.02. Encode both exact cell probabilities as weights.
+    families = table_families([1] * 4)
+    families += table_families([1] * 4, ("o", "s1"), start=4)
+    weights = []
+    for rho, total in ((.45, 20), (.47, 100000)):
+        p = .25 + math.asin(rho) / (2 * math.pi)
+        weights.extend(total * np.array([p, .5-p, .5-p, p]))
+    result = fit_pairwise(families, components=("A", "C"), sampling="ipw",
+                          weights=np.array(weights) / min(weights))
+    assert result.components == pytest.approx({"A": .9, "C": .02}, abs=1e-7)
+    assert not result.at_boundary

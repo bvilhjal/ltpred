@@ -71,8 +71,11 @@ known in 2015. Set her row of `age_entry` to 70. Omitting
 `age_entry` assumes that histories are available from birth.
 
 For prediction, align `birth_time`, `age_entry` and `strata` to `ids`, and
-`index_time` to `probands`. Use the same time units throughout. For each
-person supply one follow-up period with `0 <= age_entry <= age`, where
+`index_time` to `probands`. Prefer integer days for exact dates. Use the
+same unit for numeric calendar times, ages and the incidence grid. For dates
+convert both columns to NumPy `datetime64[D]` and use days throughout.
+Resolve missing dates first. Finer timestamps can misread days as microseconds.
+For each person supply one follow-up period with `0 <= age_entry <= age`, where
 `age` is age at onset or last follow-up. The landmark `t` determines who contributes.
 
 - People born at or after `t` cannot connect relatives. A required ancestor
@@ -86,6 +89,13 @@ person supply one follow-up period with `0 <= age_entry <= age`, where
   counts as observed for predicting events after `t`. A diagnosis on `t`
   is prevalent. For prospective evaluation retain only
   `proband_state == "disease_free_and_followed"` and verify outcome follow-up.
+
+Adding an age to a decimal birth year can displace an exact tie. For
+entry, diagnosis and exit, allow two float64 steps at the largest magnitude
+among birth time, age and their sum. For fractional float32 inputs also
+allow half a storage step per input. Whole ticks remain distinct. Use
+numeric durations and keep all magnitudes below 2⁵³ units so float64 can
+represent successive ticks. Birth dates are compared directly.
 
 **Check the register before scoring.** Each person needs one unique ID.
 Pass probands as a sequence of unique IDs present in the register, even for
@@ -217,10 +227,15 @@ from ltpred import aalen_johansen_cip, kaplan_meier_cip
 curve = aalen_johansen_cip(age_entry, age_exit, event_type)
 ```
 
-Call once per population stratum, then feed `curve.ages` and `curve.values` to
-`thresholds_from_cip`. An exact terminal CIP of one has no finite probit
-threshold. [CIP estimation](cip-estimation.md) owns the risk sets, equations,
-variance estimators and examples.
+Estimate each stratum separately. The returned grid starts at an event,
+so passing it directly to `thresholds_from_cip` extends the first estimate
+back to birth. For zero incidence at birth, prepend `(0, 0)`. Linear
+interpolation then spreads each jump over the preceding age interval.
+To keep incidence zero before the first event, evaluate the
+[right-continuous step curve](cip-estimation.md) at every distinct scoring
+age and use those ages and values as the grid. The incidence floor still
+applies. Supply `k_pop` separately unless follow-up reaches the lifetime
+horizon. A terminal incidence of one has no finite probit threshold.
 
 #### A real register-data recipe
 

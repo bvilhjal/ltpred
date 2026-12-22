@@ -1,6 +1,7 @@
 """Independent probability, identification and covariance-recovery oracles."""
 
 import math
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -34,7 +35,7 @@ def test_binary_cells_match_independent_conditional_integrals(t1, t2, rho):
     assert second == pytest.approx((plus[1]-minus[1])/(2*step), rel=1e-5, abs=1e-9)
 
 
-def exact_pair_tables(components):
+def exact_pair_tables(components, *, cross_relative_weight=1.):
     """Expected counts from the independent arcsine law at threshold zero.
 
     Each family observes exactly two coordinates; missing coordinates cannot
@@ -62,6 +63,8 @@ def exact_pair_tables(components):
                     rows[ri][0 if s1 else 1][a] = 0.
                     rows[rj][0 if s2 else 1][b] = 0.
                     families.append(Family(len(families), [Member(r, *bounds) for r, bounds in rows.items()]))
+                    if ri != rj and a != b:
+                        weight *= cross_relative_weight
                     weights.append(weight*100)
     return families, np.array(weights)
 
@@ -316,3 +319,31 @@ def test_rare_trait_without_concordant_pairs_reaches_its_boundary(size_factor):
     expected = 2 * math.sin(2 * math.pi * (common[0] / sum(common) - .25))
     assert result.h2[1] == pytest.approx(expected, abs=1e-4)
     assert np.isnan(result.se["h2"]).all()
+
+
+@pytest.mark.parametrize("boundary", [False, True])
+def test_weak_cross_relative_contrast_recovers_opposing_covariances(boundary):
+    g = .35 if boundary else .4
+    truth = {"A": np.array([[.5, g], [g, .5]]),
+             "E": np.array([[.5, -g], [-g, .5]])}
+    if boundary:
+        truth["M"] = np.zeros((2, 2))
+    # Within-person pairs identify only A12+E12. Reweighting between-person
+    # cross-trait observations changes the curvature and preserves the MLE.
+    families, weights = exact_pair_tables(truth, cross_relative_weight=1e-5)
+    with pytest.warns(RuntimeWarning, match="boundary") if boundary else nullcontext():
+        result = fit_pairwise_multi(families, components=("A", "M") if boundary else ("A",),
+                                    sampling="ipw", weights=weights / weights.min())
+    assert result.rg[0, 1] == pytest.approx(2*g, abs=1e-5)
+    assert result.re[0, 1] == pytest.approx(-2*g, abs=1e-5)
+
+
+def test_constrained_fit_retries_before_rejecting_boundary():
+    from ltpred import simulate_under_LTM_multi
+    # SLSQP reported success at the first face even though the projected
+    # score still moved by more than the default stationarity tolerance.
+    fams = simulate_under_LTM_multi(320, seed=3443, pop_prev=(.2, .25), rg=0.).families
+    with pytest.warns(RuntimeWarning, match="unavailable_boundary"):
+        fit = fit_pairwise_multi(fams, components=("A", "C", "M"), sampling="population")
+    assert fit.at_boundary and np.isnan(fit.parameter_covariance).all()
+    assert fit.n_iter <= 300

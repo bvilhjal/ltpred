@@ -1,10 +1,10 @@
 """PGS, family history and their cross-fitted joint predictor.
 
 Independent-SNP cohorts are split 50/50. TRAIN supplies the case/control
-association scan and PGS weights. TEST is untouched by fitting; it supplies
-out-of-sample PGS and LT-FH scores evaluated against true genetic liability.
-The joint OLS is cross-fitted within TEST so each proband's prediction excludes
-their own truth.
+association scan and PGS weights. TEST supplies out-of-sample PGS and LT-FH
+scores. For each held-out fold of TEST, joint OLS learns an intercept and two slopes
+from true genetic liabilities in the other folds. This needs simulated
+training labels and estimates out-of-fold performance.
 
 Arms: case/control, classic LT-FH (PA), train-fitted PGS and their joint
 model. The default PGS uses independent-SNP marginal Z weights;

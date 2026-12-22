@@ -60,7 +60,13 @@ gives the designs used to assess recovery and cost.
 
 `fit_heritability` alternates Gibbs augmentation of latent liabilities with a
 damped Haseman–Elston update. We regress liability cross-products on the
-pair's relationship coefficients.
+pair's relationship coefficients. Both HE fitters impute liabilities for
+unobserved members of partially observed families and warn. If mothers
+are more often recorded for affected children, dropping the missing pairs
+would overrepresent affected children. Conversely, adding an unobserved
+mother to a singleton changes the HE update. Keep the actual family
+structure. Use `fit_pairwise` to count only jointly observed pairs when
+the observation design supports that analysis.
 [Haseman and Elston (1972)](https://doi.org/10.1007/BF01066731),
 [Elston et al. (2000)](https://pubmed.ncbi.nlm.nih.gov/10861893/).
 
@@ -144,7 +150,14 @@ Fractions are nonnegative and sum to at most `1 - eps` (`1e-6` by default).
 For one component and one relationship contrast, the likelihood score
 determines the appropriate endpoint or brackets an interior solution.
 Other fits scale the objective and component steps by local likelihood
-sensitivity.
+sensitivity. A sibling pair informs the sum `A/2 + C`. Even a very large
+sibling sample can leave the separate components poorly determined if
+few other relationships are observed. Both pairwise fitters check the
+joint Newton step where curvature is positive. A feasible step can
+leave a boundary. Otherwise the fitters refine along the boundary.
+This improves the numerical optimum. It cannot narrow the sampling
+uncertainty from a weak contrast. The joint trait fitter can retry a
+failed projected score check within the original iteration budget.
 Failed, infeasible or nonstationary optimization raises. IPW weights are
 normalised to mean one; the weighted marginal screen does not prove joint
 positivity or weight correctness.

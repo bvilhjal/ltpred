@@ -18,7 +18,7 @@ equation also requires Tectonic.
 
 # Technical report
 
-[The methods report](ltpred_methods.pdf) for LTpred v0.8.5 (20 December 2026)
+[The methods report](ltpred_methods.pdf) for LTpred v0.8.6 (22 December 2026)
 derives the score and the fitting equations for colleagues who already know GWAS, pedigree `h²` and Falconer's threshold model.
 Its Figure 1 maps the report: how records, incidence and covariance become a
 score, and the separate data contract for fitting. Figure 2 takes one family

@@ -83,6 +83,7 @@ jobs:
             tests/test_pipeline.py::test_pandas_missing_ids_across_entry_points \
             tests/test_pipeline.py::test_score_table_exports_copy_arrays_and_retain_repeated_pids \
             tests/test_pipeline.py::test_population_export_preserves_tuple_person_ids \
+            tests/test_estimate.py::test_multitrait_names_follow_series_order \
             tests/test_estimate.py::test_families_from_columns_rejects_boolean_series
 
   research-tests:

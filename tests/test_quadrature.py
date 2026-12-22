@@ -381,3 +381,10 @@ def test_quadrature_duplicate_scatter_preserves_order_and_diagnostics(monkeypatc
     for name in ['est', 'var', 'error', 'n_nodes']:
         np.testing.assert_array_equal(getattr(actual, name),
                                       np.concatenate([getattr(x, name) for x in expected]))
+
+
+def test_narrow_own_interval_preserves_full_variance():
+    lo, hi = 2., 2. + 1e-8
+    fit = estimate(["o"], [[lo]], [[hi]], .5, out="full")
+    assert lo < fit.est[0] < hi
+    assert fit.var[0] == pytest.approx((hi - lo)**2 / 12, rel=1e-9, abs=0.)

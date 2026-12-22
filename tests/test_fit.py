@@ -974,3 +974,37 @@ def test_fitters_accept_scalar_bounds_beside_one_by_one_arrays():
              for f in sim.families]
     assert (fit_pairwise(mixed, sampling="population").components["A"]
             == fit_pairwise(sim.families, sampling="population").components["A"])
+
+
+@pytest.mark.parametrize("multi", [False, True])
+def test_partially_observed_he_update(monkeypatch, multi):
+    # A mother's status may be observed more often for affected children.
+    # Dropping her from one family changes both sums of the HE update.
+    fams = [_cc_family(i, ("o", "m"), (1, 1), 0.) for i in range(2)]
+    fams[1].members[1].lower = -np.inf
+
+    def draw(precision, sd, lower, upper, fixed, x, sweeps):
+        x[:] = .5
+        x[np.isneginf(lower) & np.isposinf(upper)] = .8
+
+    monkeypatch.setattr("ltpred.fit._gibbs_advance_chain", draw)
+    opts = dict(n_iter=6, burn_in=2, damp=1., sampling="ipw", weights=[1., 3.])
+    with pytest.warns(RuntimeWarning, match="partially observed.*fit_pairwise"):
+        if multi:
+            result = fit_variance_components(fams, ("A",), **opts).components["A"]
+        else:
+            result = fit_heritability(fams, **opts).h2
+    assert result == pytest.approx(2 * (.25 + 3 * .4) / 4)
+
+
+def test_missing_members_preserve_role_validation():
+    fams = [_cc_family(i, ("o", "m"), (i // 2, i % 2), 0.) for i in range(4)]
+    fams.append(Family(4, [Member("m", -np.inf, np.inf), Member("BAD", -np.inf, 0.)]))
+    with pytest.raises(ValueError, match="relative abbreviation"):
+        fit_heritability(fams, n_iter=10, burn_in=3, sampling="population")
+
+
+def test_ipw_rank_is_scale_invariant():
+    fams = [_cc_family(i, ("o", "s1"), (i // 2, i % 2), 0.) for i in range(4)]
+    with pytest.raises(ValueError, match="not identified"):
+        fit_variance_components(fams, sampling="ipw", weights=[1e8]*4, n_iter=10, burn_in=3)

@@ -20,6 +20,23 @@ def reject_masked(*values, context="input"):
                 "bounds), then pass plain arrays")
 
 
+def phenotype_names(names, n_traits):
+    """Own the labels in trait order, regardless of a Series' index."""
+    if names is None:
+        return [f"phenotype{i + 1}" for i in range(n_traits)]
+    reject_masked(names, context="phen_names")
+    if isinstance(names, str):
+        raise ValueError("phen_names must contain one string per trait")
+    labels = list(names)
+    if len(labels) != n_traits:
+        raise ValueError(f"phen_names has {len(labels)} names for {n_traits} traits")
+    if any(not isinstance(name, str) for name in labels):
+        raise ValueError("phen_names must contain one string per trait")
+    if len(set(labels)) != n_traits:
+        raise ValueError(f"phen_names contains duplicates {labels!r}")
+    return labels
+
+
 def validate_binary(values, *, name="values", ndim=None):
     """Return Boolean data after rejecting masked, missing, sentinel and non-binary codes."""
     reject_masked(values, context=name)
@@ -172,8 +189,12 @@ def validate_mixture_inputs(K_i, K_pop, *, expected_shape=None,
         # lower = -inf never needs a quantile for this check.
         bounded = active & (lower != -np.inf)
         if np.any(bounded):
-            from ._mathfun import norm_ppf
-            if np.any(lower[bounded] >= -norm_ppf(K_pop[bounded])):
+            from ._mathfun import _mixture_splits, norm_ppf
+            # A finite interval must have positive width under both the
+            # public threshold and the quantile used in the PA kernel.
+            p = K_pop[bounded].astype(np.float64, copy=False)
+            split = np.minimum(-norm_ppf(p), _mixture_splits(p))
+            if np.any(lower[bounded] >= split):
                 raise ValueError(
                     f"{context}: every active censored-control row must satisfy "
                     "lower < Phi^-1(1 - K_pop)")

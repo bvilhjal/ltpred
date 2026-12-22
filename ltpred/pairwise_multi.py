@@ -21,9 +21,11 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy.integrate import quad
+from scipy.linalg import null_space
 from scipy.optimize import minimize
 from scipy.special import ndtr
 
+from ._validation import phenotype_names
 from .estimate import (_assert_nonempty_families, _check_unique_roles,
                        _group_by_structure, _validate_multitrait_bounds)
 from .fit import (_component_matrix, _assert_common_thresholds,
@@ -31,7 +33,7 @@ from .fit import (_component_matrix, _assert_common_thresholds,
                   _member_bounds, _validate_population_sampling,
                   _validate_weights, _validate_eps,
                   _validate_optimizer_controls, _normalized_weights)
-from .pairwise import _cluster_sandwich
+from .pairwise import _cluster_sandwich, _refine_fit
 
 __all__ = ["MultiTraitPairwiseResult", "fit_pairwise_multi"]
 
@@ -388,9 +390,7 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
     member_bounds = _member_bounds(families, p)
     _assert_common_thresholds(families, p, context="fit_pairwise_multi",
                               member_bounds=member_bounds)
-    names = [f"phenotype{i+1}" for i in range(p)] if phen_names is None else list(phen_names)
-    if len(names) != p:
-        raise ValueError("phen_names length must match number of traits")
+    names = phenotype_names(phen_names, p)
     # After the common-threshold check a finite lower bound marks a case and a
     # finite upper bound a control. A trait with only one of the two has no
     # discordant pairs: its correlations run to the boundary, where the pair
@@ -457,20 +457,33 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
     bounds = [((0. if i == j else -1+eps)/s, (1-eps)/s) for (_, i, j), s in zip(order, step)]
     fit = minimize(objective, initial/step, jac=True, method="SLSQP", constraints=constraints, bounds=bounds,
                    options=dict(maxiter=maxiter, ftol=tol))
-    x = np.asarray(fit.x)*step
-    # A displacement in z is multiplied by step in covariance units. If an
-    # interior fit still has a material score step, spend the remaining
-    # budget with the corresponding squared-distance tolerance. On a cone
-    # boundary the raw score need not vanish, so use the projection below.
     check_tol = max(1e-5, 10*math.sqrt(tol))
     step_tol = tol / step.max()**2
-    if (fit.success and fit.nit < maxiter and np.max(np.abs(fit.jac*step)) > check_tol
-            and np.min(cone(x)) > check_tol):
+
+    def stationary(z, score):
+        """Project the score step onto the feasible set, then check in covariance units."""
+        target = z - score
+
+        def projection(w):
+            delta = w - target
+            return .5 * float(delta @ delta), delta
+
+        projected = minimize(projection, z, jac=True, method="SLSQP",
+                             constraints=constraints, bounds=bounds,
+                             options=dict(maxiter=maxiter, ftol=min(step_tol, 1e-12)))
+        return (projected.success and np.all(np.isfinite(projected.x))
+                and np.max(np.abs((projected.x - z) * step)) <= check_tol)
+
+    # A nonzero raw score is normal on a cone face. Retry only when a
+    # feasible score step remains, and charge it to the same iteration limit.
+    if (fit.success and fit.nit < maxiter and np.max(np.abs(fit.jac * step)) > check_tol
+            and not stationary(fit.x, fit.jac)):
         used = fit.nit
+        tighter = min(step_tol, max(tol * tol, 64 * np.finfo(float).eps))
         fit = minimize(objective, fit.x, jac=True, method="SLSQP", constraints=constraints,
-                       bounds=bounds, options=dict(maxiter=maxiter-used, ftol=step_tol))
+                       bounds=bounds, options=dict(maxiter=maxiter-used, ftol=tighter))
         fit.nit += used
-        x = np.asarray(fit.x)*step
+    x = np.asarray(fit.x)*step
     # SLSQP meets constraints only to about its tolerance: at tol=1e-6 a
     # boundary fit ends near -1.7e-7, so an unscaled gate rejected valid fits.
     cone_slack = max(1e-8, 10*tol)
@@ -502,25 +515,39 @@ def fit_pairwise_multi(families: Sequence, *, components: Sequence[str] = ("A",)
     if (eigenvalues[-1, 0] < eps or eigenvalues[:-1].min() < -margin
             or max_correlation > 1 - eps):
         raise RuntimeError("joint pairwise optimization failed to restore covariance feasibility")
+
+    def tangent(y):
+        # To move in either direction on a PSD face a perturbation must
+        # annihilate its null vectors. Include any active correlation caps.
+        vals, vectors = np.linalg.eigh(matrices(y))
+        vals[-1] -= eps
+        fixed = [design[np.abs(design @ y) >= 1 - eps - 1e-10]]
+        for v, u, b in zip(vals, vectors, basis):
+            if v[0] <= 1e-10:
+                fixed.append(np.einsum("ijt,jk->ikt", b, u[:, v <= 1e-10]).reshape(-1, d))
+        return null_space(np.concatenate(fixed))
+
+    def clearance(y):
+        vals = cone(y)
+        return min(vals[:-p].min() + margin, vals[-p:].min(),
+                   1 - eps - np.max(np.abs(design @ y)))
+
     try:
-        value, gradient, hessian, cell_scores = _multi_criterion(x, thresholds, design, counts)
+        x, terms, refinements = _refine_fit(
+            x, lambda y: _multi_criterion(y, thresholds, design, counts),
+            clearance, tangent, tol, maxiter - fit.nit)
+        value, gradient, hessian, cell_scores = terms
+        if refinements:
+            fit.nit += refinements
+            mats = matrices(x)
+            eigenvalues = np.linalg.eigvalsh(mats)
     except (FloatingPointError, ZeroDivisionError) as exc:
         raise RuntimeError(
             "joint pairwise optimization ended at a correlation whose pair "
             f"probabilities underflow ({exc}); too few informative families "
             "for this model") from None
-    # Projected score check for the PSD cone, including repeated zero
-    # eigenvalues, in the fit's step coordinates and sensitivity scale.
-    z = x/step
-    target = z - gradient*step/scale
-    def projection(w):
-        """Squared distance to the scaled score step, for the projected-score check."""
-        delta = w-target
-        return .5*float(delta@delta), delta
-    projected = minimize(projection, z, jac=True, method="SLSQP", constraints=constraints, bounds=bounds,
-                         options=dict(maxiter=maxiter, ftol=min(step_tol, 1e-12)))
-    if (not projected.success or not np.all(np.isfinite(projected.x))
-            or np.max(np.abs((projected.x-z)*step)) > check_tol):
+    # Check the final point again after feasibility repair and refinement.
+    if not stationary(x / step, gradient * step / scale):
         raise RuntimeError("joint pairwise optimization failed its constrained score check")
     # An objective tolerance bounds squared parameter error locally. Use its
     # square root when deciding whether an eigenvalue is numerically interior.

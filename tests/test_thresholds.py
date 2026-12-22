@@ -273,3 +273,10 @@ def test_age_threshold_helpers_refuse_misaligned_inputs(status, age, prev):
     for helper in (age_thresholds, pa_thresholds):
         with pytest.raises(ValueError):
             helper(status, age, prev)
+
+
+@pytest.mark.parametrize("fn", [age_thresholds, pa_thresholds])
+@pytest.mark.parametrize("key,value", [("mid_point", 60.), ("slope", .125)])
+def test_logistic_parameters_do_not_expand_cohort(fn, key, value):
+    with pytest.raises(ValueError, match=key):
+        fn([0, 1, 0], [45, 50, 55], .1, **{key: np.full((3, 1), value)})

@@ -13,6 +13,26 @@ itemised; the full per-release notes up to v0.7.4 are in git history
 
 ## Unreleased
 
+## 0.8.6 — 2026-12-22
+
+- Prediction handles rounding at entry, diagnosis and follow-up dates
+  consistently, accepts numeric times or `datetime64[D]` dates with ages
+  in days, and rejects missing dates. Relatives have a reproducible order
+  even when numeric and text IDs print alike.
+- HE fitting warns when unobserved relatives enter the regression through
+  imputation. Its rank check is independent of the overall weight scale.
+  Pairwise fits check weak combinations of components and can move away
+  from a spurious boundary before reporting estimates and uncertainty.
+- Multi-trait outputs follow the supplied label order. Two-trait simulations
+  validate labels, retain their own prevalences and report undefined residual
+  correlations as NaN. Register simulation warns on wholly unmatched parents.
+- PA checks exact pin identities and lifetime control support. Quadrature
+  preserves the variance of a narrow full-liability observation. Gibbs rejects
+  masked covariances and drops unused posterior variances when streaming.
+  Age threshold helpers reject curve parameters that expand the cohort.
+- Clarified incidence grids, competing events, seeded reproducibility and
+  cross-fitted benchmark interpretation. Consolidated the benchmark index.
+
 ## 0.8.5 — 2026-12-20
 
 - Pearson–Aitken now conditions on exact onsets before folding intervals

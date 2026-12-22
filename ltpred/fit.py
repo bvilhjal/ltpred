@@ -7,7 +7,9 @@ regression updates the proportions. Retained fixed-point traces provide the
 estimate and a batch-means Monte-Carlo diagnostic, not a sampling SE.
 
 Families must be independent, non-overlapping and have common case/control
-thresholds. Population sampling or known positive family-level IPW is required.
+thresholds. In partially observed families the chains augment missing
+liabilities under the supplied model. Population sampling or known
+positive family-level IPW is required.
 `bootstrap_fit` resamples whole families for sampling uncertainty. See
 ``docs/inference.md`` and Algorithm H in ``docs/algorithm.md``.
 """
@@ -510,6 +512,9 @@ def fit_heritability(families: Sequence, *, h2_init: float = 0.5,
     weight ``damp`` in the update.
     ``seed`` controls the Gibbs stream. ``h2_init`` lies in [0, 1]. At least
     four retained iterates and observed related pairs are required.
+    In partially observed families the fit imputes liabilities for
+    unbounded members. Retaining such a relative can change the estimate.
+    Use `fit_pairwise` to count only jointly observed pairs.
 
     Supply independent, non-overlapping ``families``. Use
     ``sampling="population"`` for an unascertained sample, or
@@ -733,8 +738,14 @@ def _fit_component_engine(families, comps, initial, *, n_iter, burn_in,
     # Wholly unobserved families (every member (-inf, inf)) carry no data: their
     # latent draws are prior draws, so they would only pull each update back to
     # the current values and slow convergence in proportion to their number.
+    # In a partially observed family, however, dropping the missing pairs
+    # can select on the observed relative's status and bias the HE moment.
+    partial = False
     for group in groups:
-        keep = (np.isfinite(group["lowers"]) | np.isfinite(group["uppers"])).any(axis=1)
+        observed = np.isfinite(group["lowers"]) | np.isfinite(group["uppers"])
+        keep = observed.any(axis=1)
+        if not partial and group["pairs"]:
+            partial = np.any(keep & ~observed.all(axis=1))
         if not keep.all():
             for key in ("lowers", "uppers", "fixed", "w", "x"):
                 group[key] = np.ascontiguousarray(group[key][keep])
@@ -745,7 +756,7 @@ def _fit_component_engine(families, comps, initial, *, n_iter, burn_in,
         family_weight = float(group["w"].sum())
         for _i, _j, row in group["pairs"]:
             XtX += family_weight * np.outer(row, row)
-    if np.linalg.matrix_rank(XtX, tol=1e-8) < C:
+    if np.linalg.matrix_rank(XtX) < C:
         if identification_error is not None:
             raise ValueError(identification_error)
         raise ValueError(
@@ -753,6 +764,12 @@ def _fit_component_engine(families, comps, initial, *, n_iter, burn_in,
             "relationship design is rank-deficient (e.g. fitting 'C' with no "
             "full-sib pairs, or no related pairs at all).")
     _assert_observed_identification(groups, comps, context=context)
+    if partial and not _BOOTSTRAP_RESAMPLE.get():
+        warnings.warn(
+            "HE imputes missing liabilities in partially observed families. "
+            "Keeping a relative with no observations can change the estimate. "
+            "Use fit_pairwise if only observed pairs should count.",
+            RuntimeWarning, stacklevel=3)
     # The scalar solve is exact division. The tiny ridge stabilises only an
     # identified multicomponent design.
     XtX_reg = XtX if C == 1 else XtX + 1e-10 * np.eye(C)
@@ -806,7 +823,9 @@ def fit_variance_components(families: Sequence, components: Sequence[str] = ("A"
 
     ``components`` selects additive genetic (A), full-sibship environment (C)
     and/or couple environment (M). Identifying relationship contrasts must be
-    observed in independent ``families``. Dominance is unsupported. Use
+    observed in independent ``families``. As in `fit_heritability`, unbounded
+    members of partially observed families enter the regression through
+    imputed liabilities. Dominance is unsupported. Use
     ``sampling="population"`` or ``sampling="ipw"`` with inverse-probability
     ``weights`` as in `fit_heritability`. Each of ``n_iter`` updates uses
     ``inner_sweeps`` Gibbs sweeps (stream set by ``seed``). We clip the

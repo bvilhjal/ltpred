@@ -154,7 +154,7 @@ def prevalence_thresholds(status: ArrayLike, pop_prev: ArrayLike
     return lower, upper
 
 
-def _status_age_prevalence(status, age, pop_prev):
+def _status_age_prevalence(status, age, pop_prev, mid_point, slope):
     """Aligned 1-D ``status`` and finite, nonnegative ``age`` (a scalar applies to
     everyone); a scalar or per-person ``pop_prev``. Broadcasting would
     otherwise turn a length mismatch or an ``(n, 1)`` column into a silently
@@ -168,11 +168,12 @@ def _status_age_prevalence(status, age, pop_prev):
             f"{status.shape} and {age.shape}")
     if np.any(~np.isfinite(age) | (age < 0)):
         raise ValueError("age must contain only finite, nonnegative values")
-    prev_shape = np.shape(pop_prev)
-    if prev_shape not in ((), status.shape):
-        raise ValueError(
-            f"pop_prev must be a scalar or have one value per person; got shape "
-            f"{prev_shape} for {status.shape[0]} people")
+    for name, value in (("pop_prev", pop_prev), ("mid_point", mid_point), ("slope", slope)):
+        shape = np.shape(value)
+        if shape not in ((), status.shape):
+            raise ValueError(
+                f"{name} must be a scalar or have one value per person; got shape "
+                f"{shape} for {status.shape[0]} people")
     return status, age
 
 
@@ -184,11 +185,11 @@ def age_thresholds(status: ArrayLike, age: ArrayLike, pop_prev: ArrayLike,
     Supply one-dimensional binary ``status`` and finite, nonnegative ``age``
     at onset for cases and at last follow-up for controls. A scalar age applies
     to everyone. ``pop_prev`` is lifetime prevalence, either scalar or one value
-    per person. ``mid_point`` and ``slope`` set the logistic curve as in
+    per person. ``mid_point`` and ``slope`` have the same shape options and set the curve as in
     `convert_age_to_cir`. For stratum-specific empirical curves, use
     `thresholds_from_cip`.
     """
-    status, age = _status_age_prevalence(status, age, pop_prev)
+    status, age = _status_age_prevalence(status, age, pop_prev, mid_point, slope)
     thr = convert_age_to_thresh(age, pop_prev=pop_prev,
                                 mid_point=mid_point, slope=slope)
     thr = np.asarray(thr, dtype=float)
@@ -213,9 +214,9 @@ def pa_thresholds(status: ArrayLike, age: ArrayLike, pop_prev: ArrayLike,
     latter, use lifetime bounds from `prevalence_thresholds` and add control
     ``K_i``/``K_pop`` values. ``pop_prev`` may be a scalar or a per-person
     array, broadcasting with finite, nonnegative ``age`` and binary ``status``.
-    ``mid_point`` and ``slope`` define the curve as in `convert_age_to_cir`.
+    ``mid_point`` and ``slope`` may also be scalar or one value per person.
     """
-    status, age = _status_age_prevalence(status, age, pop_prev)
+    status, age = _status_age_prevalence(status, age, pop_prev, mid_point, slope)
     # One logistic evaluation: thr is -Phi^-1(cir) by definition
     # (convert_age_to_thresh), so derive it from cir directly.
     cir = np.asarray(convert_age_to_cir(age, pop_prev=pop_prev, mid_point=mid_point,

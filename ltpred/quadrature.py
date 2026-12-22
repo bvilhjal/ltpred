@@ -270,6 +270,10 @@ def _family(roles, lower, upper, h2, out, atol, max_nodes):
         if i == own:
             cross += a if out == "genetic" else v
         tm, tv = _moments(my, vy, lower[i], upper[i])
+        if i == own and out == "full":
+            # Conditioning the target itself needs no regression. Adding
+            # vy back to tv - vy can erase a narrow interval's variance.
+            return float(tm), float(tv), 0.0, 0
         weight = cross / vy
         return float(base_mean + weight * (tm - my)), float(max(0.0, base_var + weight**2 * (tv - vy))), 0.0, 0
 

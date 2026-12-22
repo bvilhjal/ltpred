@@ -81,6 +81,15 @@ def _norm_ppf(p):
     return -val if q < 0.0 else val
 
 
+@_jit
+def _mixture_splits(prevalences):
+    """Match the scalar PA split exactly, including its last bit."""
+    splits = np.empty(prevalences.size, dtype=np.float64)
+    for i in range(prevalences.size):
+        splits[i] = -_norm_ppf(prevalences[i])
+    return splits
+
+
 def norm_cdf(x):
     """Vectorised standard-normal CDF (SciPy ``ndtr``); accepts scalars or arrays."""
     return ndtr(np.asarray(x, dtype=float))

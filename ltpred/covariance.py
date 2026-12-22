@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._validation import reject_masked
+from ._validation import phenotype_names, reject_masked
 
 __all__ = ["Covmat", "get_relatedness", "construct_covmat_single",
            "construct_covmat_multi", "kinship_from_pedigree",
@@ -133,7 +133,10 @@ _SHARED_DNA = {
 
 
 def get_relatedness(s1: str, s2: str, h2: float) -> float:
-    """Return shared-DNA fraction times ``h2`` for role labels ``s1`` and ``s2``.
+    """Return the liability covariance for role labels ``s1`` and ``s2``.
+
+    For distinct roles this is their shared-DNA fraction times ``h2``.
+    A self-pair returns 1 for a full liability or ``h2`` for ``g``.
 
     Roles cover the proband (``o``), genetic target (``g``), parents,
     siblings, grandparents, half-sibs, avuncular relatives and children
@@ -420,10 +423,7 @@ def construct_covmat_multi(fam_vec: Sequence[str] | None = ("m", "f", "s1", "mgm
             "genetic_corrmat, full_corrmat and h2_vec are incoherent: "
             "full_corrmat - D @ genetic_corrmat @ D must be positive "
             f"semi-definite (minimum eigenvalue {min_env_eig:.3g})")
-    if phen_names is None:
-        phen_names = [f"phenotype{p + 1}" for p in range(n_pheno)]
-    elif len(phen_names) != n_pheno:
-        raise ValueError("phen_names length must match number of phenotypes")
+    phen_names = phenotype_names(phen_names, n_pheno)
 
     fam_roles = _expand_family(list(fam_vec) if fam_vec is not None else None,
                                add_ind)
@@ -467,7 +467,7 @@ def construct_covmat_multi(fam_vec: Sequence[str] | None = ("m", "f", "s1", "mgm
                                                    else full_corrmat[p1, p2])
 
     roles = fam_roles * n_pheno
-    return Covmat(cov, roles, phen_names=list(phen_names))
+    return Covmat(cov, roles, phen_names=phen_names)
 
 
 def _id_column(values, name):
@@ -677,7 +677,9 @@ def construct_covmat_from_kinship(A: ArrayLike, h2: float, target: int = 0,
 
     Forms ``V = h2 A + c2 C + m2 M + e2 I`` and scales full liabilities to
     unit variance. With ``add_ind``, prepends the target genetic coordinate on
-    the same scale, indexed by ``target``. Rows are ``g, o_0, ..., o_{n-1}``.
+    the same scale, indexed by ``target``. The added row is ``g``. In the
+    original kinship order the target is ``o`` and each other row ``i`` is
+    labelled ``rel<i>``, using its zero-based index.
     Nonzero environmental components require explicit symmetric PSD matrices
     ``c_kernel`` and ``m_kernel``, respectively, with unit diagonals.
     The register driver reserves ``_certified_psd`` for matrices it builds.

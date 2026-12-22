@@ -23,7 +23,7 @@ from numpy.typing import ArrayLike
 from scipy.linalg import qr
 
 from ._numba import _jit, _jit_parallel, prange
-from ._mathfun import _norm_cdf, _norm_ppf, norm_ppf
+from ._mathfun import _norm_cdf, _norm_ppf, _mixture_splits
 from .covariance import _PD_CERTIFIED
 from .gibbs import _as_bounds
 from ._validation import reject_masked, reject_non_real, validate_bounds, validate_mixture_inputs
@@ -252,7 +252,9 @@ def _tnorm_mixture(mu, var, lower, upper, K_i, K_pop):
         return _tnorm_moments_loc(mu, sd, lower, upper)
     if K_i == 0.0 and lower == -math.inf:
         return mu, var
-    split = -_norm_ppf(K_pop)               # lifetime threshold thr_pop
+    # NumPy 2 can otherwise do both quantile arithmetic and comparisons
+    # at float32 precision on the non-JIT path, unlike validation.
+    split = -np.float64(_norm_ppf(np.float64(K_pop)))
     if lower != upper and lower >= split:
         return _tnorm_moments_loc(mu, sd, lower, math.inf)
     # Use survival differences for a finite lower bound in the right tail:
@@ -520,7 +522,7 @@ def _check_pin_support(cov, lowers, uppers, K_is, K_pops):
     effective_upper[future] = np.inf
     # Without remaining incidence the kernel truncates at the lifetime split.
     lifetime_control = mixture & ~future
-    effective_upper[lifetime_control] = -norm_ppf(K_pops[lifetime_control])
+    effective_upper[lifetime_control] = _mixture_splits(K_pops[lifetime_control])
     keys = pins.view(np.dtype((np.void, pins.shape[1]))).ravel()
     _, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
     # Sorted grouping as in `_pa_reduced_nomix`: one pass instead of a scan of
@@ -616,9 +618,8 @@ def _condition_pins(cov, retained, pinned, values, cache=None):
     full_pd = None
     for j in np.flatnonzero(diag <= tolerance):
         # A tiny Schur remainder alone does not imply determinism. Check the
-        # original augmented correlation block: a positive Cholesky residual
-        # retains even a genuinely tiny conditional variance. Only a singular
-        # augmented block establishes a numerical support constraint.
+        # original augmented correlation block. Even a positive pivot can
+        # be a rounding artefact of converting covariances to correlations.
         original_var = cov[retained[j], retained[j]]
         augmented = np.empty((len(pinned) + 1, len(pinned) + 1))
         augmented[:-1, :-1] = 1.0 if len(pinned) == 1 else block
@@ -646,6 +647,18 @@ def _condition_pins(cov, retained, pinned, values, cache=None):
                 support_tolerance = (64 * np.finfo(float).eps * len(augmented)
                                      * max(1.0, eigenvalues[-1]))
                 deterministic = eigenvalues[0] <= support_tolerance
+            elif joint_chol[-1, -1] ** 2 <= 64 * np.finfo(float).eps * len(augmented):
+                # Test an exact linear identity in the supplied units. For
+                # example, dividing both copies of a variance-1/2 variable
+                # by sqrt(1/2) can make its correlation just less than one.
+                raw = cov[pinned[:, None], pinned]
+                rhs = cov[pinned, retained[j]]
+                beta = np.linalg.solve(raw, rhs)
+                # Even an exact sum can solve to (1, 1 - eps). Try that
+                # integer identity too, requiring exact equality in both
+                # equations rather than rounding a small variance to zero.
+                deterministic = any(rhs @ b == original_var and np.array_equal(raw @ b, rhs)
+                                    for b in (beta, np.rint(beta)))
         if deterministic:
             conditional[j, :] = conditional[:, j] = 0.0
         else:

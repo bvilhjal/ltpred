@@ -155,3 +155,11 @@ class TestThresholdIntegration:
         assert upper[1] == pytest.approx(expected, abs=1e-10)
         assert np.isnan(K_i[0]) and np.isnan(K_pop[0])
         assert K_pop[1] == pytest.approx(0.9, abs=1e-12)
+
+
+@pytest.mark.parametrize("estimator", [kaplan_meier_cip, aalen_johansen_cip])
+def test_entry_at_event_is_outside_risk_set(estimator):
+    # At age 10 one of two people at risk has the event. The third person
+    # enters at 10 and contributes only after that age.
+    curve = estimator([0, 0, 10], [10, 20, 20], [1, 0, 0])
+    assert curve.values[0] == pytest.approx(.5)

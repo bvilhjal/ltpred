@@ -42,8 +42,9 @@ class Family:
     """A proband and their relatives, keyed by ``fam_id``.
 
     ``members`` should include the proband's own status as role ``o`` plus any
-    relatives; the estimator inserts the missing ``g`` (and ``o``, if absent)
-    with uninformative ``(-inf, inf)`` bounds."""
+    relatives. The estimator adds the genetic coordinate ``g``. A family
+    without personal IDs may omit ``o`` for an unobserved proband. With IDs,
+    supply ``o`` explicitly, using ``(-inf, inf)`` for an unobserved status."""
     fam_id: object
     members: list = field(default_factory=list)
 

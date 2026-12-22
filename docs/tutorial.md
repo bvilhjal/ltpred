@@ -272,7 +272,7 @@ print(f"inference status: {joint.inference_status}")
 simulated liability correlation 0.1551 (target 0.1511)
   h2 trait 1  fitted +0.4314 ± 0.0500   truth +0.35   (1.63 SE)
   h2 trait 2  fitted +0.4137 ± 0.0355   truth +0.40   (0.39 SE)
-  rg          fitted +0.5434 ± 0.0760   truth +0.50   (0.57 SE)
+  rg          fitted +0.5435 ± 0.0760   truth +0.50   (0.57 SE)
   residual re fitted -0.4432 ± 0.1651   truth -0.35   (0.56 SE)
 inference status: interior_cluster_sandwich
 ```

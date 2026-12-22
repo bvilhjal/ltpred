@@ -747,3 +747,84 @@ def test_deep_register_dense_path_matches_pedigree_oracle(monkeypatch):
     monkeypatch.setattr(pipeline, "_dense_relationships", check)
     estimate_liabilities(**kwargs)
     assert calls == [True]
+
+
+def test_prediction_calendar_ties_are_unit_invariant():
+    # The same entry and diagnosis, first in tenths of a year, then years.
+    def score(unit, shift=0.):
+        return _register(use="prediction", status=[1, 1], index_time=[20151 / unit],
+                         birth_time=[19802 / unit, 19502 / unit],
+                         age=[349 / unit + shift, 649 / unit + shift],
+                         age_entry=[0, 649 / unit + shift], cip_ages=[0, 1000 / unit])
+    with pytest.warns(UserWarning, match="already diagnosed"):
+        exact = score(1)
+    with pytest.warns(UserWarning, match="already diagnosed"):
+        decimal = score(10)
+    assert decimal.proband_state[0] == "prevalent_case"
+    assert decimal.n_conditioned[0] == 1
+    np.testing.assert_allclose(decimal.est, exact.est, atol=1e-14)
+    later = score(10, 1 / 365.25)
+    assert later.proband_state[0] == "disease_free_and_followed"
+    assert later.n_conditioned[0] == 0
+
+
+def test_prediction_ties_near_calendar_origin():
+    # The origin lies between birth and diagnosis. Adding the first two
+    # numbers rounds up for the case and down for the censored control.
+    with pytest.warns(UserWarning, match="already diagnosed"):
+        result = _register(ids=["o", "m"], probands=["o", "m"], use="prediction",
+                           status=[1, 0], birth_time=[-34.8, -64.7],
+                           age=[34.9, 64.8], index_time=[.1, .1])
+    np.testing.assert_array_equal(result.proband_state,
+                                  ["prevalent_case", "disease_free_and_followed"])
+
+
+def test_mixed_id_types_have_stable_sibling_order():
+    def score(sibs):
+        return _register(ids=["o", *sibs, "f", "m"], father=["f"]*3 + [None]*2,
+                         mother=["m"]*3 + [None]*2, status=[0]*5, use="prediction",
+                         age=[60, *[30 if i == 21 else 40 for i in sibs], 85, 80],
+                         birth_time=[1980, *[1970 if i == 21 else 1975 for i in sibs], 1945, 1950],
+                         index_time=[2020], h2=.75, cip_ages=[0, 25, 40, 80],
+                         cip_values=[0., .01, .22, .4], k_pop=.4)
+    a, b = score([21, "21"]), score(["21", 21])
+    np.testing.assert_array_equal(a.est, b.est)
+    np.testing.assert_array_equal(a.var, b.var)
+
+
+@pytest.mark.parametrize("bad", ["birth_time", "index_time", "units", "us", "ns"])
+def test_calendar_dates_checked_before_float_conversion(bad):
+    dates = dict(birth_time=np.array(["1980-01-01", "1950-01-01"], dtype="datetime64[D]"),
+                 index_time=np.array(["2015-01-01"], dtype="datetime64[D]"))
+    opts = dict(use="prediction", status=[0, 1], age=[18000, 26000],
+                age_entry=[0, 25500], cip_ages=[0, 36525])
+    assert _register(**dates, **opts).n_conditioned[0] == 0
+    if bad == "units":
+        dates["index_time"] = dates["index_time"].astype("datetime64[s]")
+    elif bad in ("us", "ns"):
+        dates = {key: value.astype(f"datetime64[{bad}]") for key, value in dates.items()}
+    else:
+        dates[bad][-1] = "NaT"
+    with pytest.raises(ValueError, match="birth_time|index_time"):
+        _register(**dates, **opts)
+
+
+def test_calendar_precision():
+    # Keep the precision of the supplied dates when widening to float64.
+    with pytest.warns(UserWarning, match="already diagnosed"):
+        out = _register(use="prediction", birth_time=np.array([1980.3, 1950.3], np.float32),
+                        index_time=np.array([2015.1], np.float32), status=[1, 1],
+                        age=np.array([34.8, 64.8], np.float32))
+    assert out.proband_state[0] == "prevalent_case" and out.est[0] > 0
+
+
+@pytest.mark.parametrize("kind", ["ticks", "duration"])
+def test_calendar_rejects_ambiguous_units(kind):
+    b = 2**53
+    dates = dict(birth_time=[b, b-20], index_time=[b+40], age=[40, 61])
+    if kind == "duration":
+        dates = dict(birth_time=np.array(["1980", "1950"], dtype="datetime64[D]"),
+                     index_time=np.array(["2015"], dtype="datetime64[D]"),
+                     age=np.array([2000, 3700], dtype="timedelta64[W]"))
+    with pytest.raises(ValueError, match="time|unit"):
+        _register(use="prediction", status=[0, 1], age_entry=[0, 61], **dates)

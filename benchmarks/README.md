@@ -114,80 +114,32 @@ retain `results.json`, the provenance record and the run log together.
 
 ## Scripts
 
-Rows marked *research* import checkout-only APIs from `research/`; those APIs
-are not installed as part of `ltpred`. Each script's module docstring gives its
-design and arms; `--help` lists its flags. The tables group scripts by the
-question they answer; the RESULTS.md section order is historical and does not
-follow these groups. Scripts whose Output is `stdout` archive no artifact.
+Use the [benchmark manifest](MANIFEST.md#score-accuracy-calibration-and-robustness)
+to find each script, its question, outputs, results and known limitations.
+Each module docstring gives the design and `--help` lists its flags.
+Scripts that import `research/` require a checkout. Standard output alone
+leaves no archived artifact.
 
+**Choosing a run**
 
-**Score accuracy, calibration and robustness**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_accuracy.py` | Gibbs vs PA corr(estimate, true g), calibration slope, RMSE and effective-N proxy over h² × prevalence × structure | `bench_accuracy.csv` |
-| `bench_calibration.py` | calibration slope/intercept and decile curve; effect of a wrong assumed h² | `bench_calibration.csv` |
-| `bench_misspecification.py` | calibration and ranking under heavy tails, assortative mating, unmodelled C, wrong prevalence | stdout |
-| `bench_pa_robustness.py` | PA–Gibbs agreement on stressful pedigrees and fold-order sensitivity, three seeds per cell | `bench_pa_robustness.csv` |
-| `bench_pafgrs_mixture.py` | PA-FGRS mixture under threshold-crossing, stochastic and liability-dependent onset; paired contrasts | `bench_pafgrs_mixture.csv` |
-
-**GWAS association gains**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_gwas_power.py` | classic LT-FH independent-SNP causal-NCP ratio, power and λ_GC vs case/control (`--plink` for HAPNEST real LD) | `bench_gwas_power.csv` |
-| `bench_ltfhpp_personalization.py` | integrated LT-FH++ association simulation (age/sex/cohort CIP, mortality, ascertainment) with a matched ADuLT arm and a sex-isolation panel | `bench_ltfhpp_personalization.csv` |
-| `bench_confounding.py` | λ_GC under a secular prevalence trend, cohort-blind vs cohort-aware thresholds | `bench_confounding.csv` |
-| `bench_pgs_comparison.py` | PGS baseline and the PGS + LT-FH joint model with a train/test split and cross-fitted OLS (`--pgs-backend ldpred3` optional) | `bench_pgs_comparison.csv` |
-
-**Fitting h² and variance components**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_fit_heritability.py` | independent-cohort bias and SD, or repeat-seed SD versus RMS `h2_se` at K = 0.01 (`--fixed-cohort`) | `bench_fit_heritability.csv` or `bench_fit_heritability_fixed.csv` |
-| `bench_variance_components.py` | recovery of A and C by `fit_variance_components`, boundary behaviour, precision vs N | `bench_variance_components.csv` |
-| `bench_pairwise_multi.py` | joint h²/rg/re recovery, cluster-SE coverage, shared C/M, MCAR, IPW and correlation nulls; [development evidence](results/2026-09-16-joint-pairwise/README.md) | source snapshot + replicate/summary JSON in `--output` directory |
-| `bench_pairwise_recovery.py` | `fit_pairwise` recovery of A/C/M, sandwich-SE calibration, coverage, boundary pinning | `bench_pairwise_recovery.csv` |
-| `bench_shared_env.py` | value of modelling C (ignore-C vs fit A+C vs oracle); panel (c) end-to-end `c2`/`m2` wiring | `bench_shared_env.csv` |
-| `bench_couple_env.py` | recovery of A+M and the C-vs-M omission contrast | `bench_couple_env.csv` |
-| `bench_ascertainment.py` | *research (arm C):* what the moment fitters return on selected samples and what IPW recovers (`--h2 0 --tag _h2null --arms h2 mechanism --structures nuclear --n-fam 10000 --n-iter 1500 --burn-in 500` for the h² = 0 cell) | `bench_ascertainment*.csv` |
-| `bench_inference_calibration.py` | *research:* component-test Type-I error, bootstrap coverage, MCEM SEs, `test_genetic_correlation` null (`--parts`) | stdout, optional per-dataset CSV (`--out benchmarks/bench_inference_calibration.csv`) |
-
-**Research-model fits**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_genetic_correlation.py` | *research:* `fit_genetic_correlation` bias and SD including the null; panel (c) `fit_genetic_factor` loadings and `srmr` | `bench_genetic_correlation.csv` |
-| `bench_aod_decay.py` | *research:* onset-age-dependent r_g fitting; panel (d), on by default (`--no-robustness` skips it), adds a wrong-kernel arm and unmodelled C | `bench_aod_decay.csv` |
-| `bench_covariance_extensions.py` | *research:* sex-limited covariance vs sex-specific thresholds (a); direct-effect scoring under genetic nurture (b) | `bench_sex_limitation.csv`, `bench_nurture.csv` |
-
-**End-to-end pipelines and input handling**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_cip_estimation.py` | KM/AJ curve recovery, delayed entry, competing mortality, CIP-to-score check | `bench_cip_estimation.csv` |
-| `bench_tetrachoric.py` | tetrachoric relative-pair correlations and the Falconer diagnostic | `bench_tetrachoric.csv` |
-| `bench_liability_scale.py` | probit residual-scale variance and observed ↔ liability transformations | `bench_liability_scale.csv` |
-| `bench_pedigree_inference.py` | pedigree extraction fidelity, kinship vs role-grammar scoring, extraction throughput | `bench_pedigree_inference.csv` |
-| `bench_register_pipeline.py` | public trio-register pipeline: accuracy, CIP and calendar-prospective arms, AUC, calibration, throughput | `bench_register_pipeline.csv` |
-| `bench_fh_prediction.py` | registry simulation: classic vs personalised family bounds, family-free ADuLT cohort span, onset-encoding ablation (panel (e)) | `bench_fh_prediction.csv` |
-
-**Cross-package and computational**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_ltfhplus_compare.py` | **opt-in** lock against LTFHPlus Gibbs and LTFGRS PA **and Gibbs** (the Gibbs arm needs LTFGRS ≥ 1.2.0; older installs skip it): scores, per-family time, fold times, isolated peak RSS (exits 2 without R or LTFHPlus) | `bench_ltfhplus_compare*.csv` |
-| `bench_personalised_compare.py` | **opt-in** lock on the LT-FH++ features beyond the classic bounds: age-CIP personalised intervals/pins vs LTFHPlus Gibbs, and the PA-FGRS censoring mixture vs LTFGRS `useMixture=TRUE` under each package's own input encoding (exits 2 without R, LTFHPlus or LTFGRS) | `bench_personalised_compare.csv` |
-| `bench_scaling.py` | wall-clock scaling with #families and family size; families/s and speed-up | `bench_scaling.csv` |
-| `bench_quadrature.py` | the quadrature engine on its own scope: accuracy vs PA/Gibbs (quadrature as the near-exact reference) and per-family cost | `bench_quadrature.csv` |
-| `bench_population_scale.py` | cohort-scale throughput of the register pipeline (10k/50k/200k probands) and array PA (350k rows), the same-shape number as published scaling claims | `bench_population_scale.csv` |
-| `bench_time_memory.py` | matched package versions: first-call and warm runtime, process RSS and call-allocation peaks for graph construction, PA batching and register scoring, with exact output agreement | JSON capsule (`--output`) |
-
-**Verification**
-
-| Script | Measures | Output |
-|---|---|---|
-| `bench_flip_checks.py` | four deliberate degradations (Gibbs draws ÷10, permuted score, wrong h², shuffled relatives) that the suite's own metrics must flag; exits 1 if any check fails to notice | `bench_flip_checks.csv` |
+- For association, `bench_gwas_power.py --plink` uses HAPNEST LD.
+  `bench_ltfhpp_personalization.py` includes a matched ADuLT arm and a
+  separate sex contrast. For PGS, `--pgs-backend ldpred3` is optional.
+- For fitting, `bench_fit_heritability.py --fixed-cohort` varies the seed
+  at K = 0.01 to compare Monte Carlo SD with RMS `h2_se`. The default
+  varies cohorts. For joint fitting see the
+  [development evidence](results/2026-09-16-joint-pairwise/README.md).
+- To reproduce the zero-heritability ascertainment cell, use
+  `bench_ascertainment.py --h2 0 --tag _h2null --arms h2 mechanism --structures nuclear --n-fam 10000 --n-iter 1500 --burn-in 500`.
+  `bench_inference_calibration.py` takes `--parts` and an optional `--out`
+  CSV. `bench_aod_decay.py --no-robustness` skips the wrong-kernel and
+  unmodelled-C panel.
+- The two R comparisons are opt-in. The classic comparison needs R
+  and LTFHPlus, with LTFGRS ≥ 1.2.0 for its Gibbs arm. The personalised
+  comparison needs both packages. Missing required software gives exit 2.
+- `bench_flip_checks.py` tests sensitivity to fewer Gibbs draws, a
+  permuted score, incorrect h² and shuffled relatives. It exits 1 if
+  any degradation goes undetected.
 
 **Time contract for the R-package locks.** Every arm in `bench_ltfhplus_compare.py`
 and `bench_personalised_compare.py` warms up on the **full** family set and then

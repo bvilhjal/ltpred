@@ -268,6 +268,58 @@ def _fit_single_row(threshold, coefficient, cells, cap, maxiter, tol):
     return np.array([fraction]), int(result.iterations)
 
 
+def _refine_fit(x, evaluate, margin, tangent, tol, remaining):
+    """Check stationarity in parameter units along joint directions.
+
+    A small score in every coordinate can hide a large Newton correction
+    along a weak contrast. Use the full observed curvature on the already
+    tabulated pairs. The minimum constraint slack is concave, so linear
+    interpolation to zero slack gives a feasible fraction of a trial step.
+    A solver can stop on the wrong face. Try the full step first, then
+    restrict the solve to free directions if that step is infeasible.
+    """
+    terms = evaluate(x)
+    used = 0
+    while len(x) > 1:
+        value, gradient, hessian, _ = terms
+        gap = margin(x)
+        step = None
+        if np.linalg.eigvalsh(hessian)[0] > 0:
+            step = np.linalg.solve(hessian, gradient)
+        on_face = gap <= 1e-10
+        if on_face and (step is None or margin(x - step) < 0):
+            directions = tangent(x)
+            if not directions.shape[1]:
+                break
+            gradient = directions.T @ gradient
+            hessian = directions.T @ hessian @ directions
+            if np.linalg.eigvalsh(hessian)[0] <= 0:
+                break
+            step = directions @ np.linalg.solve(hessian, gradient)
+            if np.max(np.abs(step)) <= max(1e-5, 10 * math.sqrt(tol)):
+                break
+        if step is None:
+            break  # No positive information matrix. Withhold the sandwich SE.
+        if not np.all(np.isfinite(step)):
+            raise RuntimeError("pairwise optimization failed its joint score check")
+        if np.max(np.abs(step)) <= max(1e-8, tol):
+            break
+        end = margin(x - step)
+        fraction = gap / (gap - end) if end < 0 and not on_face else 1.
+        while True:
+            if used >= remaining or fraction < np.finfo(float).eps:
+                raise RuntimeError("pairwise optimization failed its joint score check")
+            candidate = x - fraction * step
+            used += 1
+            if margin(candidate) >= 0:
+                trial = evaluate(candidate)
+                if trial[0] <= value + 16 * np.finfo(float).eps * max(1., abs(value)):
+                    break
+            fraction *= .5
+        x, terms = candidate, trial
+    return x, terms, used
+
+
 def _fit_simplex(threshold, design, counts, cap, maxiter, tol):
     """Minimise the scaled composite loss on the component simplex."""
     p = design.shape[1]
@@ -326,7 +378,8 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
 
     Fractions are nonnegative and sum to at most ``1 - eps``. ``maxiter`` and
     ``tol`` control the bracketed root solver for a single relationship contrast
-    and parameter, or SLSQP and its stationarity check otherwise. Failures
+    and parameter, or SLSQP and its stationarity checks otherwise. Joint
+    fits use likelihood curvature along free directions to refine weak contrasts. Failures
     raise. Interior fits return family-cluster sandwich SEs. Boundaries and
     insufficient information withhold them with a warning.
     """
@@ -356,7 +409,17 @@ def fit_pairwise(families: Sequence, *, components: Sequence[str] = ("A",),
         values, n_iter = _fit_single_row(threshold, design[0, 0], counts[0], cap, maxiter, tol)
     else:
         values, n_iter, scale, step_scale = _fit_simplex(threshold, design, counts, cap, maxiter, tol)
-    value, gradient, hessian, cell_scores = _criterion(values, threshold, design, counts)
+    def tangent(x):
+        # A zero component stays fixed. At the total-variance cap, the
+        # remaining coordinates can trade mass only in opposite directions.
+        free = np.eye(len(x))[:, x > 1e-10]
+        return free[:, 1:] - free[:, :1] if cap - x.sum() <= 1e-10 else free
+
+    values, terms, refinements = _refine_fit(
+        values, lambda x: _criterion(x, threshold, design, counts),
+        lambda x: min(x.min(), cap - x.sum()), tangent, tol, maxiter - n_iter)
+    value, gradient, hessian, cell_scores = terms
+    n_iter += refinements
     boundary_tol = max(1e-7, 10 * tol)
     at_boundary = bool(np.any(values <= boundary_tol) or cap - values.sum() <= boundary_tol)
     # Solver success alone is not a numerical certificate. Check the simplex

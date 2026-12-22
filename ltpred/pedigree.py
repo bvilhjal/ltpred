@@ -213,7 +213,10 @@ def _extract_pedigree(graph: ParentGraph, proband: object, start: int,
                 degree[j] = step
                 queue.append(j)
 
-    members = sorted(degree, key=lambda j: (degree[j], str(graph.ids[j])))
+    # A number and its text representation can name distinct relatives.
+    # PA visits them in this order, independent of register row order.
+    members = sorted(degree, key=lambda j: (degree[j], str(graph.ids[j]),
+                                            type(graph.ids[j]).__name__))
     members.remove(start)
     members = [start] + members
     id_at = [graph.ids[j] for j in members]

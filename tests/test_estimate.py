@@ -1423,3 +1423,14 @@ def test_member_cache_skips_canonical_ids_and_honours_reassignment():
     other.pid = b"ABC"
     with pytest.raises(ValueError, match="more than once"):
         estimate_liability([family], .5)
+
+
+def test_multitrait_names_follow_series_order():
+    names = pytest.importorskip("pandas").Series(["B", "A"]).sort_values()
+    f = Family(1, [Member("o", [2., 1.], [2., 1.])])
+    result = estimate_liability([f], [.3, .5], genetic_corrmat=np.eye(2),
+                                full_corrmat=np.eye(2), phen_names=names)
+    # Independent traits, E[g | L] = h2 L.
+    for name, h2, pin in zip(("A", "B"), (.3, .5), (2., 1.)):
+        assert result.est["genetic_" + name][0] == pytest.approx(h2 * pin)
+        assert result.var["genetic_" + name][0] == pytest.approx(h2 * (1 - h2))

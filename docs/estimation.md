@@ -317,11 +317,14 @@ est, var = estimate_liability_pa_batches(
     h2=0.5)
 ```
 
-Gibbs seeds by global row position, so any chunking is bit-identical to the
-one-shot call. PA agrees to rounding. An in-memory chunked array still holds
+Gibbs derives each row's stream from its global position and an integer
+seed. With the same seed, row order and settings, any partition gives
+bit-identical results to the one-shot call. `seed=None` selects fresh
+streams. PA agrees to rounding. An in-memory chunked array still holds
 all bounds; use an iterator or memmap with `*_batches` to avoid that. Mixture
 validation is global for `*_chunked` and per batch for `*_batches`.
-`estimate_liability_gibbs_batches` uses the same global-row seed rule.
+`estimate_liability_gibbs_batches` retains posterior variances only when
+`return_var=True`.
 
 **Shape and memory.** `lower` and `upper` are `(n_families, len(roles))` and
 column `j` matches `roles[j]`; `g` is added internally. Encode an absent or

@@ -3,8 +3,9 @@
 ``*_chunked`` slices in-memory bound arrays; ``*_batches`` consumes iterators
 of ``(lower, upper)`` or ``(lower, upper, K_i, K_pop)`` blocks (mappings also
 work). Outputs concatenate in input order and retain only O(F) summaries.
-PA is unchanged up to rounding. Gibbs seeds by global row offset, so results
-are bit-identical to the unchunked call for any partition.
+PA is unchanged up to rounding. With the same integer seed, row order
+and settings, Gibbs seeds by global row offset and matches an unchunked
+call bit for bit. Omitting the seed selects fresh streams.
 """
 
 from __future__ import annotations
@@ -239,7 +240,8 @@ def estimate_liability_gibbs_batches(roles: Sequence[str],
             tol, n_sim, burn_in, max_rounds, c2=c2, m2=m2)
         est_parts.append(e[:, 0])
         se_parts.append(s[:, 0])
-        var_parts.append(v[:, 0])
+        if return_var:
+            var_parts.append(v[:, 0])
         start += n
     if not est_parts:
         empty = _empty_bounds(roles)
@@ -251,7 +253,8 @@ def estimate_liability_gibbs_batches(roles: Sequence[str],
     else:
         est = np.concatenate(est_parts)
         se = np.concatenate(se_parts)
-        var = np.concatenate(var_parts)
+        if return_var:
+            var = np.concatenate(var_parts)
     _warn_unconverged({name: se}, [name], tol, max_rounds, est.shape[0])
     if return_var:
         return est, se, var

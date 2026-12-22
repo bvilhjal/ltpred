@@ -241,11 +241,11 @@ After burn-in, stream sums, squares and batch means ($b=\max(\lfloor\sqrt{n}\rfl
 store no draws. **G6.** Repeat rounds of fresh chains for unconverged families,
 pooling sums, until every batch-means SE is at most `tol` or `max_rounds` is
 reached (then warn). This is a Monte Carlo precision criterion, not a mixing
-certificate: batch means can miss slow exploration. Family seeds are fixed by the family's global index, so a
-result depends only on its own records, its seed and the covariance row order
-(object API: that of the first family with its role set): thread scheduling,
-chunking and the other families' bounds do not change it (chunked Gibbs is
-bit-identical to the array call; chunked PA agrees to rounding).
+certificate. Batch means can miss slow exploration. With a fixed integer
+seed, family seeds follow global row order. For fixed records, sampler
+settings and covariance order, thread scheduling and chunk boundaries
+leave Gibbs results bit-identical. The object API takes the covariance
+order from the first family with the role set. Chunked PA agrees to rounding.
 
 **Algorithm P (Pearson–Aitken; `ltpred.pearson_aitken`).** Selecting coordinate
 $i$ from $N(m_i,v_i)$ to moments $(m^\star,v^\star)$ updates the others by
@@ -328,8 +328,10 @@ the per-proband observation counts and call-level diagnostics.
 
 **Algorithm H (moment fit; `ltpred.fit`).** For
 $\Sigma=\sum_c\theta_cK_c+(1-\sum\theta)I$: **H1.** Check non-overlapping IDs,
-common thresholds and the case-rate screen. **H2.** Form the within-family pair
-design and check its rank. **H3.** Initialise $\theta$ and the chains. **H4.**
+common thresholds and the case-rate screen. **H2.** Skip wholly unobserved
+families. Check that the jointly observed pairs identify the components.
+In a partially observed family, retain the unobserved members for Gibbs
+augmentation and the weighted regression. **H3.** Initialise $\theta$ and the chains. **H4.**
 Advance each family's latent-liability chain by `inner_sweeps` Gibbs sweeps.
 **H5.** Update $\theta$ by the (weighted) Haseman–Elston regression of
 $\ell_i\ell_j$ on the kernel entries. **H6.** Clip each component to $[\epsilon,1-\epsilon]$.
@@ -343,7 +345,9 @@ See [rare traits and sampling uncertainty](inference.md#fitting-heritability-fro
 **L1.** Screen as in H1. **L2.** Tabulate jointly observed within-family pairs
 into weighted $2\times2$ tables keyed by their kernel row. **L3.** Evaluate the
 composite likelihood from bivariate-normal cell probabilities. **L4.** Maximise
-under the non-negativity and residual constraints and certify stationarity.
+under the non-negativity and residual constraints. Check the joint Newton
+step using the full Hessian. If this step cannot leave a boundary
+feasibly, refine along it. Check the constrained score at the returned point.
 **L5.** Report the family-cluster sandwich $H^{-1}JH^{-1}$, only for interior
 fits with more families than parameters, a positive-definite Hessian and
 full-rank centred score covariance. Withhold SEs if these checks fail or the

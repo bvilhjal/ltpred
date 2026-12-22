@@ -30,7 +30,8 @@ from .gibbs import (gibbs_params, _gibbs_round, _exact_gibbs_rows, _as_bounds, _
 from .pearson_aitken import (pa_estimate_batched, _tnorm_moments_loc,
                              _pa_kernel_mixture, _pa_reduced_nomix)
 from ._numba import _jit
-from ._validation import reject_masked, reject_non_real, validate_bounds, validate_mixture_inputs
+from ._validation import (phenotype_names, reject_masked, reject_non_real,
+                          validate_bounds, validate_mixture_inputs)
 from .family import _member_pid_key, _proband_pid
 from ._results import _TableExport
 
@@ -619,20 +620,7 @@ def _estimate_liability_multi(families, h2_vec, genetic_corrmat, full_corrmat,
     """
     h2_vec = np.asarray(h2_vec, dtype=float)
     n_pheno = len(h2_vec)
-    if phen_names is None:
-        phen_names = [f"phenotype{p + 1}" for p in range(n_pheno)]
-    elif len(phen_names) != n_pheno:
-        raise ValueError(
-            f"phen_names has {len(phen_names)} names for {n_pheno} traits; "
-            "give one name per heritability")
-    elif isinstance(phen_names, str) or any(not isinstance(name, str) for name in phen_names):
-        raise ValueError("phen_names must contain one string per trait")
-    elif len(set(phen_names)) != len(phen_names):
-        # result dicts are keyed by (output, phenotype) name — a duplicate name
-        # would silently collapse two traits' columns onto one key
-        raise ValueError(
-            f"phen_names contains duplicates {phen_names!r}; each phenotype "
-            "needs a distinct name")
+    phen_names = phenotype_names(phen_names, n_pheno)
     groups = _check_unique_roles(families, return_groups=True)
     _assert_nonempty_families(families)
     _validate_multitrait_bounds(families, n_pheno)

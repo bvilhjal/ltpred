@@ -22,7 +22,7 @@ from .covariance import construct_covmat_single, kinship_from_pedigree, _parent_
 from .family import Family, Member, families_from_columns
 from .fit import _component_matrix
 from ._mathfun import norm_cdf, norm_ppf
-from ._validation import reject_masked
+from ._validation import phenotype_names, reject_masked
 from .thresholds import (liability_threshold, convert_liability_to_aoo,
                          prevalence_thresholds, _logistic_cir, _validate_age_curve,
                          _convert_cir_to_age, _validate_cip_curve,
@@ -437,6 +437,7 @@ def pedigree_birth_times(ids: Sequence, father: Sequence, mother: Sequence, *,
     years on simulated pedigrees but refuses generation-skipping matings, so
     this permissive placement for real pedigrees stays here.)
 
+    Warns if there are non-null parent references but none match ``ids``.
     Raises ``ValueError`` on invalid parent records or a generational cycle,
     including a parent and child constrained to the same co-parent generation.
     Unlike `simulate_pedigree`, this consumes no randomness and is deterministic
@@ -447,7 +448,11 @@ def pedigree_birth_times(ids: Sequence, father: Sequence, mother: Sequence, *,
         raise ValueError("base_birth_year must be finite")
     if not np.isfinite(generation_years) or generation_years <= 0:
         raise ValueError("generation_years must be finite and positive")
-    ids, _, sire, dam, _, _ = _parent_links(ids, father, mother)
+    ids, _, sire, dam, children, (unresolved, _) = _parent_links(ids, father, mother)
+    if unresolved and not any(children):
+        warnings.warn(
+            f"None of {unresolved} parent links matched ids. All individuals are "
+            "founders. Check parent ID types and missing values.", UserWarning, stacklevel=2)
     n = len(ids)
     representative = list(range(n))
 
@@ -612,10 +617,11 @@ def simulate_register_liabilities(rng: np.random.Generator, ids: Sequence,
 class FollowupSimulation:
     """Output of `simulate_followup_records`.
 
-    ``age_entry``/``age_exit``/``event`` are the three columns
-    `ltpred.cip.aalen_johansen_cip` and
-    `ltpred.cip.kaplan_meier_cip` consume, with ``event`` coded
-    0 = administratively censored, 1 = diagnosed, 2 = died. ``onset`` and
+    Pass ``age_entry``, ``age_exit`` and ``event`` to
+    `ltpred.cip.aalen_johansen_cip`. Events are 0 for administrative
+    censoring, 1 for diagnosis and 2 for death. For net diagnosis incidence
+    with `ltpred.cip.kaplan_meier_cip`, pass ``event == 1`` only if treating
+    deaths as independent censoring is appropriate. ``onset`` and
     ``death_age`` are the underlying latent times (``inf`` when the event never
     happens), kept so an estimate can be checked against the generating curve.
     ``n_dropped`` counts records removed because ``age_exit <= age_entry``."""
@@ -764,6 +770,8 @@ def simulate_under_LTM_multi(n_families: int = 1000, *,
     ``h2`` lies in (0, 1], ``rg`` and ``residual_re`` in [-1, 1], the shared
     matrices are symmetric PSD, and ``h2 + diag(sib_shared + couple_shared)``
     may not exceed one, so every residual variance is non-negative.
+    If either is zero, the residual correlation is undefined and recorded
+    as NaN. Supply two distinct strings in ``phen_names``.
     """
     for name, value in (("h2", h2), ("pop_prev", pop_prev), ("rg", rg),
                         ("residual_re", residual_re), ("sib_shared", sib_shared),
@@ -773,14 +781,15 @@ def simulate_under_LTM_multi(n_families: int = 1000, *,
     d = len(roles)
     h2 = np.asarray(h2, dtype=float)
     n_traits = h2.size
-    if n_traits != 2:
+    if h2.shape != (2,):
         raise ValueError(
-            f"simulate_under_LTM_multi simulates two traits; got {n_traits}")
-    pop_prev = np.asarray(pop_prev, dtype=float)
-    if pop_prev.size != n_traits:
+            f"simulate_under_LTM_multi simulates two traits; h2 must have shape (2,), got {h2.shape}")
+    phen_names = phenotype_names(phen_names, n_traits)
+    pop_prev = np.array(pop_prev, dtype=float, copy=True)
+    if pop_prev.shape != (n_traits,):
         raise ValueError(
             f"pop_prev must have one prevalence per trait ({n_traits}); got "
-            f"{pop_prev.size}")
+            f"shape {pop_prev.shape}")
     if not np.all(np.isfinite(h2) & (h2 > 0.0) & (h2 <= 1.0)):
         raise ValueError(f"h2 must lie in (0, 1] for every trait; got {h2.tolist()}")
     if not np.all(np.isfinite(pop_prev) & (pop_prev > 0.0) & (pop_prev < 1.0)):
@@ -848,6 +857,7 @@ def simulate_under_LTM_multi(n_families: int = 1000, *,
         roles=roles, phen_names=tuple(phen_names), liabilities=latent,
         status=status, families=families, pop_prev=pop_prev, covmat=sigma,
         truth={"h2": h2.copy(), "rg": float(rg), "sib_shared": s.copy(),
-               "couple_shared": t.copy(), "residual_re": float(residual_re),
+               "couple_shared": t.copy(),
+               "residual_re": float(residual_re) if np.all(e.diagonal() > 0) else np.nan,
                "target_trait_corr": float(g[0, 1] + s[0, 1] + t[0, 1]
                                           + e[0, 1])})

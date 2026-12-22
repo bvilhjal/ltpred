@@ -535,3 +535,15 @@ def test_seed_rng_none_reseeds_both_streams_from_entropy():
     _seed_rng(None)
     unseeded = rtmvnorm_gibbs(np.eye(1), n_sim=30, burn_in=3)
     assert not np.array_equal(unseeded, replay)
+
+
+@pytest.mark.parametrize("path", ["params", "direct", "cached"])
+def test_masked_covariance_is_never_sampled(path):
+    cov = np.ma.array([[1., .6], [.6, 1.]], mask=[[0, 1], [1, 0]])
+    params = gibbs_params(cov.data) if path == "cached" else None
+    with pytest.raises(ValueError, match="masked"):
+        if path == "params":
+            gibbs_params(cov)
+        else:
+            rtmvnorm_gibbs(cov, [-np.inf, 2.], [np.inf, 2.], n_sim=4, burn_in=0,
+                           seed=19, params=params)

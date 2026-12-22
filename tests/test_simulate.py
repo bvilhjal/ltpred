@@ -818,3 +818,28 @@ def test_followup_records_refuse_an_invalid_prevalence(pop_prev):
     with pytest.raises(ValueError, match="pop_prev"):
         simulate_followup_records(np.random.default_rng(0), 10, pop_prev=pop_prev,
                                   mid_point=60., slope=.1)
+
+
+def test_unmatched_parent_join_warns():
+    with pytest.warns(UserWarning, match="parent"):
+        pedigree_birth_times([1, 2, 3], [None, None, "1"], [None, None, "2"])
+
+
+def test_undefined_residual_correlation():
+    a, b = [simulate_under_LTM_multi(3, h2=(.75, .4), residual_re=r, seed=7)
+            for r in (-.9, .9)]
+    np.testing.assert_array_equal(a.liabilities, b.liabilities)
+    assert np.isnan(a.truth["residual_re"]) and np.isnan(b.truth["residual_re"])
+
+
+def test_two_trait_labels_and_prevalences():
+    prev = np.array([.1, .2])
+    sim = simulate_under_LTM_multi(3, seed=1, pop_prev=prev)
+    prev[0] = .8
+    np.testing.assert_array_equal(sim.pop_prev, [.1, .2])
+    for names in (["A"], ["A", "A"], ["A", 2], "AB"):
+        with pytest.raises(ValueError, match="phen_names"):
+            simulate_under_LTM_multi(3, phen_names=names)
+    for key in ("h2", "pop_prev"):
+        with pytest.raises(ValueError, match=key):
+            simulate_under_LTM_multi(3, **{key: np.array([[.2], [.4]])})

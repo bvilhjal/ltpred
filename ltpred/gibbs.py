@@ -162,6 +162,7 @@ def _init_chain(lower, upper, sd0):
 
 def _validate_covmat(covmat):
     """Return ``covmat`` as float64 after validating the Gibbs covariance."""
+    reject_masked(covmat, context="covmat")
     cov = np.ascontiguousarray(covmat, dtype=np.float64)
     if cov.ndim != 2 or cov.shape[0] != cov.shape[1]:
         raise ValueError("covmat must be square")
@@ -196,7 +197,10 @@ def gibbs_params(covmat: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
     symmetric and strictly positive definite. One matrix inverse is reused
     across all coordinates and convergence rounds.
     """
-    cov = _validate_covmat(covmat)
+    return _conditional_params(_validate_covmat(covmat))
+
+
+def _conditional_params(cov):
     Q = np.linalg.inv(cov)
     qdiag = np.diag(Q).copy()
     P = -Q / qdiag[np.newaxis, :]              # P[i,j] = -Q[i,j] / Q[j,j]
@@ -219,6 +223,7 @@ def _validate_params(params, d):
     except (TypeError, ValueError):
         raise ValueError(
             "params must be a (P, sd) pair from gibbs_params") from None
+    reject_masked(P, sd, context="params")
     P = np.asarray(P)
     sd = np.asarray(sd)
     if P.ndim != 2 or P.shape != (d, d) or sd.ndim != 1 or sd.shape != (d,):
@@ -881,13 +886,8 @@ def rtmvnorm_gibbs(covmat: ArrayLike, lower: ArrayLike = -np.inf,
     n_sim = _as_index(n_sim, "n_sim must be a positive integer")
     if n_sim <= 0:
         raise ValueError("n_sim must be a positive integer")
-    cov = (np.ascontiguousarray(covmat, dtype=np.float64)
-           if params is None else _validate_covmat(covmat))
-    if params is None:
-        # ``gibbs_params`` performs the covariance validation in this path.
-        params = gibbs_params(cov)
-    else:
-        params = _validate_params(params, cov.shape[0])
+    cov = _validate_covmat(covmat)
+    params = _conditional_params(cov) if params is None else _validate_params(params, cov.shape[0])
     d = cov.shape[0]
     burn_in = _validate_burn_in(burn_in)
 

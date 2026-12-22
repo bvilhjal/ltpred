@@ -39,7 +39,7 @@
 \author{Bjarni J\'ohann Vilhj\'almsson\\[0.35em]
   {\small Aarhus University and SMARTbiomed}\\[0.35em]
   {\small\texttt{https://github.com/bvilhjal/ltpred}}}
-\date{LTpred v0.8.5 \quad\textperiodcentered\quad 20 December 2026}
+\date{LTpred v0.8.6 \quad\textperiodcentered\quad 22 December 2026}
 
 \input{tables/overview_numbers.tex}
 
@@ -700,12 +700,11 @@ recorded status $d_j$ and diagnosis or exit age $x_j$, write
   \label{eq:calendar-censor}
 \end{equation}
 when $c_{ij}>0$ and $e_j\le c_{ij}$.
-A member with $c_{ij}\le 0$ is not yet born at the landmark and is left out
-of the pedigree search, so a later birth cannot connect the proband to an
-earlier record.
-Birth, index, and attained-age values must share one numeric unit.
-An earlier exit stays an earlier exit. For someone already under follow-up,
-a later diagnosis becomes a control observation at that person's cutoff age.
+The search excludes $c_{ij}\le 0$ so later births cannot connect earlier
+records. Use one numeric time unit, or \texttt{datetime64[D]} dates with ages
+and incidence grids in days. A proband diagnosed at $\tau_i$ counts as
+prevalent, allowing for rounding in birth time plus age. Keep earlier exits.
+For relatives under follow-up, a later diagnosis gives a control at the cutoff.
 Single or stratified supplied CIPs then produce pinned-onset bounds.
 The \texttt{min\_cip} option sets the incidence floor for the liability
 transformation. Supply \texttt{age\_entry} for delayed entry. A relative
@@ -866,15 +865,15 @@ covariance model gives, by total expectation,
                   \mid Z,A\right]=\h_0 A_{ij}.
  \label{eq:augmented-moment}
 \end{equation}
-Known heterogeneous thresholds do not invalidate this identity. They do not,
-by themselves, establish identification or convergence of the implemented
-fixed point either. The shipped fitter and its prevalence screen are validated
-only for a common binary threshold per trait and independent families under
-the declared sampling contract. Personalised bounds and onset pins remain
-outside that supported scope and are refused. Exploratory failures motivated
-this restriction; it is not a necessity of total expectation.
-More sweeps do not remove ascertainment bias, and the fitter gives no sign
-of it: on families selected through an
+Both HE fitters warn when they impute liabilities in partially observed
+families. Including an unobserved mother can change the update. Dropping
+her pair can also bias it if mothers are recorded more often for affected
+children. Only jointly observed pairs can establish identification.
+Known heterogeneous thresholds preserve this identity without guaranteeing
+convergence. The fitters require independent families under the declared
+sampling design and a common binary threshold per trait. They reject
+personalised bounds and onset pins.
+More sweeps cannot remove ascertainment bias. On families selected through an
 affected proband with a \emph{true} $\h$ of zero, \eqref{eq:he}
 returns $\h=1.0$, and a realised case share of $7.6\%$ against an
 asserted $5.0\%$ ($1.51\times$) already inflates $\h$ by $+0.484$

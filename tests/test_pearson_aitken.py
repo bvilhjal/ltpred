@@ -1358,3 +1358,43 @@ def test_pa_both_targets_share_one_fold(monkeypatch, n, mixture):
         np.testing.assert_array_equal(actual.est[name], result.est[name])
         np.testing.assert_array_equal(actual.var[name], result.var[name])
     assert len(launches) <= 1
+
+
+@pytest.mark.parametrize("mix", [False, True])
+@pytest.mark.parametrize("cov,pins", [
+    (np.full((2, 2), .5), [2.]),
+    (np.array([[2., 2., 0.], [2., 3., -1.], [0., -1., 1.]]), [1., 1.]),
+    (np.array([[1., .5, .5], [.5, .5, 0.], [.5, 0., .5]]), [1., 1.]),
+])
+def test_exact_dependent_pins_survive_scale_change(cov, pins, mix):
+    # The first coordinate must equal 2, both for a copy and for G+E.
+    lo, hi = np.array([-np.inf, *pins]), np.array([stats.norm.isf(.1), *pins])
+    ks = np.array([.1] + [np.nan] * len(pins))
+    with pytest.raises(ValueError, match="deterministic"):
+        pa_algorithm(cov, lo, hi, **(dict(K_i=ks, K_pop=ks) if mix else {}))
+    with pytest.raises(ValueError, match="deterministic"):
+        pa_estimate_batched(cov, lo[None], hi[None],
+                            **(dict(K_is=ks[None], K_pops=ks[None]) if mix else {}))
+
+
+def test_mixture_split_uses_kernel_quantile():
+    from ltpred._mathfun import _norm_ppf
+    p = .02
+    split = -_norm_ppf(p)
+    # SciPy's split is one ulp higher here. With no remaining incidence a
+    # lower bound at the kernel split leaves no continuous control support.
+    with pytest.raises(ValueError, match="lower <"):
+        pa_algorithm([[1.]], [split], [3.], K_i=[p], K_pop=[p])
+    lo = np.nextafter(split, -np.inf)
+    mean, var = pa_algorithm([[1.]], [lo], [3.], K_i=[p], K_pop=[p])
+    assert lo <= mean <= split
+    assert var == pytest.approx((split - lo)**2 / 12, rel=1e-12, abs=0.)
+
+
+@pytest.mark.parametrize("p,lower", [(.02, 2.0537488), (.4, .25334707)])
+def test_float32_lifetime_control(p, lower):
+    p, lower = np.float32(p), np.float32(lower)
+    k = np.array([[p]])
+    mean, _ = pa_estimate_batched([[1.]], np.array([[lower]]), np.array([[3.]], np.float32),
+                                  K_is=k, K_pops=k)
+    assert float(lower) <= mean[0] <= stats.norm.isf(float(p))
