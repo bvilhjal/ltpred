@@ -16,7 +16,7 @@ env:
   # phensim (the [sim] extra) draws register pedigrees and Mendelian genetic
   # values. It is on PyPI since 1.0.0, but pinned to this exact revision so
   # every job that runs ltpred's code installs the same simulator.
-  PHENSIM: "phensim @ git+https://github.com/bvilhjal/phensim.git@c98aa2b386610e50c7092d1cc7f5b1e17b805f18"
+  PHENSIM: "phensim @ git+https://github.com/bvilhjal/phensim.git@cdd55d5810dbfc382b24185941fe81e9a2a23f50"
   # Kernel tests shared by the two pure-Python-fallback jobs. For quadrature,
   # cover the node moments and both analytic and integrated posteriors.
   KERNEL_TESTS: >-
